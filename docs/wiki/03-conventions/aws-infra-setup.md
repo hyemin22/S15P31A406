@@ -97,6 +97,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
 | 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
+| 거버넌스 RAG 판정 LLM API key | ✔ | 거버넌스 RAG를 켤 때 | Parameter Store `/gscode/prod/deployment/rag-llm-api-key`(10-14) |
 | 로그 수집기의 Loki 전송 비밀번호(`gscode-log-collector`) | ✔ | 로그 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/loki-push-password`(10-7). Ansible vault의 `vault_monitoring_push_password`와 같은 값 |
 | 지표 수집기의 Prometheus 전송 비밀번호(`gscode-metrics-collector`) | ✔ | 지표 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/metrics-push-password`(10-8). Ansible vault의 `vault_monitoring_metrics_push_password`와 같은 값 |
 
@@ -833,6 +834,47 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 7. **월 예산으로 막혔을 때**: 예산 알림 메일과 함께 공용 역할 `gscode-app-data`에 `gscode-app-data-over-budget`이 붙습니다. Cost Explorer로 원인(어느 앱 작업 그룹이 많이 썼는지, CloudWatch `AWS/Athena` `ProcessedBytes`의 `WorkGroup`별)을 확인하고, 그 앱의 데이터 소스를 빼거나 하루 한도를 낮춘 뒤 Budgets 콘솔에서 동작을 되돌리거나 `aws iam detach-role-policy --role-name gscode-app-data --policy-arn <거부 정책 ARN>`으로 뗍니다.
 
 끄려면 platform-apps 값 `dataLake.roleArn`을 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 넣은 세션 정책은 남습니다. 함께 거두려면 끄기 전에 그 앱들의 데이터 소스에서 Athena 테이블·오브젝트 스토리지를 빼 주기 정리가 앱 DB 역할로 되돌리게 합니다.
+
+### 10-14. 거버넌스 RAG 켜기 (S15P31A406-447)
+
+> 운영 상태(2026-11-04): 차트에 설정 통로만 만들었고 운영에서는 꺼져 있습니다(`rag.enabled: false`, `secrets.deployment.ragLlmApiKey: false`). 아래 1~5를 하지 않았습니다.
+
+배포 플랫폼이 공개 요청을 저장하기 전에 기획서를 정책 문서와 비교해 보안 검사하고, 결과를 공개 요청에 남기게 합니다([ADR 0044](../02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md), [ADR 0047](../02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md), [ADR 0048](../02-architecture/adr/0048-governance-rag-openai-compatible-llm.md)). FAIL이어도 공개 요청은 받고 승인자가 판단합니다. 끄면 공개 요청은 검사 없이 받고, 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
+
+- **외부 전송**: 기본 판정 LLM 주소(`https://ollama.com/v1`, Ollama 클라우드)를 쓰면 기획서 내용과 정책 문서 조각이 외부 서비스로 나갑니다. 회사 데이터 반출 기준을 멘토·보안 담당과 확인하기 전에는 운영에서 켜지 않습니다(ADR 0048 「영향」).
+- **판정 LLM 장애**: 켜 둔 동안 판정 LLM이 멈추거나 key가 만료되면 공개 요청이 모두 ERR-RAG-06으로 거절됩니다(ADR 0047 결정 3). 장애가 길어지면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다.
+- **메모리**: 켜면 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 더 씁니다. 그래서 차트는 배포 백엔드에만 힙을 768MB(`-Xmx`, 끌 때와 같은 크기)로 고정하고, 메모리 요청량을 640Mi에서 1200Mi로, 한도를 1Gi에서 1600Mi로 늘립니다(값 `rag.heap`·`rag.resources`, ADR 0044 결정 9). platform 노드에 자리가 없으면 Cluster Autoscaler가 노드를 늘리므로 비용이 늘 수 있습니다.
+
+1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-review-results.md)(`publish_request.trivy_result`·`rag_result`, S15P31A406-76)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
+2. **key 등록**: 판정 LLM의 API key를 10-5 「2) 나머지 값 등록」처럼 화면·셸 기록에 남지 않게 넣습니다. 값이 없는 채로 켜면 ExternalSecret `deployment-env`가 실패해 배포 백엔드가 뜨지 못합니다.
+
+   ```sh
+   read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode \
+     --type SecureString --name /gscode/prod/deployment/rag-llm-api-key --value "$V" --query Version --output text; unset V
+   ```
+
+3. **노드 여유 확인**: `kubectl describe nodes -l gscode.kr/zone=platform`의 `Allocated resources`에서 메모리 요청량이 560Mi 더 들어갈 자리가 있는지 봅니다. 자리가 없으면 노드가 늘어난다는 점을 팀과 확인합니다.
+4. **차트에서 켜고 릴리스**: [`values.yaml`](../../../infra/helm/platform-apps/values.yaml)에서 아래 값을 바꿔 `master`에 병합합니다. 다른 `secrets.deployment.*` 키는 그대로 둡니다.
+
+   ```yaml
+   secrets:
+     deployment:
+       ragLlmApiKey: true   # RAG_LLM_API_KEY ← deployment/rag-llm-api-key
+   rag:
+     enabled: true
+     llm:
+       model: gemma4:31b    # API에서는 gemma4:cloud가 아니라 태그 이름을 씁니다
+   ```
+
+5. **확인**: Argo CD(`gscode-platform-apps`)가 반영하면 환경 변수와 메모리가 바뀌어 배포 백엔드 pod가 새로 뜹니다. 이때 ExternalSecret이 `deployment-env`에 key를 더하는 일과 pod가 새로 뜨는 일이 함께 일어나므로, pod가 key 없이 먼저 떴을 수 있습니다. `deployment-env`가 `SecretSynced`인지 본 뒤 배포 백엔드를 한 번 다시 시작합니다. 로그에 `판정 LLM을 연결합니다.`(key는 `****`로 가려짐)와 `거버넌스 RAG 문서 수집: 갱신 …`이 나오면 켜진 것입니다. `판정 LLM 모델(gscode.rag.llm.model)이 비어 있어`가 나오면 `rag.llm.model`이 빠진 것입니다.
+
+   ```sh
+   kubectl -n gscode get externalsecret deployment-env   # STATUS가 SecretSynced
+   kubectl -n gscode rollout restart deploy/deployment-backend
+   kubectl -n gscode logs deploy/deployment-backend | grep -E '판정 LLM|거버넌스 RAG'
+   ```
+
+끄려면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다. 그러면 힙과 메모리도 원래 값으로 돌아갑니다. key를 바꿀 때는 `--overwrite`로 덮어쓴 뒤 10-3의 4번처럼 Secret을 동기화하고 배포 백엔드를 다시 시작합니다.
 
 ## 11. 확인
 

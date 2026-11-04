@@ -19,7 +19,7 @@
 | 5 | 모든 앱 | `npx --no-install vitest run` (`frontend/`) | Test |
 
 - 앞 순서가 실패해도 4번과 5번(테스트)은 함께 돌려 결과를 한꺼번에 보여 준다. 1~3번이 실패하면 뒤 순서는 돌리지 않는다.
-- Lint(`npm run lint`)는 실행하지 않는다. 템플릿의 lint 명령은 `--fix`로 파일을 고치기 때문이다. 사용자가 원하면 동의를 받고 실행하며, 바뀐 파일을 보여 준다.
+- Lint(`npm run lint`)는 실행하지 않는다. 템플릿의 lint 명령은 `--fix`로 파일을 고치기 때문이다. 사용자가 원하면 동의를 받고 실행하며, 바뀐 파일을 보여 준다. CI의 Lint 단계는 파일을 고치지 않고 검사만 한다.
 - `frontend/dist/`, `backend/build/`처럼 검사가 만든 결과물은 commit 대상이 아니다(템플릿의 `.gitignore`가 뺀다). `.gitignore`를 고치지 않는다.
 - 검사 명령, 검사 설정, 테스트 파일을 바꿔서 통과시키지 않는다([로컬 검사](../SKILL.md#32-로컬-검사-질문-없음)).
 
@@ -41,7 +41,9 @@
 | Verify | 저장소 루트의 `gscode.yaml`이 있는지, `type`이 앱 형태와 대응하는지([프로젝트 찾기](../SKILL.md#2-프로젝트-찾기-질문-없음)), `frontend/package.json`·`frontend/package-lock.json`이 commit돼 있는지, `fullstack`이면 `backend/`의 Gradle Wrapper(`gradlew`, `gradle/wrapper/`)와 `settings.gradle.kts`·`build.gradle.kts`가 commit돼 있는지 `git ls-files`로 본다. 그 밖의 구조 검사는 로컬에서 재현하지 않는다 |
 | Build | [실행 순서](#1-실행-순서)의 1~3번, `fullstack`이면 `bootJar` |
 | Test | [실행 순서](#1-실행-순서)의 4번(`test`)과 5번 |
+| Lint | `npx --no-install oxlint`와 `npx --no-install eslint .`(`frontend/`)를 `--fix` 없이 돌린다. 백엔드 ktlint는 재현하지 않고 `get_failure_reason`의 위치와 규칙으로 고친다. Lint 설정 파일과 Lint를 끄는 주석으로 피하지 않는다 |
 | Push Image | 재현하지 않는다(플랫폼 단계) |
+| Security Scan | 재현하지 않는다(플랫폼 검사). `get_failure_reason`이 알려 준 라이브러리를 고칠 버전 이상으로 올린다 |
 | Deploy Dev | 재현하지 않는다. `fullstack`이면 백엔드 테스트를 돌려 보고, 코드가 시작할 때 읽는 환경 변수 이름이 `get_env_variables`에 있는지 본다. 빠진 비밀정보는 포털 「환경 변수」에 등록하게 안내한다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
 
 재현한 결과는 "로컬에서 같은 검사를 돌려 보니"로 시작해 설명하고, 플랫폼이 실제로 본 오류와 같다고 단정하지 않는다.

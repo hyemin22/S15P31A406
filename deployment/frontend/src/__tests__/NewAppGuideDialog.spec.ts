@@ -181,6 +181,7 @@ describe('NewAppGuideDialog', () => {
       'Git',
       'Codex',
       'Claude',
+      'WSL2',
       'Docker',
     ])
     expect(view.find('.x-segment-button').exists()).toBe(false)

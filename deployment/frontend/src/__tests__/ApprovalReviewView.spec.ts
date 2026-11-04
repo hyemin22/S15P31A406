@@ -48,6 +48,19 @@ const PENDING: ApprovalDetail = {
   closedAt: null,
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
+  trivyResult: {
+    status: 'PASS',
+    scanId: null,
+    scannedAt: '2026-10-20T09:05:00+09:00',
+    trivyVersion: '0.58.0',
+    dbUpdatedAt: null,
+    summary: {},
+    findings: [],
+    buildUrl: null,
+    error: null,
+  },
+  ragResult: null,
+  approvalBlock: null,
 }
 
 function result(overrides: Partial<ReviewResult>): ReviewResult {
@@ -243,6 +256,96 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.text()).toContain('의견 없음')
   })
 
+  it('승인하면 바로 반영 중으로 바뀌어 스피너를 보여 주고, 반영을 마치면 승인으로 바꾼다', async () => {
+    vi.useFakeTimers()
+    try {
+      const promoting = result({ status: 'PROMOTING' })
+      stubApi(
+        [PENDING, { ...PENDING, ...result({}), promotionStep: null }],
+        jsonResponse(202, { data: promoting }),
+      )
+      const wrapper = await mountReview()
+
+      await buttonByText(wrapper, '승인').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('textarea').exists()).toBe(false)
+      expect(wrapper.text()).toContain('승인됨 · 공개 전환 중')
+      expect(wrapper.find('.x-spinner').exists()).toBe(true)
+      expect(wrapper.text()).toContain('공개 주소와 데이터 권한에 승인을 반영하는 중입니다.')
+
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('.x-spinner').exists()).toBe(false)
+      expect(wrapper.text()).toContain('승인')
+      expect(wrapper.text()).not.toContain('공개 전환 중')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('반영하지 못해 승인 대기로 되돌아오면 다시 승인하라고 알린다', async () => {
+    vi.useFakeTimers()
+    try {
+      stubApi([PENDING, PENDING], jsonResponse(202, { data: result({ status: 'PROMOTING' }) }))
+      const wrapper = await mountReview()
+
+      await buttonByText(wrapper, '승인').trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('textarea').exists()).toBe(true)
+      expect(wrapper.find('[role=alert]').text()).toContain(
+        '승인을 반영하지 못해 승인 대기로 되돌렸습니다.',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('응답을 받지 못했어도 판정이 저장됐으면 오류 없이 그 판정을 보여 준다', async () => {
+    // 처음 상세는 승인 대기이고, 응답 없이 끊긴 승인 뒤에 다시 읽으면 서버가 저장한 판정(반영 중)입니다.
+    const details = [
+      PENDING,
+      { ...PENDING, ...result({ status: 'PROMOTING' }), promotionStep: 'SWITCH_ROUTE' as const },
+    ]
+    const mock = stubApi(details)
+    mock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') {
+        throw new DOMException('signal timed out', 'TimeoutError')
+      }
+      return jsonResponse(200, { data: details.length > 1 ? details.shift() : details[0] })
+    })
+    const wrapper = await mountReview()
+
+    await buttonByText(wrapper, '승인').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('판정을 저장하지 못했습니다')
+    expect(wrapper.text()).toContain('승인됨 · 공개 전환 중')
+  })
+
+  it('응답을 받지 못했고 판정도 저장되지 않았으면 다시 시도하라고 알린다', async () => {
+    const mock = stubApi([PENDING])
+    mock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') {
+        throw new TypeError('Failed to fetch')
+      }
+      return jsonResponse(200, { data: PENDING })
+    })
+    const wrapper = await mountReview()
+
+    await buttonByText(wrapper, '승인').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe(
+      '판정을 저장하지 못했습니다. 다시 시도해 주세요.',
+    )
+    expect(wrapper.find('textarea').exists()).toBe(true)
+  })
+
   it('다른 승인자가 먼저 판정했으면(409) 상세를 다시 불러와 그 판정을 보여준다', async () => {
     stubApi(
       [
@@ -348,6 +451,7 @@ describe('ApprovalReviewView', () => {
 
     expect(wrapper.text()).toContain('승인됨 · 공개 전환 중')
     expect(wrapper.text()).toContain('공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다.')
+    expect(wrapper.find('.x-spinner').exists()).toBe(true)
   })
 
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {

@@ -60,6 +60,13 @@ class SimilarProjectApiTest(
                 jsonPath("$.data.length()") { value(1) }
                 jsonPath("$.truncated") { value(false) }
             }
+        mvc
+            .get("/api/v1/projects/similar?keyword=매출&category=ETC") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data") { isEmpty() }
+            }
         mvc.get("/api/v1/projects/similar?keyword=%25") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }.andExpect {
             status { isOk() }
             jsonPath("$.data") { isEmpty() }

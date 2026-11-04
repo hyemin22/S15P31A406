@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
-# - verify.sh: 개발 규칙과 상관없이 모두 검사, 표준 템플릿 구조 검사와 앱 종류 판정, 앱 DB 마이그레이션 정적 검사
+# - verify.sh: 개발 규칙과 상관없이 모두 검사, 표준 템플릿 구조 검사와 앱 종류 판정, 앱 DB 마이그레이션 정적 검사,
+#   Lint 설정 보호(G-04)와 허용 목록·템플릿 일치, 비밀정보(G-01)·주민등록번호(G-15) 판정(Trivy는 가짜)
+# - lint.sh: Lint 도구 결과의 실패·경고 판정, Lint 끄기 주석(docker는 가짜)
+# - security-scan.sh: 취약점 판정(고칠 버전이 있는 CRITICAL·HIGH만 실패), 취약점 DB 갱신 실패 경고(Trivy는 가짜)
+# - publish-scan.sh: 공개 요청 보안 검사 결과(HOOK-05) 본문과 ERROR 보내기(docker·curl은 가짜)
 # - test.sh: 개발 규칙 설정과 상관없이 테스트 실행(docker는 가짜)
 # - lib.sh의 limit_log: 로그 상한
 # - thumbnail.sh: 썸네일 촬영 입력 검사, 결과 검사, 업로드(docker·curl은 가짜)
 # 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash·git·jq가 필요합니다)
+# 실제 Docker로 Trivy·Lint 도구까지 돌려 보려면 GSCODE_CI_TEST_DOCKER=1을 붙입니다(인터넷 연결 필요, 몇 분 걸림).
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -14,6 +19,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 passed=0
 failed=0
+REAL_PATH=$PATH
 
 check() {
   local name=$1
@@ -25,6 +31,40 @@ check() {
     echo "실패: $name" >&2
   fi
 }
+
+# 가짜 docker입니다. 인자를 FAKE_LOG에 남기고, Trivy·Lint 도구의 결과는 FAKE_* 파일과 종료 코드로 돌려줍니다.
+# 표준 입력(tar·jar)은 끝까지 읽어 넘기는 쪽이 끊기지 않게 합니다.
+FAKE_BIN="$WORK/fake-bin"
+FAKE_DIR="$WORK/fake"
+mkdir -p "$FAKE_BIN" "$FAKE_DIR"
+echo '{}' >"$FAKE_DIR/empty.json"
+cat >"$FAKE_BIN/docker" <<'STUB'
+#!/usr/bin/env bash
+args="$*"
+printf '%s\n' "$args" >>"${FAKE_LOG:-/dev/null}"
+[ "$1" = run ] || exit 0
+if [[ $args == *"head -c "*"/w/.gscode-lint/"* ]]; then
+  name=${args##*/w/.gscode-lint/}
+  cat "${FAKE_LINT_DIR:-/nonexistent}/${name%% *}" 2>/dev/null
+  exit 0
+fi
+[ -t 0 ] || cat >/dev/null
+env | grep -q '^TRIVY_PASSWORD=' && echo "${TRIVY_PASSWORD:-}" >"${FAKE_ENV_LOG:-/dev/null}"
+case "$args" in
+  *"--scanners secret"*) cat "${FAKE_SECRETS:-$FAKE_DIR/empty.json}" ;;
+  *download-db-only*) exit "${FAKE_DB_STATUS:-0}" ;;
+  *"trivy version"*) echo '{"Version":"0.76.1","VulnerabilityDB":{"UpdatedAt":"2026-11-04T00:00:00Z"}}' ;;
+  *"trivy fs"*) cat "${FAKE_LOCKFILE:-$FAKE_DIR/empty.json}" ;;
+  *"trivy image"*) cat "${FAKE_IMAGE:-$FAKE_DIR/empty.json}" ;;
+  *"npx --no-install oxlint"*) exit "${FAKE_OXLINT_STATUS:-0}" ;;
+  *"npx --no-install eslint"*) exit "${FAKE_ESLINT_STATUS:-0}" ;;
+  *ktlint.jar*) exit "${FAKE_KTLINT_STATUS:-0}" ;;
+esac
+exit 0
+STUB
+chmod +x "$FAKE_BIN/docker"
+export FAKE_DIR
+export PATH="$FAKE_BIN:$PATH"
 
 # 템플릿을 복사해 커밋한 작업 공간을 만듭니다. 이후 인자는 커밋 전에 실행할 변경입니다.
 make_workspace() {
@@ -296,6 +336,373 @@ check "빈 결과는 실패한다" status_is "$dir" 1
 dir=$(FAKE_CURL_STATUS=22 run_thumbnail upload-fail http://sales.dev.gscode.localhost/ "$webp")
 check "올리지 못하면 실패한다(로컬 http 주소는 받는다)" status_is "$dir" 1
 check "올리지 못한 이유에 주소·토큰을 쓰지 않는다" bash -c "! grep -q 'secret-\|deploy.example' '$dir/out.log'"
+
+# --- Lint 설정 보호(G-04, ADR 0047) ---
+# 템플릿의 Lint 설정을 바꾸면 허용 목록(ci/lint-config.sha256)에 새 해시를 더해야 이 테스트가 통과합니다.
+digest_of() { CI_APP_JOB=t CI_BUILD_NAME=t-1 CI_STATE="$WORK" bash "$CI/checks/lint-config.sh" digest "$1" "$2"; }
+allow_has() { grep -v '^#' "$CI/lint-config.sha256" | awk -v p="$1" -v d="$2" '$1 == p && $2 == d { f = 1 } END { exit !f }'; }
+for template in frontend fullstack; do
+  for path in .editorconfig frontend/.editorconfig frontend/eslint.config.ts frontend/.oxlintrc.json backend/build.gradle.kts; do
+    [ -f "$TEMPLATES/$template/$path" ] || continue
+    check "허용 목록에 지금 템플릿($template)의 $path 가 있다" allow_has "$path" "$(digest_of "$TEMPLATES/$template/$path" "$path")"
+  done
+done
+template_ktlint=$(sed -n '/^ktlint {/,/^}/s/^[[:space:]]*version = "\(.*\)"/\1/p' "$TEMPLATES/fullstack/backend/build.gradle.kts")
+lib_ktlint=$(sed -n 's/^KTLINT_VERSION=//p' "$CI/lib.sh")
+check "Jenkins ktlint 버전이 템플릿의 ktlint { version }과 같다" test -n "$lib_ktlint" -a "$template_ktlint" = "$lib_ktlint"
+check "Jenkins 이미지가 같은 버전의 ktlint jar를 받는다" grep -q "ktlint-cli-$lib_ktlint-all.jar" "$ROOT/infra/jenkins/Dockerfile"
+
+failure_at() { jq -e -s --arg rule "$2" --arg path "$3" 'any(.[]; .ruleId == $rule and .location.path == $path)' "$1/.gscode/failures.jsonl" >/dev/null; }
+warning_at() { jq -e -s --arg rule "$2" --arg path "$3" 'any(.[]; .ruleId == $rule and .location.path == $path)' "$1/.gscode/warnings.jsonl" >/dev/null; }
+no_warnings() { [ ! -s "$1/.gscode/warnings.jsonl" ]; }
+status_and_no_warnings() { status_is "$1" "$2" && no_warnings "$1"; }
+
+ws=$(make_workspace lint-template-fe frontend true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "Verify: frontend 템플릿 그대로면 경고도 없다" status_and_no_warnings "$ws" 0
+
+ws=$(make_workspace lint-template-fs fullstack true); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "Verify: fullstack 템플릿 그대로면 경고도 없다" status_and_no_warnings "$ws" 0
+
+ws=$(make_workspace lint-oxlintrc frontend sed -i 's/"error"/"warn"/' frontend/.oxlintrc.json); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "G-04 Lint 설정: oxlint 설정을 바꾸면 실패한다" status_is "$ws" 1
+check "G-04 Lint 설정: 바뀐 파일 위치를 알려 준다" failure_at "$ws" G-04 frontend/.oxlintrc.json
+
+ws=$(make_workspace lint-eslint fullstack sed -i '/skipFormatting,/i\  { rules: { "no-console": "off" } },' frontend/eslint.config.ts); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "G-04 Lint 설정: ESLint 설정을 바꾸면 실패한다" failure_at "$ws" G-04 frontend/eslint.config.ts
+
+ws=$(make_workspace lint-ktlint fullstack sed -i 's/^ktlint {/ktlint {\n    ignoreFailures.set(true)/' backend/build.gradle.kts); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "G-04 Lint 설정: ktlint 블록을 바꾸면 실패한다" failure_at "$ws" G-04 backend/build.gradle.kts
+
+ws=$(make_workspace lint-ktlint-task fullstack sh -c 'printf "\ntasks.named(\"ktlintCheck\") { enabled = false }\n" >>backend/build.gradle.kts'); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "G-04 Lint 설정: ktlint 작업을 끄는 설정을 더하면 실패한다" failure_at "$ws" G-04 backend/build.gradle.kts
+
+ws=$(make_workspace lint-gradle-dep fullstack sed -i 's/^dependencies {/dependencies {\n    implementation("org.jsoup:jsoup:1.18.1")/' backend/build.gradle.kts); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "G-04 Lint 설정: ktlint 밖의 build.gradle.kts 변경(의존성 추가)은 통과한다" status_is "$ws" 0
+
+ws=$(make_workspace lint-nested fullstack sh -c 'printf "[*.kt]\nktlint_standard = disabled\n" >backend/src/.editorconfig'); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "G-04 Lint 설정: 하위 폴더에 .editorconfig를 더하면 실패한다" failure_at "$ws" G-04 backend/src/.editorconfig
+
+ws=$(make_workspace lint-missing frontend rm frontend/.editorconfig); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "G-04 Lint 설정: Lint 설정 파일이 없으면 실패한다" failure_at "$ws" G-04 frontend/.editorconfig
+
+ws=$(make_workspace lint-crlf frontend sed -i 's/$/\r/' .editorconfig frontend/.oxlintrc.json); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "G-04 Lint 설정: 줄 끝(CRLF)만 다르면 통과한다" status_is "$ws" 0
+
+# --- 비밀정보(G-01)·주민등록번호(G-15): Trivy 결과는 가짜이고, 주민등록번호 판정은 실제 파일 줄을 다시 읽습니다 ---
+secret_report() {
+  jq -n --arg path "$1" --argjson line "$2" --arg rule "$3" --arg title "$4" \
+    '{Results: [{Target: $path, Class: "secret", Secrets: [{RuleID: $rule, Title: $title, StartLine: $line, EndLine: $line, Match: "****"}]}]}'
+}
+run_verify_with_secrets() {
+  local ws=$1 app_type=$2 report=$3
+  export FAKE_SECRETS=$report
+  run_verify "$ws" "$app_type"
+  unset FAKE_SECRETS
+}
+# 저장소에 비밀정보·주민등록번호 모양이 그대로 남지 않도록 테스트 값은 실행할 때 만듭니다.
+AWS_LIKE=AKIA
+AWS_LIKE+=2E0A8F3B244C9986
+# 주민등록번호(성별 자리 1~4)·외국인등록번호(5~8) 12자리에 검증 숫자를 붙입니다. 두 번째 인자를 주면 일부러 틀린 검증 숫자를 붙입니다.
+with_check_digit() {
+  local d=$1 weights=(2 3 4 5 6 7 8 9 2 3 4 5) sum=0 i base=11
+  for i in "${!weights[@]}"; do sum=$((sum + ${d:i:1} * weights[i])); done
+  [ "${d:6:1}" -ge 5 ] && base=13
+  local check=$(((base - sum % 11) % 10))
+  [ -n "${2:-}" ] && check=$(((check + 1) % 10))
+  echo "${d:0:6}-${d:6:6}$check"
+}
+RRN_VALID=$(with_check_digit 900101123456)
+RRN_WRONG=$(with_check_digit 900101123456 wrong)
+ARN_VALID=$(with_check_digit 900101523456 | tr -d -)
+RRN_BAD_DATE=$(with_check_digit 900230123456)
+ws=$(make_workspace secret-aws frontend sh -c "printf 'export const key = \"$AWS_LIKE\"\n' >frontend/src/key.ts"); mkdir_state "$ws"
+secret_report frontend/src/key.ts 1 aws-access-key-id "AWS Access Key ID" >"$ws/secrets.json"
+run_verify_with_secrets "$ws" STATIC_WEBSITE "$ws/secrets.json"
+check "G-01: 비밀정보가 있으면 실패한다" status_is "$ws" 1
+check "G-01: 위치와 secretExposed를 남긴다" jq -e -s 'any(.[]; .ruleId == "G-01" and .location.path == "frontend/src/key.ts" and .location.line == 1 and .secretExposed == true)' "$ws/.gscode/failures.jsonl"
+check "G-01: 키 폐기·재발급을 안내한다" output_has "$ws" "폐기하고 새로 발급"
+check "G-01: 비밀정보 원문을 로그·결과에 남기지 않는다" bash -c "! grep -rq '$AWS_LIKE' '$ws/out.log' '$ws/.gscode/failures.jsonl'"
+
+ws=$(make_workspace rrn-valid frontend sh -c "printf 'const a = 1\nconst rrn = \"$RRN_VALID\"\n' >frontend/src/people.ts"); mkdir_state "$ws"
+secret_report frontend/src/people.ts 2 gscode-kr-resident-number "Korean resident registration number" >"$ws/secrets.json"
+run_verify_with_secrets "$ws" STATIC_WEBSITE "$ws/secrets.json"
+check "G-15: 검증 숫자까지 맞는 주민등록번호는 실패한다" failure_at "$ws" G-15 frontend/src/people.ts
+check "G-15: 번호를 로그·결과에 남기지 않는다" bash -c "! grep -rq '${RRN_VALID#*-}' '$ws/out.log' '$ws/.gscode/failures.jsonl'"
+
+ws=$(make_workspace arn-valid frontend sh -c "printf 'const arn = \"$ARN_VALID\";\n' >frontend/src/people.ts"); mkdir_state "$ws"
+secret_report frontend/src/people.ts 1 gscode-kr-resident-number "Korean resident registration number" >"$ws/secrets.json"
+run_verify_with_secrets "$ws" STATIC_WEBSITE "$ws/secrets.json"
+check "G-15: 검증 숫자까지 맞는 외국인등록번호(하이픈 없음)도 실패한다" failure_at "$ws" G-15 frontend/src/people.ts
+
+ws=$(make_workspace rrn-unsure frontend sh -c "printf 'const id = \"$RRN_WRONG\"\n' >frontend/src/people.ts"); mkdir_state "$ws"
+secret_report frontend/src/people.ts 1 gscode-kr-resident-number "Korean resident registration number" >"$ws/secrets.json"
+run_verify_with_secrets "$ws" STATIC_WEBSITE "$ws/secrets.json"
+check "G-15: 검증 숫자가 맞지 않으면 통과한다" status_is "$ws" 0
+check "G-15: 확실하지 않은 개인정보 모양은 경고로 남긴다" warning_at "$ws" G-15 frontend/src/people.ts
+
+ws=$(make_workspace rrn-date frontend sh -c "printf 'const n = \"$RRN_BAD_DATE\"\n' >frontend/src/people.ts"); mkdir_state "$ws"
+secret_report frontend/src/people.ts 1 gscode-kr-resident-number "Korean resident registration number" >"$ws/secrets.json"
+run_verify_with_secrets "$ws" STATIC_WEBSITE "$ws/secrets.json"
+check "G-15: 없는 날짜(2월 30일)는 실패·경고가 아니다" status_and_no_warnings "$ws" 0
+
+# --- Lint 단계(G-08): 도구 보고서는 가짜, Lint 끄기 주석은 실제 소스(src/)에서 찾습니다 ---
+OX_CLEAN='{"diagnostics":[],"number_of_files":1}'
+run_lint() {
+  local ws=$1 kind=$2 ox=${3:-$OX_CLEAN} es=${4:-[]} kt=${5:-[]}
+  mkdir -p "$ws/.gscode" "$ws/reports"
+  echo "$kind" >"$ws/.gscode/app-kind"
+  [ "$ox" = none ] || printf '%s' "$ox" >"$ws/reports/oxlint.json"
+  [ "$es" = none ] || printf '%s' "$es" >"$ws/reports/eslint.json"
+  [ "$kt" = none ] || printf '%s' "$kt" >"$ws/reports/ktlint.json"
+  (
+    cd "$ws" || exit 1
+    FAKE_LINT_DIR="$ws/reports" FAKE_LOG="$ws/docker.args" KTLINT_JAR="$FAKE_DIR/empty.json" \
+      CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" bash "$CI/lint.sh" >"$ws/out.log" 2>&1
+  )
+  echo $? >"$ws/status"
+}
+
+ws=$(make_workspace lint-clean fullstack true); run_lint "$ws" container
+check "Lint: 결과가 깨끗한 fullstack 템플릿은 통과하고, 템플릿 x- 컴포넌트의 줄 단위 주석은 경고하지 않는다" status_and_no_warnings "$ws" 0
+check "Lint: oxlint는 템플릿 설정만 쓰고 무시 파일·하위 설정을 읽지 않는다" grep -q -- "oxlint -c .oxlintrc.json --disable-nested-config --no-ignore" "$ws/docker.args"
+check "Lint: ESLint는 템플릿 설정 파일을 지정하고 자동 수정하지 않는다" bash -c "grep -q -- 'eslint --config eslint.config.ts' '$ws/docker.args' && ! grep -q -- '--fix' '$ws/docker.args'"
+check "Lint: 컨테이너 앱은 ktlint를 돌린다" grep -q "ktlint.jar" "$ws/docker.args"
+
+ws=$(make_workspace lint-static frontend true); run_lint "$ws" static
+check "Lint: 정적 앱은 ktlint를 돌리지 않는다" bash -c "[ \"\$(cat '$ws/status')\" = 0 ] && ! grep -q ktlint.jar '$ws/docker.args'"
+
+ws=$(make_workspace lint-eslint-error frontend true)
+FAKE_ESLINT_STATUS=1 run_lint "$ws" static "$OX_CLEAN" \
+  '[{"filePath":"/w/frontend/src/main.ts","messages":[{"ruleId":"no-undef","severity":2,"message":"x is\tnot\ndefined","line":3}],"errorCount":1,"warningCount":0}]'
+check "Lint: ESLint 오류는 실패한다" status_is "$ws" 1
+check "Lint: 오류는 G-08과 위치를 남긴다" jq -e -s 'any(.[]; .ruleId == "G-08" and .location.path == "frontend/src/main.ts" and .location.line == 3)' "$ws/.gscode/failures.jsonl"
+check "Lint: 메시지 안의 탭·줄바꿈이 필드를 밀지 않는다" output_has "$ws" "ESLint 오류: x is not defined (no-undef)"
+
+ws=$(make_workspace lint-ox-warning frontend true)
+run_lint "$ws" static '{"diagnostics":[{"message":"unused","code":"eslint(no-unused-vars)","severity":"warning","filename":"src/a.ts","labels":[{"span":{"line":2,"column":1}}]}]}'
+check "Lint: 경고만 있으면 통과한다" status_is "$ws" 0
+check "Lint: oxlint 경고를 경고로 남긴다" warning_at "$ws" G-08 frontend/src/a.ts
+
+ws=$(make_workspace lint-ktlint-error fullstack true)
+FAKE_KTLINT_STATUS=1 run_lint "$ws" container "$OX_CLEAN" '[]' \
+  '[{"file":"src/main/kotlin/App.kt","errors":[{"line":4,"column":1,"message":"Unexpected blank line","rule":"standard:no-blank-line"}]}]'
+check "Lint: ktlint 오류는 실패한다" failure_at "$ws" G-08 backend/src/main/kotlin/App.kt
+
+ws=$(make_workspace lint-crash frontend true)
+FAKE_ESLINT_STATUS=2 run_lint "$ws" static "$OX_CLEAN" none
+check "Lint: 보고서 없이 끝난 도구는 실패한다" bash -c "[ \"\$(cat '$ws/status')\" = 1 ] && grep -q 'ESLint 결과를 읽지 못했습니다' '$ws/out.log'"
+
+ws=$(make_workspace lint-many frontend true)
+many=$(jq -nc '[{filePath: "/w/frontend/src/a.ts", messages: [range(0; 60) | {ruleId: "no-undef", severity: 2, message: "m", line: (. + 1)}]}]')
+FAKE_ESLINT_STATUS=1 run_lint "$ws" static "$OX_CLEAN" "$many"
+check "Lint: 오류가 많으면 상한까지 남기고 나머지는 건수로 알린다" bash -c "[ \"\$(grep -c '\"ruleId\":\"G-08\"' '$ws/.gscode/failures.jsonl')\" = 51 ] && grep -q '10건 더' '$ws/out.log'"
+
+ws=$(make_workspace lint-disable-top frontend sh -c "printf '/* eslint-disable */\nexport const a: any = 1\n' >frontend/src/bad.ts"); run_lint "$ws" static
+check "Lint: 파일 맨 위 eslint-disable은 실패한다" failure_at "$ws" G-08 frontend/src/bad.ts
+
+ws=$(make_workspace lint-disable-rest frontend sh -c "printf 'export const b = 1\n// oxlint-disable no-explicit-any\nexport const a: any = 1\n' >frontend/src/bad.ts"); run_lint "$ws" static
+check "Lint: 파일 끝까지 끄는 주석(다시 켜지 않음)은 실패한다" failure_at "$ws" G-08 frontend/src/bad.ts
+
+ws=$(make_workspace lint-disable-range frontend sh -c "printf 'export const b = 1\n/* eslint-disable no-console */\nconsole.log(b)\n/* eslint-enable no-console */\n' >frontend/src/ok.ts"); run_lint "$ws" static
+check "Lint: 다시 켜는 구간 끄기 주석은 통과한다" status_is "$ws" 0
+check "Lint: 구간 끄기 주석의 위치를 경고로 남긴다" warning_at "$ws" G-08 frontend/src/ok.ts
+
+ws=$(make_workspace lint-disable-line frontend sh -c "printf 'export const b = 1\n// eslint-disable-next-line no-console\nconsole.log(b)\n' >frontend/src/ok.ts"); run_lint "$ws" static
+check "Lint: 줄 단위 끄기 주석은 경고다" warning_at "$ws" G-08 frontend/src/ok.ts
+
+ws=$(make_workspace lint-inline-config frontend sh -c "printf 'export const b = 1\n/* eslint no-console: \"off\" */\n' >frontend/src/bad.ts"); run_lint "$ws" static
+check "Lint: 규칙을 끄는 설정 주석은 실패한다" failure_at "$ws" G-08 frontend/src/bad.ts
+
+ws=$(make_workspace lint-vue-top frontend sh -c "printf '<script setup lang=\"ts\">\n/* eslint-disable */\nconst a: any = 1\n</script>\n' >frontend/src/Bad.vue"); run_lint "$ws" static
+check "Lint: .vue 파일 맨 위(script 안) eslint-disable도 실패한다" failure_at "$ws" G-08 frontend/src/Bad.vue
+
+KT=backend/src/main/kotlin
+ws=$(make_workspace lint-kt-file fullstack sh -c "mkdir -p $KT && printf '@file:Suppress(\"ktlint\")\n\npackage a\n' >$KT/Bad.kt && printf 'package a\n\n@Suppress(\"ktlint:standard:max-line-length\")\nval x = 1\n' >$KT/Ok.kt"); run_lint "$ws" container
+check "Lint: 파일 단위 ktlint 억제는 실패한다" failure_at "$ws" G-08 "$KT/Bad.kt"
+check "Lint: 선언 단위 ktlint 억제는 경고다" warning_at "$ws" G-08 "$KT/Ok.kt"
+
+# --- Security Scan 단계(G-07): Trivy 결과는 가짜입니다 ---
+DIGEST=sha256:$(printf 'a%.0s' {1..64})
+vuln() { # id severity package installed fixed
+  jq -nc --arg id "$1" --arg sev "$2" --arg pkg "$3" --arg ins "$4" --arg fix "$5" \
+    '{VulnerabilityID: $id, Severity: $sev, PkgName: $pkg, InstalledVersion: $ins, FixedVersion: $fix, Title: ("title of " + $id)}'
+}
+vuln_report() { # target class vulns...
+  local target=$1 class=$2
+  shift 2
+  printf '%s\n' "$@" | jq -s --arg target "$target" --arg class "$class" '{Results: [{Target: $target, Class: $class, Vulnerabilities: .}]}'
+}
+run_scan() {
+  local ws=$1 kind=$2 image=$3
+  shift 3
+  mkdir -p "$ws/.gscode"
+  echo "$kind" >"$ws/.gscode/app-kind"
+  echo "$image" >"$ws/.gscode/image-name"
+  (
+    cd "$ws" || exit 1
+    env FAKE_LOG="$ws/docker.args" FAKE_ENV_LOG="$ws/docker.env" IMAGE_TAG=1-test CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" \
+      "$@" bash "$CI/security-scan.sh" >"$ws/out.log" 2>&1
+  )
+  echo $? >"$ws/status"
+}
+
+ws=$(make_workspace scan-clean frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST"
+check "Security Scan: 취약점이 없으면 통과하고 경고도 없다" status_and_no_warnings "$ws" 0
+check "Security Scan: 정적 앱은 이미지를 검사하지 않는다" bash -c "! grep -q -- '--image-src\|--input' '$ws/docker.args'"
+
+ws=$(make_workspace scan-high frontend true)
+vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0001 HIGH example-lib 1.2.0 1.2.5)" >"$ws/lock.json"
+run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_LOCKFILE="$ws/lock.json"
+check "Security Scan: 고칠 버전이 있는 HIGH는 실패한다" status_is "$ws" 1
+check "Security Scan: 실패는 잠금 파일의 패키지와 고칠 버전을 알려 준다" output_has "$ws" "frontend/package-lock.json의 example-lib 를 1.2.5 이상으로"
+check "Security Scan: 실패 항목은 G-07과 잠금 파일 위치를 남긴다" failure_at "$ws" G-07 frontend/package-lock.json
+
+ws=$(make_workspace scan-warn frontend true)
+vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0002 CRITICAL nofix-lib 2.0.0 '')" "$(vuln CVE-2026-0003 MEDIUM mid-lib 1.0.0 1.0.1)" \
+  "$(vuln CVE-2026-0004 LOW low-lib 1.0.0 1.0.1)" "$(vuln CVE-2026-0005 LOW low-lib2 1.0.0 '')" >"$ws/lock.json"
+run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_LOCKFILE="$ws/lock.json"
+check "Security Scan: 고칠 버전이 없는 CRITICAL과 MEDIUM·LOW만 있으면 통과한다" status_is "$ws" 0
+check "Security Scan: 고칠 버전이 없는 CRITICAL은 경고로 남긴다" grep -q 'nofix-lib.*아직 고칠 버전 없음' "$ws/.gscode/warnings.jsonl"
+check "Security Scan: MEDIUM은 경고로 남긴다" grep -q 'CVE-2026-0003' "$ws/.gscode/warnings.jsonl"
+check "Security Scan: LOW는 건수만 경고로 남긴다" bash -c "grep -q 'LOW 취약점이 2건' '$ws/.gscode/warnings.jsonl' && ! grep -q 'CVE-2026-0004' '$ws/.gscode/warnings.jsonl'"
+
+ws=$(make_workspace scan-stale-db frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_DB_STATUS=3
+check "Security Scan: 취약점 DB를 갱신하지 못하면 있는 DB로 검사하고 경고한다" bash -c "[ \"\$(cat '$ws/status')\" = 0 ] && grep -q '취약점 DB를 새로 받지 못해' '$ws/.gscode/warnings.jsonl'"
+
+ws=$(make_workspace scan-no-db frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_DB_STATUS=4
+check "Security Scan: 취약점 DB가 하나도 없으면 실패한다" status_is "$ws" 1
+
+REGISTRY=registry.example.com:5000
+ws=$(make_workspace scan-image fullstack true)
+vuln_report "$REGISTRY/apps/test-1@$DIGEST (ubuntu 24.04)" os-pkgs "$(vuln CVE-2026-0010 HIGH openssl 3.0.13 3.0.13-1)" >"$ws/image.json"
+run_scan "$ws" container "$REGISTRY/apps/test-1@$DIGEST" FAKE_IMAGE="$ws/image.json" IMAGE_REGISTRY="$REGISTRY" \
+  IMAGE_REGISTRY_USERNAME=robot IMAGE_REGISTRY_PASSWORD=secret-registry-password
+check "Security Scan: 기반 이미지 OS 패키지의 고칠 수 있는 HIGH도 실패한다(ADR 0047)" status_is "$ws" 1
+check "Security Scan: 기반 이미지 취약점은 코드 대신 플랫폼 관리자에게 알리라고 안내한다" output_has "$ws" "플랫폼 관리자에게 기반 이미지 갱신"
+check "Security Scan: 컨테이너 앱은 올린 이미지를 digest로 검사한다" bash -c "grep -q -- '--image-src remote' '$ws/docker.args' && grep -q '$REGISTRY/apps/test-1@$DIGEST' '$ws/docker.args'"
+check "Security Scan: 레지스트리 비밀번호는 환경 변수로만 넘긴다" bash -c "grep -qx secret-registry-password '$ws/docker.env' && ! grep -q secret-registry-password '$ws/docker.args' '$ws/out.log'"
+
+ws=$(make_workspace scan-foreign fullstack true)
+run_scan "$ws" container "evil.example.com/apps/test-1@$DIGEST" IMAGE_REGISTRY="$REGISTRY" IMAGE_REGISTRY_USERNAME=robot IMAGE_REGISTRY_PASSWORD=secret-registry-password
+check "Security Scan: 설정된 레지스트리 밖의 이미지는 자격 증명을 넘기지 않고 실패한다" bash -c "[ \"\$(cat '$ws/status')\" = 1 ] && [ ! -s '$ws/docker.env' ]"
+
+# --- 공개 요청 보안 검사 Job(publish-scan.sh, HOOK-05): 저장소는 로컬 bare 저장소, docker·curl은 가짜입니다 ---
+PUB="$WORK/publish-git"
+mkdir -p "$PUB"
+for template in frontend fullstack; do
+  src=$(make_workspace "publish-src-$template" "$template" true)/src
+  git clone -q --bare "$src" "$PUB/$template.git"
+  printf -v "COMMIT_$template" '%s' "$(git -C "$src" rev-parse HEAD)"
+done
+curl_stub="$FAKE_BIN/curl-publish"
+cat >"$curl_stub" <<'STUB'
+#!/usr/bin/env bash
+echo call >>"$FAKE_CURL_DIR/curl.calls"
+for arg in "$@"; do echo "$arg"; done >"$FAKE_CURL_DIR/curl.args"
+cat >"$FAKE_CURL_DIR/curl.body"
+exit "${FAKE_CURL_STATUS:-0}"
+STUB
+chmod +x "$curl_stub"
+SCAN=0123456789abcdef0123456789abcdef
+# 사용법: run_publish <이름> <템플릿> [환경 변수=값...] [-- 스크립트 인자...]
+run_publish() {
+  local name=$1 template=$2
+  shift 2
+  local vars=() script_args=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    vars+=("$1")
+    shift
+  done
+  if [ "${1:-}" = -- ]; then
+    shift
+    script_args=("$@")
+  fi
+  local dir="$WORK/publish-$name" commit_var="COMMIT_$template"
+  mkdir -p "$dir"
+  (
+    cd "$dir" || exit 1
+    env FAKE_CURL_DIR="$dir" FAKE_LOG="$dir/docker.args" CURL="$curl_stub" \
+      CI_APP_JOB=gscode-security-scan CI_BUILD_NAME=gscode-security-scan-1 CI_STATE="$dir/.gscode/1" \
+      PUBLISH_REQUEST_ID=12 PROJECT_ID=3 SCAN_ID=$SCAN IMAGE_NAME="gscode-local/apps/app-3@$DIGEST" APP_KIND=static \
+      REPO_URL="file://$PUB/$template.git" GIT_REF="${!commit_var}" GITLAB_BASE_URL="file://$PUB" GITLAB_TOKEN=secret-clone-token \
+      WEBHOOK_TOKEN=secret-webhook-token PLATFORM_WEBHOOK_URL=https://deploy.example.invalid/api/v1/webhooks/jenkins \
+      BUILD_URL=https://jenkins.example.invalid/job/gscode-security-scan/1/ \
+      "${vars[@]}" bash "$CI/publish-scan.sh" "${script_args[@]}" >>"$dir/out.log" 2>&1
+  )
+  echo $? >"$dir/status"
+  echo "$dir"
+}
+body_is() { jq -e "$2" "$1/curl.body" >/dev/null; }
+calls() { if [ -f "$1/curl.calls" ]; then wc -l <"$1/curl.calls" | tr -d ' '; else echo 0; fi; }
+
+dir=$(run_publish clean frontend)
+check "HOOK-05: 정적 앱 검사가 끝나면 0으로 끝난다" status_is "$dir" 0
+check "HOOK-05: 보안 검사 웹훅 주소로 PUT한다" bash -c "grep -qx PUT '$dir/curl.args' && grep -qx https://deploy.example.invalid/api/v1/webhooks/security-scans '$dir/curl.args'"
+check "HOOK-05: 공개 요청 ID(숫자)·검사 ID를 함께 보낸다" body_is "$dir" '.publishRequestId == 12 and .scanId == "'$SCAN'"'
+check "HOOK-05: 취약점이 없으면 PASS, summary는 다섯 심각도 0건" body_is "$dir" '.result.status == "PASS" and .result.summary == {CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0} and .result.findings == [] and .result.error == null'
+check "HOOK-05: Trivy 버전·DB 시각·빌드 주소를 담는다" body_is "$dir" '.result.trivyVersion == "0.76.1" and .result.dbUpdatedAt != null and (.result.buildUrl | endswith("/1/"))'
+check "HOOK-05: 정적 앱은 이미지를 검사하지 않는다" bash -c "! grep -q -- '--image-src\|--input' '$dir/docker.args'"
+check "HOOK-05: 토큰을 로그에 남기지 않는다" bash -c "! grep -q 'secret-' '$dir/out.log'"
+run_publish clean frontend -- error "중단" >/dev/null
+check "HOOK-05: 이미 보냈으면 post의 ERROR 보내기는 아무것도 하지 않는다" test "$(calls "$dir")" = 1
+
+image="$WORK/publish-image.json"
+lows=()
+for i in $(seq 1 204); do lows+=("$(vuln "CVE-2026-1$(printf '%03d' "$i")" LOW "low-$i" 1.0.0 '')"); done
+vuln_report "$REGISTRY/apps/app-3@$DIGEST (ubuntu 24.04)" os-pkgs "${lows[@]}" "$(vuln CVE-2026-0100 CRITICAL openssl 3.0.13 3.0.14)" >"$image"
+dir=$(run_publish container fullstack APP_KIND=container IMAGE_NAME="$REGISTRY/apps/app-3@$DIGEST" FAKE_IMAGE="$image" \
+  IMAGE_REGISTRY="$REGISTRY" IMAGE_REGISTRY_USERNAME=robot IMAGE_REGISTRY_PASSWORD=secret-registry-password)
+check "HOOK-05: 고칠 버전이 있는 CRITICAL이 있으면 FAIL" body_is "$dir" '.result.status == "FAIL"'
+check "HOOK-05: findings는 심각도 순 최대 200건, blocking 표시" body_is "$dir" '(.result.findings | length) == 200 and .result.findings[0].id == "CVE-2026-0100" and .result.findings[0].blocking == true and .result.findings[1].blocking == false'
+check "HOOK-05: summary는 자르기 전 전체 건수" body_is "$dir" '.result.summary.CRITICAL == 1 and .result.summary.LOW == 204'
+check "HOOK-05: 항목은 계약의 필드만 담는다" body_is "$dir" '.result.findings[0] | keys == ["blocking","fixedVersion","id","installedVersion","package","severity","target","title"]'
+
+warn="$WORK/publish-warn.json"
+vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0200 MEDIUM mid-lib 1.0.0 1.0.1)" >"$warn"
+dir=$(run_publish warn frontend FAKE_LOCKFILE="$warn")
+check "HOOK-05: 경고만 있으면 WARN" body_is "$dir" '.result.status == "WARN" and .result.findings[0].target == "frontend/package-lock.json"'
+
+dir=$(run_publish bad-kind frontend APP_KIND=lambda)
+check "HOOK-05: 검사하지 못하면 실패로 끝난다" status_is "$dir" 1
+check "HOOK-05: 검사하지 못한 이유를 ERROR로 보낸다" body_is "$dir" '.result.status == "ERROR" and (.result.error | contains("APP_KIND")) and .result.findings == []'
+
+dir=$(run_publish bad-ref frontend GIT_REF=0000000000000000000000000000000000000000)
+check "HOOK-05: 소스를 받지 못해도 ERROR를 보낸다" body_is "$dir" '.result.status == "ERROR" and .result.error == "공개할 커밋의 소스를 받지 못했습니다."'
+check "HOOK-05: ERROR에 저장소 주소를 넣지 않는다" bash -c "! grep -q 'publish-git' '$dir/curl.body'"
+
+dir=$(run_publish bad-scan-id frontend SCAN_ID=not-a-uuid)
+check "HOOK-05: 검사 ID가 틀리면 보내지 않는다" bash -c "[ \"\$(cat '$dir/status')\" = 1 ] && [ ! -f '$dir/curl.calls' ]"
+
+dir=$(run_publish aborted frontend -- error "보안 검사가 끝나기 전에 중단되었습니다.")
+check "HOOK-05: 결과 없이 중단되면 post가 ERROR를 보낸다" body_is "$dir" '.result.status == "ERROR" and .result.error == "보안 검사가 끝나기 전에 중단되었습니다."'
+
+dir=$(run_publish resend frontend FAKE_CURL_STATUS=22)
+check "HOOK-05: 보내지 못하면 실패로 끝난다" status_is "$dir" 1
+run_publish resend frontend -- error "중단" >/dev/null
+check "HOOK-05: post는 만든 결과(ERROR가 아님)를 다시 보낸다" body_is "$dir" '.result.status == "PASS"'
+
+# --- 실제 Docker로 Trivy 돌려 보기(선택, GSCODE_CI_TEST_DOCKER=1) ---
+if [ "${GSCODE_CI_TEST_DOCKER:-}" = 1 ]; then
+  export PATH=$REAL_PATH
+  run_real_secrets() {
+    local ws=$1
+    mkdir -p "$ws/.gscode"
+    (cd "$ws" && CI_APP_JOB=real-1 CI_BUILD_NAME=real-1-1 CI_STATE="$ws/.gscode" bash "$CI/checks/secrets.sh" >"$ws/out.log" 2>&1)
+    echo $? >"$ws/status"
+  }
+  ws=$(make_workspace real-template-fe frontend true); run_real_secrets "$ws"
+  check "실제 Trivy: frontend 템플릿은 비밀정보 검사를 경고 없이 통과한다" status_and_no_warnings "$ws" 0
+  ws=$(make_workspace real-template-fs fullstack true); run_real_secrets "$ws"
+  check "실제 Trivy: fullstack 템플릿은 비밀정보 검사를 경고 없이 통과한다" status_and_no_warnings "$ws" 0
+  ws=$(make_workspace real-secret frontend sh -c "mkdir -p frontend/src/__tests__ && printf 'const k = \"$AWS_LIKE\"\nconst rrn = \"$RRN_VALID\"\n' >frontend/src/__tests__/a.spec.ts"); run_real_secrets "$ws"
+  check "실제 Trivy: 테스트 파일의 AWS 키도 G-01로 실패한다" failure_at "$ws" G-01 frontend/src/__tests__/a.spec.ts
+  check "실제 Trivy: 주민등록번호는 G-15로 실패한다" failure_at "$ws" G-15 frontend/src/__tests__/a.spec.ts
+  ws=$(make_workspace real-lockfile frontend true)
+  (cd "$ws" && CI_APP_JOB=real-1 CI_BUILD_NAME=real-1-1 CI_STATE="$ws" bash -c "source '$CI/lib.sh'; source '$CI/trivy.sh'; trivy_prepare_db && trivy_scan_lockfile src" >"$ws/lock.json" 2>"$ws/out.log")
+  echo $? >"$ws/status"
+  check "실제 Trivy: 취약점 DB를 받아 잠금 파일을 검사한다" bash -c "[ \"\$(cat '$ws/status')\" = 0 ] && jq -e '.Results' '$ws/lock.json' >/dev/null"
+  export PATH="$FAKE_BIN:$PATH"
+fi
 
 echo "통과 $passed, 실패 $failed"
 [ "$failed" -eq 0 ]

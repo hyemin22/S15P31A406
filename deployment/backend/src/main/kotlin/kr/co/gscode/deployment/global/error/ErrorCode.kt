@@ -108,6 +108,12 @@ enum class ErrorCode(
         "앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
     ),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
+    SECURITY_REVIEW_NOT_READY(
+        HttpStatus.CONFLICT,
+        "ERR-APR-03",
+        "보안 검사 결과가 나오기 전이거나 검사하지 못해 승인할 수 없습니다. 결과를 기다리거나 「보안 검사 다시 하기」로 다시 검사해 주세요.",
+    ),
+    SECURITY_SCAN_ALREADY_DONE(HttpStatus.CONFLICT, "ERR-APR-04", "보안 검사 결과가 이미 있어 다시 검사하지 않습니다."),
 
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),
     DATA_SOURCE_KEY_DUPLICATED(HttpStatus.CONFLICT, "ERR-DS-02", "같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다."),
@@ -169,6 +175,11 @@ enum class ErrorCode(
         "이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 " +
             "capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요.",
     ),
+    APP_DB_SOURCE_REQUIRED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-14",
+        "심사한 버전이 앱 전용 DB를 쓰는데 공개 요청에 「앱 전용 DB」가 없습니다. 보완 요청으로 돌려보내 「앱 전용 DB」를 넣어 다시 요청하게 해 주세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
@@ -182,6 +193,5 @@ enum class ErrorCode(
 
     RAG_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-03", "보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요."),
     PUBLISH_PLAN_NOT_FOUND(HttpStatus.CONFLICT, "ERR-RAG-04", "공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다."),
-    SECURITY_CHECK_FAILED(HttpStatus.CONFLICT, "ERR-RAG-05", "보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요."),
     SECURITY_CHECK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-06", "보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요."),
 }

@@ -19,12 +19,14 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.domain.RagResult
 import kr.co.gscode.deployment.publish.dto.AccessScopeRequest
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
 import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
+import kr.co.gscode.deployment.rag.RagProperties
 import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
@@ -46,9 +48,11 @@ class PublishRequestService(
     private val addresses: ServiceAddressProperties,
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabaseService: AppDatabaseService,
+    private val devAppDatabaseSettings: DevAppDatabaseSettings,
     private val deployManifestService: DeployManifestService,
     private val rollbackGuard: RollbackGuard,
     private val publishRequestNotifier: PublishRequestNotifier,
+    private val ragProperties: RagProperties,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -60,14 +64,21 @@ class PublishRequestService(
      * 다만 확인용 주소의 release가 중지 때 멈춘 채면(중지 뒤 확인용 배포를 하지 않음) 심사할 화면이 없으므로 받지 않습니다(ERR-DEP-14).
      * 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 거절합니다
      * (ERR-ADB-01, [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 13절 1차 차단). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
+     * 앱 전용 DB를 켠 앱([DevAppDatabaseSettings.isOn])은 요청에 「앱 전용 DB」가 없어도 넣습니다(S15P31A406-511).
      * 공개 범위는 요청마다 새로 고르고, 사내 전체·부서·사용자 중 하나 이상이 있어야 합니다([resolveAccessScope], S15P31A406-418).
      * 저장하면 관리자에게 알립니다. 중단된 앱이면 「복구 요청」으로 알립니다([PublishRequestNotifier], S15P31A406-444).
+     *
+     * [ragResult]는 요청 전에 한 기획서 보안 검사 결과([kr.co.gscode.deployment.rag.PublishSecurityCheck])이고, `FAIL`이어도 요청과 함께
+     * 남겨 승인자가 봅니다(ADR 0047 결정 3). RAG가 켜져 있는데 결과가 없으면(검사한 뒤 심사 중인 요청이 취소된 경우 등) 판정 없이 심사로
+     * 넘기지 않도록 ERR-RAG-06으로 거절합니다. Trivy 결과는 비운 채(검사 중) 저장하고, 커밋된 뒤 보안 검사 Job을 실행합니다
+     * ([kr.co.gscode.deployment.securityscan.SecurityScanService.dispatch]).
      */
     @Transactional
     fun request(
         memberId: Long,
         projectId: Long,
         request: ReleaseDeployRequest,
+        ragResult: RagResult? = null,
     ): ReleaseRequestedResponse {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val requester =
@@ -86,12 +97,16 @@ class PublishRequestService(
         }
 
         val dataSourceIds = request.dataSourceIds.distinct()
-        val dataSources = dataSourceRepository.findAllById(dataSourceIds)
-        if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+        val requested = dataSourceRepository.findAllById(dataSourceIds)
+        if (requested.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+        // 앱 전용 DB를 켠 앱의 심사 pod는 테스트 DB를 씁니다. 빠뜨리면 승인이 공개 DB 전환 없이 테스트 DB째 공개하므로 채웁니다(S15P31A406-511).
+        val appDatabaseSource = devAppDatabaseSettings.appDatabaseSource(app)?.takeIf { source -> requested.none { it.id == source.id } }
+        val dataSources = requested + listOfNotNull(appDatabaseSource)
         val accessScope = resolveAccessScope(checkNotNull(request.accessScope))
         if (appDatabaseService.isEnabled && app.type == AppType.FE_BE && dataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)) {
             appDatabaseService.checkCapacity()
         }
+        if (ragProperties.enabled && ragResult == null) throw BusinessException(ErrorCode.SECURITY_CHECK_UNAVAILABLE)
 
         val publishRequest =
             PublishRequest(
@@ -104,6 +119,7 @@ class PublishRequestService(
         dataSources.forEach(publishRequest::addDataSource)
         publishRequest.accessDepartments.addAll(accessScope.departments)
         publishRequest.accessMembers.addAll(accessScope.members)
+        ragResult?.let(publishRequest::recordRagResult)
         val saved =
             try {
                 publishRequestRepository.saveAndFlush(publishRequest)

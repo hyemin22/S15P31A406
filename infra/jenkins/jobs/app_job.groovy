@@ -1,7 +1,7 @@
 // 앱 Job(apps/APP_JOB) 정의입니다. 입구 Job(pipelines/dispatch.Jenkinsfile)이 jobDsl 단계로 배포할 때마다 적용합니다.
 // 그래서 앱 Job은 늘 이미지에 들어 있는 지금 Jenkinsfile을 씁니다. APP_JOB은 입구 Job이 형식을 확인한 뒤 넘깁니다.
 pipelineJob("apps/${APP_JOB}") {
-  description('배포 플랫폼이 실행하는 앱의 표준 파이프라인입니다(Verify → Build → Test → Push Image).')
+  description('배포 플랫폼이 실행하는 앱의 표준 파이프라인입니다(Verify → Build → Lint → Test → Push Image → Security Scan).')
   logRotator {
     daysToKeep(90)
   }

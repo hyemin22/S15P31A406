@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$MakensisPath, [switch]$RealClients, [switch]$RecoveryOnly)
+﻿param([Parameter(Mandatory)][string]$MakensisPath, [switch]$RealClients, [switch]$RecoveryOnly, [switch]$DesktopAppsOnly, [switch]$ConnectionOnly)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows is required for native NSIS tests' }
 $launcherRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -29,8 +29,20 @@ if ($Action -eq 'ConnectionPlan') {
   $required = if ($env:GSCODE_NSIS_TEST_SWITCH -eq '1') { '1' } else { '0' }
   [IO.File]::WriteAllLines($ResultPath, @('[connection]', ('required=' + $required), 'previous=Codex: http://localhost:8080', 'next=https://new.example.org'), [Text.Encoding]::Unicode)
 }
+if ($env:GSCODE_NSIS_TEST_SWITCH -eq '1' -and $Action -in @('ValidateTarget','BeginConnection') -and -not $AllowConnectionChange) { exit 3 }
 if ($Action -eq 'Probe') {
-  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', 'codexCli=detected', 'codexDesktop=detected', 'claudeCli=detected', 'claudeDesktop=detected', 'docker=detected', 'dockerEngine=running', 'wingetPath='), [Text.Encoding]::Unicode)
+  $desktop = 'detected'
+  if ($env:GSCODE_NSIS_APP_MODE) {
+    $desktop = if ($env:GSCODE_NSIS_APP_MODE -eq 'present' -or ($env:GSCODE_NSIS_APP_MODE -eq 'install' -and (Test-Path -LiteralPath $env:GSCODE_NSIS_STORE_LOG))) { 'detected' } else { 'notDetected' }
+  }
+  $wslState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-verify') { 'notReady' } else { 'ready' }
+  $dockerState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'docker-engine') { 'notRunning' } else { 'running' }
+  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', ('codexDesktop=' + $desktop), 'claudeDesktop=detected', 'docker=detected', ('dockerEngine=' + $dockerState), ('wsl=' + $wslState), 'wingetPath='), [Text.Encoding]::Unicode)
+}
+if ($Action -eq 'PrepareWsl') {
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-reboot') { exit 3010 }
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-cancel') { exit 1223 }
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-failure') { exit 1 }
 }
 if ($Action -eq 'Configure' -and ($env:GSCODE_NSIS_TEST_FAIL -eq $Client -or $env:GSCODE_NSIS_TEST_FAIL -eq 'rollback')) { exit 1 }
 if ($Action -eq 'RollbackConnection' -and $env:GSCODE_NSIS_TEST_FAIL -in @('rollback','rollback-register')) { exit 1 }
@@ -53,7 +65,8 @@ if ($RealClients) {
   [IO.File]::WriteAllText($setupModule, $source.Replace('HKCU:\Software\Classes\gscode', ('HKCU:\' + $protocol)), [Text.UTF8Encoding]::new($true))
   Import-Module $setupModule -Force
   $report = Get-GSCodeSetupReport
-  foreach ($tool in @('git', 'codexCli', 'codexDesktop', 'claudeCli', 'claudeDesktop')) {
+  if ($report.wsl -ne 'ready' -or $report.dockerEngine -ne 'running') { throw 'Real-client tests require already-running WSL2 and Docker Desktop; tests never install OS prerequisites' }
+  foreach ($tool in @('git', 'codexDesktop', 'claudeDesktop')) {
     if ($report[$tool] -ne 'detected') { throw ('Real-client tests require already-installed ' + $tool) }
   }
   $null = New-Item -ItemType Directory -Path (Join-Path $fixture 'codex-home'), (Join-Path $fixture 'claude-home')
@@ -66,7 +79,9 @@ if ($RealClients) {
     ('$expectedCache = ' + (Quote-FixtureValue (Join-Path $fixture 'claude-home/plugins'))),
     ('$expectedRoot = ' + (Quote-FixtureValue $target)),
     'if ($env:CODEX_HOME -ne $expectedCodex -or $env:CLAUDE_CONFIG_DIR -ne $expectedClaude -or $env:CLAUDE_CODE_PLUGIN_CACHE_DIR -ne $expectedCache) { throw "Fixture AI settings are not isolated" }',
-    'if ($InstallRoot -and [IO.Path]::GetFullPath($InstallRoot) -ne $expectedRoot) { throw "Fixture install root is not isolated" }'
+    'if ($InstallRoot -and [IO.Path]::GetFullPath($InstallRoot) -ne $expectedRoot) { throw "Fixture install root is not isolated" }',
+    'if ($Action -eq "StartDocker") { throw "Fixture must never start or install OS prerequisites" }',
+    'if ($Action -eq "PrepareWsl") { Import-Module (Join-Path $PSScriptRoot "GSCode.Wsl.psm1"); if ((Get-GSCodeWslState).state -ne "ready") { throw "Fixture must never install WSL" } }'
   ) -join [Environment]::NewLine
   $anchor = '$ErrorActionPreference = ''Stop'''
   if (-not $supportSource.Contains($anchor)) { throw 'Expected support entrypoint guard location' }
@@ -86,7 +101,25 @@ foreach ($name in @('backup', 'install', 'restore', 'uninstall')) {
   [IO.File]::WriteAllText((Join-Path $generated ($name + '.nsh')), $content, $utf8)
 }
 $exe = Join-Path $fixture 'GSCode-Setup-Fixture.exe'
-& $MakensisPath /V2 ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $exe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_RECOVERY_ROOT=' + (Join-Path $fixture 'recovery')) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) (Join-Path $launcherRoot 'installer/GSCode-Setup.nsi')
+$fixtureSourcePath = Join-Path $launcherRoot 'installer/GSCode-Setup.nsi'
+if ($DesktopAppsOnly) {
+  # Store를 실제로 열거나 앱을 제거하지 않는다. 복사한 NSIS의 OS 호출만 기록기로 바꾼다.
+  $source = [IO.File]::ReadAllText($fixtureSourcePath)
+  $storeCall = [regex]::Match($source, 'ExecShell "open" "(ms-windows-store:[^"]+)"')
+  if (-not $storeCall.Success) { throw 'Store invocation anchor missing' }
+  $recorder = @('ReadEnvStr $R7 "GSCODE_NSIS_STORE_LOG"', 'FileOpen $R8 $R7 w', ('FileWrite $R8 "' + $storeCall.Groups[1].Value + '"'), 'FileClose $R8', 'ReadEnvStr $R9 "GSCODE_NSIS_APP_MODE"', 'StrCmp $R9 "store-failed" 0 +2', 'SetErrors') -join [Environment]::NewLine
+  $source = $source.Replace($storeCall.Value, $recorder)
+  $cancelSource = Join-Path $fixture 'desktop-cancel.nsi'
+  [IO.File]::WriteAllText($cancelSource, $source, [Text.UTF8Encoding]::new($true))
+  $cancelExe = Join-Path $fixture 'GSCode-Desktop-Cancel.exe'
+  & $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $cancelExe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $cancelSource
+  if ($LASTEXITCODE -ne 0) { throw 'Cancel fixture compilation failed' }
+  # 테스트의 확인 선택만 자동화한다. 배포 소스의 기본 취소는 유지된다.
+  $source = [regex]::Replace($source, '(?m)^(\s*MessageBox MB_OKCANCEL\|MB_ICONINFORMATION "[^\r\n]*Microsoft Store[^\r\n]+) /SD IDCANCEL IDOK \+3\r?$', '${1} /SD IDOK IDOK +3')
+  $fixtureSourcePath = Join-Path $fixture 'desktop-installed.nsi'
+  [IO.File]::WriteAllText($fixtureSourcePath, $source, [Text.UTF8Encoding]::new($true))
+}
+& $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $exe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_RECOVERY_ROOT=' + (Join-Path $fixture 'recovery')) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $fixtureSourcePath
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
 
 # 배포 설치기에 테스트 스위치를 넣지 않고, 복사한 소스에서 등록 직후 실패를 주입한다.
@@ -100,7 +133,7 @@ $faultExe = Join-Path $fixture 'GSCode-Setup-Failure.exe'
 & $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $faultExe) /DGS_VERSION=9.9.9 ('/DGS_RECOVERY_ROOT=' + (Join-Path $fixture 'recovery')) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $faultScript
 if ($LASTEXITCODE -ne 0) { throw 'Failure fixture compilation failed' }
 
-function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = '') {
+function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = '', [string]$AppMode = '') {
   [IO.File]::WriteAllText((Join-Path $fixture 'actions.log'), '')
   $start = New-Object Diagnostics.ProcessStartInfo
   $start.FileName = $File
@@ -110,6 +143,8 @@ function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = 
   $start.WorkingDirectory = $fixture
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_FAIL'] = $FailClient
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_LOG'] = Join-Path $fixture 'actions.log'
+  $start.EnvironmentVariables['GSCODE_NSIS_APP_MODE'] = $AppMode
+  $start.EnvironmentVariables['GSCODE_NSIS_STORE_LOG'] = Join-Path $fixture 'store-request.txt'
   if ($RealClients) {
     $start.EnvironmentVariables['CODEX_HOME'] = Join-Path $fixture 'codex-home'
     $start.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = Join-Path $fixture 'claude-home'
@@ -129,6 +164,26 @@ function Assert-RegisteredExecutable {
   Assert-Equal $match.Success $true
   Assert-Equal $match.Groups[1].Value (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe')
   Assert-Equal ([IO.File]::Exists($match.Groups[1].Value)) $true
+}
+if ($DesktopAppsOnly) {
+  foreach ($mode in @('present','install','not-installed','cancel','store-failed')) {
+    $target = Join-Path $fixture ('desktop-' + $mode)
+    $storeLog = Join-Path $fixture 'store-request.txt'
+    if (Test-Path -LiteralPath $storeLog) { [IO.File]::Delete($storeLog) }
+    $selectedExe = if ($mode -eq 'cancel') { $cancelExe } else { $exe }
+    $code = Run-Installer $selectedExe ('/S /D=' + $target) '' $mode
+    $success = $mode -in @('present','install')
+    Assert-Equal $code $(if ($success) { 0 } else { 1 })
+    Assert-Equal (Test-Path -LiteralPath $storeLog) ($mode -ne 'present')
+    if ($mode -ne 'present') { Assert-Equal ([IO.File]::ReadAllText($storeLog)) 'ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS' }
+    $actions = [IO.File]::ReadAllLines((Join-Path $fixture 'actions.log'))
+    Assert-Equal ($actions -contains 'Configure') $success
+    Assert-Equal ($actions -contains 'DownloadCodex') $false
+    if ($success) { Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $target)) 0 }
+    Write-Host ('PASS native app-only installer: ' + $mode)
+  }
+  Write-Host ('Fixture: ' + $fixture)
+  exit 0
 }
 $null = New-Item -ItemType Directory -Path (Join-Path $target 'workspaces/plan'), (Join-Path $target 'projects/sample')
 [IO.File]::WriteAllText((Join-Path $target 'workspaces/plan/PLAN.md'), 'preserve-plan')
@@ -161,7 +216,7 @@ if ($RecoveryOnly) {
 if ($RealClients) {
   # 실제 AI 설정 후 Windows 등록 실패를 주입해 두 AI 등록도 복원되는지 검사한다.
   Assert-Equal (Run-Installer $faultExe $argsText) 1
-  # CLI가 만든 관계없는 메타데이터 파일은 남아도 된다. GSCode 등록이 없어야 한다.
+  # 관계없는 사용자 설정은 남아도 된다. GSCode 등록이 없어야 한다.
   $codexConfig = Join-Path $fixture 'codex-home/config.toml'
   if (Test-Path -LiteralPath $codexConfig) { Assert-Equal ([IO.File]::ReadAllText($codexConfig).Contains('gscode-start')) $false }
   $claudeConfig = Join-Path $fixture 'claude-home/.claude.json'
@@ -183,9 +238,9 @@ if ($RealClients) {
   Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'ready-claude.json')) $true
   Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
   Assert-RegisteredExecutable
-  Write-Host 'PASS 실제 NSIS + 실제 Codex·Claude CLI 신규 설치'
+  Write-Host 'PASS 실제 NSIS + 두 AI 앱 설정 신규 설치'
   Assert-Equal (Run-Installer $exe $argsText) 0
-  Write-Host 'PASS 실제 NSIS + 실제 Codex·Claude CLI 복구·재설치'
+  Write-Host 'PASS 실제 NSIS + 두 AI 앱 설정 복구·재설치'
   Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $target)) 0
   Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
   Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
@@ -195,11 +250,39 @@ if ($RealClients) {
   Write-Host ('4 real-client NSIS scenarios passed; fixtures: ' + $fixture)
   exit 0
 }
+if (-not $ConnectionOnly) {
+  foreach ($case in @(@('wsl-reboot', 3010), @('wsl-cancel', 1223), @('wsl-failure', 1), @('wsl-verify', 1), @('docker-engine', 1))) {
+    Assert-Equal (Run-Installer $exe $argsText $case[0]) $case[1]
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
+    Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+    $actions = [IO.File]::ReadAllText((Join-Path $fixture 'actions.log'))
+    if ($actions -match '(?m)^(Configure|Record)\r?$') { throw 'Prerequisite failure must not change AI settings' }
+  }
+  Write-Host 'PASS WSL 재부팅·권한 취소·설치 실패·재검증 실패와 Docker 엔진 미준비에서 연결 설정 전 중단'
+}
 $env:GSCODE_NSIS_TEST_SWITCH = '1'
-Assert-Equal (Run-Installer $exe $argsText) 2
-Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
-$env:GSCODE_NSIS_TEST_SWITCH = ''
-Write-Host 'PASS 서버 전환은 무인 설치에서 자동 승인하지 않으며 파일을 변경하지 않음'
+try {
+  Assert-Equal (Run-Installer $exe $argsText) 0
+  $runtimePath = Join-Path $target 'windows/Open-Uri.ps1'
+  Assert-Equal (Test-Path -LiteralPath $runtimePath) $true
+  $runtimeHash = (Get-FileHash -LiteralPath $runtimePath).Hash
+  Write-Host 'PASS 별도 서버 변경 확인 없이 설치 파일의 연결 설정으로 업데이트'
+  Assert-Equal (Run-Installer $exe $argsText 'claude') 1
+  Assert-Equal (Get-FileHash -LiteralPath $runtimePath).Hash $runtimeHash
+  Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
+  if ([IO.File]::ReadAllText((Join-Path $fixture 'actions.log')) -notmatch '(?m)^RollbackConnection\r?$') { throw 'Connection failure did not restore settings' }
+  Write-Host 'PASS 자동 연결 업데이트 실패 시 이전 도우미·등록·설정 복구'
+  Assert-Equal (Run-Installer $exe ('/S /MAINTENANCE=remove /D=' + $target)) 0
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'projects/sample/main.ts'))) 'preserve-code'
+  Write-Host 'PASS 자동 업데이트 후 제거에서도 PLAN·프로젝트 보존'
+} finally {
+  $env:GSCODE_NSIS_TEST_SWITCH = ''
+}
+if ($ConnectionOnly) {
+  Write-Host ('3 automatic connection NSIS scenarios passed; fixtures: ' + $fixture)
+  exit 0
+}
 
 Assert-Equal (Run-Installer $faultExe $argsText) 1
 Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
@@ -283,4 +366,4 @@ Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $tar
 Assert-Equal (Test-Path -LiteralPath $runtime) $false
 Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
 Write-Host 'PASS 제거 후 재설치와 손상된 설치의 Windows 제거'
-Write-Host ('13 NSIS scenarios passed; fixtures: ' + $fixture)
+Write-Host ('20 NSIS scenarios passed; fixtures: ' + $fixture)

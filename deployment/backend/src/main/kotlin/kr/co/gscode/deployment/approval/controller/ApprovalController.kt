@@ -15,6 +15,8 @@ import kr.co.gscode.deployment.mcp.McpExcluded
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus.PROMOTING
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
+import kr.co.gscode.deployment.securityscan.SecurityScanService
+import kr.co.gscode.deployment.securityscan.SecurityScanStartedResponse
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -23,13 +25,15 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@McpExcluded("승인자·관리자 전용 API입니다(APR-01~04). 현업자는 부를 수 없고, 본인 요청은 승인할 수 없습니다.")
+@McpExcluded("승인자·관리자 전용 API입니다(APR-01~04, APR-06). 현업자는 부를 수 없고, 본인 요청은 승인할 수 없습니다.")
 @RestController
 @RequestMapping("/api/v1/approvals")
 class ApprovalController(
     private val approvalService: ApprovalService,
+    private val securityScanService: SecurityScanService,
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /** APR-01 승인 목록. `status`는 여러 개를 쉼표로 줄 수 있고, 주지 않으면 승인 대기(PENDING)만 봅니다. */
@@ -51,7 +55,8 @@ class ApprovalController(
 
     /**
      * APR-03 배포 승인. 요청된 데이터 소스 전부를 승인합니다.
-     * 앱 DB를 쓰는 앱은 공개 DB 전환을 비동기로 하므로 202와 상태 PROMOTING을 돌려주고, 그 밖에는 200과 APPROVED입니다(ADR 0035).
+     * 반영(공개 주소 전환·데이터 권한, 앱 DB를 쓰면 공개 DB 전환까지)을 비동기로 하므로 202와 상태 PROMOTING을 돌려줍니다.
+     * 반영을 마치면 APPROVED, 앱 DB 전환에 실패하면 PROMOTION_FAILED, 그 밖의 반영에 실패하면 승인 대기(PENDING)로 되돌아갑니다(ADR 0035).
      */
     @PostMapping("/{publishRequestId}/approve")
     fun approve(
@@ -61,6 +66,17 @@ class ApprovalController(
         val result = decide(publishRequestId, ReviewDecision.APPROVE, request)
         return ResponseEntity.status(if (result.data.status == PROMOTING) HttpStatus.ACCEPTED else HttpStatus.OK).body(result)
     }
+
+    /**
+     * APR-06 보안 검사 다시 하기(ADR 0047 결정 2). 심사 중인 요청의 Trivy 결과가 없거나(검사 중) `ERROR`일 때 Job을 다시 실행하고 202로 답합니다.
+     * 결과는 1~2분 뒤 APR-02로 봅니다.
+     */
+    @PostMapping("/{publishRequestId}/security-scan")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun rescan(
+        @PathVariable publishRequestId: Long,
+    ): ApiResponse<SecurityScanStartedResponse> =
+        ApiResponse(securityScanService.rescan(currentMemberProvider.currentMemberId(), publishRequestId))
 
     /** APR-04 보완 요청 */
     @PostMapping("/{publishRequestId}/request-changes")

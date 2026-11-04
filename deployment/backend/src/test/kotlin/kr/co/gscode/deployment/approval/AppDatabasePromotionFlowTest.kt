@@ -38,6 +38,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.releasetag.ReleaseImageTagService
 import kr.co.gscode.deployment.releasetag.ReleaseImageTagger
 import kr.co.gscode.deployment.releasetag.ReleaseTagOutcome
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData.passSecurityScan
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterEach
@@ -231,6 +232,54 @@ class AppDatabasePromotionFlowTest(
     }
 
     @Test
+    fun `앱 전용 DB를 켠 앱의 공개 요청에서 앱 전용 DB를 빠뜨려도 요청에 넣어 승인 때 공개 DB로 전환한다`() {
+        val deployment = deploySuccessfully()
+        val table =
+            queryForId(
+                "INSERT INTO data_source (target, key, permission, display_name) " +
+                    "VALUES ('ATHENA_TABLE', 'station_sales', '{READ}', '주유소 판매') RETURNING data_source_id",
+            )
+        val publishRequestId = requestPublishWith(listOf(table))
+        assertEquals(listOf(dataSourceId, table).sorted(), requestedDataSourceIds(publishRequestId), "앱 전용 DB를 채웁니다(S15P31A406-511).")
+
+        approve(publishRequestId)
+        rolloutAfterNextCommit(deployment, exitCode = 0, operation = "Succeeded", health = "Healthy")
+        runTasks()
+
+        assertEquals("APPROVED", requestColumn(publishRequestId, "status::text"))
+        val release = assertNotNull(ReleaseManifest.parse(store.files["apps/$appJob/releases/${deployment.value}/values.yaml"]))
+        assertEquals("prod", release.database?.env, "테스트 DB째 공개하지 않습니다.")
+        assertNotNull(release.dataLake)
+    }
+
+    @Test
+    fun `전환하지 않는 승인인데 공개할 release가 테스트 DB를 쓰면 배포 정의를 바꾸지 않고 409로 거절한다`() {
+        deploySuccessfully()
+        // 앱 전용 DB가 빠진 요청이 승인돼 앱의 데이터 소스에서도 빠진 상태입니다(S15P31A406-511 이전의 앱 29).
+        jdbcTemplate.update("DELETE FROM app_data_source WHERE app_id = ? AND data_source_id = ?", projectId, dataSourceId)
+        val publishRequestId = requestPublishWith(emptyList())
+        assertEquals(emptyList(), requestedDataSourceIds(publishRequestId))
+        val files = store.files.toMap()
+        val commits = store.commits.size
+
+        jdbcTemplate.passSecurityScan(publishRequestId)
+        mockMvc
+            .post("/api/v1/approvals/$publishRequestId/approve") {
+                auth(reviewerId)
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.error.code") { value("ERR-ADB-14") }
+            }
+
+        assertEquals("PENDING", requestColumn(publishRequestId, "status::text"), "보완 요청으로 돌려보낼 수 있게 대기 그대로입니다.")
+        assertEquals("DEVELOPING", appColumn("status::text"))
+        assertEquals(files, store.files.toMap(), "공개 주소를 바꾸지 않습니다.")
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
     fun `같은 버전을 다시 승인하면 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB와 release를 그대로 쓴다`() {
         val deployment = deploySuccessfully()
         val first = requestPublish()
@@ -246,14 +295,15 @@ class AppDatabasePromotionFlowTest(
         // 코드는 그대로 두고 공개 범위만 바꾸는 요청입니다(확인용 버전 = 공개된 버전).
         val second = requestPublish()
         mockMvc.get("/api/v1/approvals/$second") { auth(reviewerId) }.andExpect { jsonPath("$.data.sameVersion") { value(true) } }
+        jdbcTemplate.passSecurityScan(second)
         mockMvc
             .post("/api/v1/approvals/$second/approve") {
                 auth(reviewerId)
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
 
         assertTrue(tasks.isEmpty(), "공개 승인 전환을 시작하지 않습니다.")
@@ -413,8 +463,13 @@ class AppDatabasePromotionFlowTest(
         return job
     }
 
-    private fun requestPublish(vararg extraDataSourceIds: Long): Long {
-        val dataSourceIds = (listOf(dataSourceId) + extraDataSourceIds.toList()).joinToString()
+    private fun requestPublish(vararg extraDataSourceIds: Long): Long =
+        requestPublishWith(
+            listOf(dataSourceId) + extraDataSourceIds.toList(),
+        )
+
+    private fun requestPublishWith(ids: List<Long>): Long {
+        val dataSourceIds = ids.joinToString()
         mockMvc
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
@@ -432,6 +487,7 @@ class AppDatabasePromotionFlowTest(
     }
 
     private fun approve(publishRequestId: Long) {
+        jdbcTemplate.passSecurityScan(publishRequestId)
         mockMvc
             .post("/api/v1/approvals/$publishRequestId/approve") {
                 auth(reviewerId)
@@ -522,6 +578,14 @@ class AppDatabasePromotionFlowTest(
             String::class.java,
             publishRequestId,
         )
+
+    private fun requestedDataSourceIds(publishRequestId: Long): List<Long> =
+        jdbcTemplate
+            .queryForList(
+                "SELECT data_source_id FROM publish_request_data_source WHERE publish_request_id = ? ORDER BY data_source_id",
+                Long::class.java,
+                publishRequestId,
+            ).map { checkNotNull(it) }
 
     private fun appDatabaseCount(): Int =
         checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM app_database WHERE app_id = ?", Int::class.java, projectId))

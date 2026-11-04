@@ -3,10 +3,13 @@ package kr.co.gscode.deployment.approval
 import jakarta.persistence.EntityManager
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -28,6 +31,7 @@ class ApprovalDataSourceApiTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var requesterId = 0L
     private var reviewerId = 0L
@@ -103,8 +107,8 @@ class ApprovalDataSourceApiTest(
         val requestId = insertPublishRequest(projectId, "1.0.0", salesId, bucketId)
 
         decide(requestId, "approve").andExpect {
-            status { isOk() }
-            jsonPath("$.data.status") { value("APPROVED") }
+            status { isAccepted() }
+            jsonPath("$.data.status") { value("PROMOTING") }
         }
 
         entityManager.flush()
@@ -129,7 +133,7 @@ class ApprovalDataSourceApiTest(
     @Test
     fun `다음 요청에서는 직전 승인 요청에 있던 데이터 소스만 신규가 아니다`() {
         val firstId = insertPublishRequest(projectId, "1.0.0", salesId)
-        decide(firstId, "approve").andExpect { status { isOk() } }
+        decide(firstId, "approve").andExpect { status { isAccepted() } }
         val firstGrantedAt = grantedAt(salesId)
 
         val secondId = insertPublishRequest(projectId, "1.1.0", salesId, stockId, bucketId)
@@ -140,7 +144,7 @@ class ApprovalDataSourceApiTest(
             jsonPath("$.data.dataSources[?(@.dataSourceId == $stockId)].isNew") { value(true) }
             jsonPath("$.data.dataSources[?(@.dataSourceId == $bucketId)].isNew") { value(true) }
         }
-        decide(secondId, "approve").andExpect { status { isOk() } }
+        decide(secondId, "approve").andExpect { status { isAccepted() } }
         // 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다.
         assertEquals(firstGrantedAt, grantedAt(salesId))
         assertNotNull(grantedAt(stockId))
@@ -166,7 +170,7 @@ class ApprovalDataSourceApiTest(
     @Test
     fun `승인 목록은 대기 요청을 오래 기다린 순서로, 데이터 변경 건수와 함께 보여 준다`() {
         val firstId = insertPublishRequest(projectId, "1.0.0", salesId)
-        decide(firstId, "approve").andExpect { status { isOk() } }
+        decide(firstId, "approve").andExpect { status { isAccepted() } }
         val updateId = insertPublishRequest(projectId, "1.1.0", salesId, stockId, bucketId)
         val otherProjectId = insertApp("판매 대시보드", "sales-board")
         val otherId = insertPublishRequest(otherProjectId, "0.1.0")
@@ -212,7 +216,7 @@ class ApprovalDataSourceApiTest(
             rejectedId,
         )
         val approvedId = insertPublishRequest(projectId, "1.0.0", salesId)
-        decide(approvedId, "approve").andExpect { status { isOk() } }
+        decide(approvedId, "approve").andExpect { status { isAccepted() } }
         val changeId = insertPublishRequest(projectId, "1.1.0")
         decide(changeId, "request-changes", """{"reason": "다시 확인해 주세요"}""").andExpect { status { isOk() } }
         insertPublishRequest(projectId, "1.2.0")
@@ -264,13 +268,17 @@ class ApprovalDataSourceApiTest(
         action: String,
         body: String? = null,
     ): ResultActionsDsl =
-        mockMvc.post("/api/v1/approvals/$publishRequestId/$action") {
-            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId))
-            if (body != null) {
-                contentType = MediaType.APPLICATION_JSON
-                content = body
+        mockMvc
+            .post("/api/v1/approvals/$publishRequestId/$action") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId))
+                if (body != null) {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = body
+                }
+            }.also {
+                // 테스트 트랜잭션 안의 승인은 커밋되지 않아 반영이 시작되지 않으므로 직접 반영합니다.
+                if (it.andReturn().response.status == HttpStatus.ACCEPTED.value()) approvalPublisher.publish(publishRequestId)
             }
-        }
 
     private fun MockMvcResultMatchersDsl.error(
         httpStatus: Int,
@@ -335,8 +343,9 @@ class ApprovalDataSourceApiTest(
         val id =
             queryForId(
                 """
-                INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-                VALUES ($appId, $requesterId, 'gscode/$domain:$version', '변경 $version') RETURNING publish_request_id
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($appId, $requesterId, 'gscode/$domain:$version', '변경 $version', '${SecurityScanTestData.PASS_JSON}')
+                RETURNING publish_request_id
                 """.trimIndent(),
             )
         dataSourceIds.forEach {

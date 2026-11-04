@@ -85,6 +85,7 @@ class AppDatabasePromoter(
     private val transactionTemplate: TransactionTemplate,
     private val sharedDataService: SharedDataService,
     private val dataLakeService: DataLakeService,
+    private val approvalPublisher: ApprovalPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
@@ -237,11 +238,12 @@ class AppDatabasePromoter(
     /**
      * 배포 플랫폼이 다시 뜨면 전환 중인 요청을 정리합니다. 공개 주소를 바꾸기 전에 멈췄으면 실패로 끝내고(새 복제본 삭제·잠금 해제),
      * 바꾼 뒤면 남은 단계(잠금 해제·승인·정리)를 이어 갑니다. 작업 스레드는 배포 플랫폼 pod마다 있으므로 복제 수 1을 전제로 합니다.
+     * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 정리합니다.
      */
     @EventListener(ApplicationReadyEvent::class)
     fun recover() {
         if (!appDatabaseService.isEnabled) return
-        publishRequestRepository.findIdsByStatus(PublishRequestStatus.PROMOTING).forEach { id ->
+        publishRequestRepository.findIdsByStatus(PublishRequestStatus.PROMOTING).filterNot(approvalPublisher::owns).forEach { id ->
             dispatch { runSafely(id) { resume(id) } }
         }
     }

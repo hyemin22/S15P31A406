@@ -2,6 +2,7 @@
 import XButton from './XButton.vue'
 import XIcon from './XIcon.vue'
 import XModal from './XModal.vue'
+import XSpinner from './XSpinner.vue'
 import { XModalHost, xGlobalState } from './global'
 
 const TOAST_ICON = { blue: 'info-circle_solid', warning: 'alert-triangle_solid', success: 'check-circle_solid', error: 'alert-circle_solid' }
@@ -49,8 +50,8 @@ const TOAST_ICON = { blue: 'info-circle_solid', warning: 'alert-triangle_solid',
     </div>
   </div>
 
-  <div v-if="xGlobalState.loadingCount > 0" class="x-loading" role="progressbar" aria-label="처리 중">
-    <XIcon icon="loading-02" size="lg" />
+  <div v-if="xGlobalState.loadingCount > 0" class="x-loading">
+    <XSpinner label="처리 중" />
   </div>
 </template>
 
@@ -106,6 +107,5 @@ const TOAST_ICON = { blue: 'info-circle_solid', warning: 'alert-triangle_solid',
   display: grid;
   place-items: center;
   background: rgb(255 255 255 / var(--x-opacity-dimmed));
-  color: var(--x-color-fg-primary);
 }
 </style>

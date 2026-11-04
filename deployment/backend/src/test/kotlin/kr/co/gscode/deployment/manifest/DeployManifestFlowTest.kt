@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.manifest
 
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
@@ -11,6 +12,7 @@ import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.AfterEach
@@ -39,6 +41,7 @@ class DeployManifestFlowTest(
     @Autowired private val store: FakeDeployManifestStore,
     @Autowired private val argoCd: FakeArgoCdClient,
     @Autowired private val jenkins: FakeJenkinsClient,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var ownerId = 0L
     private var reviewerId = 0L
@@ -102,7 +105,7 @@ class DeployManifestFlowTest(
         webhook(id, image("a")).andExpect { status { isNoContent() } }
         val publishRequestId = insertPublishRequest(image("a"))
 
-        approve(publishRequestId).andExpect { status { isOk() } }
+        approve(publishRequestId).andExpect { status { isAccepted() } }
 
         assertEquals("APPROVED", requestStatus(publishRequestId))
         assertEquals("OPERATING", appColumn("status::text"))
@@ -114,19 +117,45 @@ class DeployManifestFlowTest(
     }
 
     @Test
-    fun `승격 커밋에 실패하면 502로 응답하고 승인을 되돌린다`() {
+    fun `승격 커밋에 실패하면 승인을 승인 대기로 되돌려 다시 승인할 수 있다`() {
         webhook(DeploymentId.create(projectId), image("a")).andExpect { status { isNoContent() } }
         val publishRequestId = insertPublishRequest(image("a"))
         store.failOnCommit = true
 
         approve(publishRequestId).andExpect {
-            status { isEqualTo(502) }
-            jsonPath("$.error.code") { value("ERR-COMMON-07") }
+            status { isAccepted() }
+            jsonPath("$.data.status") { value("PROMOTING") }
         }
 
         assertEquals("PENDING", requestStatus(publishRequestId))
+        assertNull(requestColumn(publishRequestId, "reviewer_id::text"))
+        assertNull(requestColumn(publishRequestId, "closed_at::text"))
+        assertNull(requestColumn(publishRequestId, "promotion_step::text"))
         assertEquals("DEVELOPING", appColumn("status::text"))
         assertNull(appColumn("deploy_image_name"))
+
+        store.failOnCommit = false
+        approve(publishRequestId).andExpect { status { isAccepted() } }
+        assertEquals("APPROVED", requestStatus(publishRequestId))
+        assertNull(requestColumn(publishRequestId, "promotion_step::text"))
+        assertEquals("OPERATING", appColumn("status::text"))
+    }
+
+    @Test
+    fun `반영 중에 배포 플랫폼이 다시 뜨면 앱 DB 전환이 아닌 승인은 승인 대기로 되돌리고 앱 DB 전환은 그대로 둔다`() {
+        val publishRequestId = insertPublishRequest(image("a"))
+        markPromoting(publishRequestId, "SWITCH_ROUTE")
+
+        approvalPublisher.recover()
+
+        assertEquals("PENDING", requestStatus(publishRequestId))
+        assertNull(requestColumn(publishRequestId, "reviewer_id::text"))
+        assertNull(requestColumn(publishRequestId, "promotion_step::text"))
+
+        // 앱 DB 전환(공개 DB 몫을 예약하기 전 단계)은 AppDatabasePromoter가 정리합니다.
+        markPromoting(publishRequestId, "RESERVE_SPACE")
+        approvalPublisher.recover()
+        assertEquals("PROMOTING", requestStatus(publishRequestId))
     }
 
     @Test
@@ -233,9 +262,14 @@ class DeployManifestFlowTest(
     private fun appColumn(column: String): String? =
         jdbcTemplate.queryForObject("SELECT $column FROM app WHERE app_id = ?", String::class.java, projectId)
 
-    private fun requestStatus(publishRequestId: Long): String? =
+    private fun requestStatus(publishRequestId: Long): String? = requestColumn(publishRequestId, "status::text")
+
+    private fun requestColumn(
+        publishRequestId: Long,
+        column: String,
+    ): String? =
         jdbcTemplate.queryForObject(
-            "SELECT status::text FROM publish_request WHERE publish_request_id = ?",
+            "SELECT $column FROM publish_request WHERE publish_request_id = ?",
             String::class.java,
             publishRequestId,
         )
@@ -243,10 +277,23 @@ class DeployManifestFlowTest(
     private fun insertPublishRequest(imageName: String): Long =
         queryForId(
             """
-            INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-            VALUES ($projectId, $ownerId, '$imageName', '첫 공개 배포') RETURNING publish_request_id
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+            VALUES ($projectId, $ownerId, '$imageName', '첫 공개 배포', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id
             """.trimIndent(),
         )
+
+    private fun markPromoting(
+        publishRequestId: Long,
+        step: String,
+    ) {
+        jdbcTemplate.update(
+            "UPDATE publish_request SET status = 'PROMOTING', reviewer_id = ?, closed_at = now(), " +
+                "promotion_step = ?::promotion_step, promotion_step_at = now() WHERE publish_request_id = ?",
+            reviewerId,
+            step,
+            publishRequestId,
+        )
+    }
 
     private fun insertMember(
         name: String,

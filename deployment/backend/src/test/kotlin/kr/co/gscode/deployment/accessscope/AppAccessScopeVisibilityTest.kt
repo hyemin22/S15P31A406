@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional
 /**
  * 공개 범위(S15P31A406-418)를 앱 스토어에도 적용합니다(S15P31A406-424). 범위 밖 사용자에게는 목록(PROJ-01)·비슷한 앱(PROJ-07)·
  * 상세(PROJ-02)·즐겨찾기(FAV-01·02)에서 앱이 보이지 않고, 부서·회원 범위 사용자와 담당 현업자·승인자·관리자에게는 보입니다.
+ * 비슷한 앱은 지금 열 수 있는 앱만 주므로 승인자·관리자에게도 넓히지 않고, 남의 운영 중이 아닌 앱도 뺍니다(S15P31A406-510).
  * 테스트마다 트랜잭션을 되돌려 DB를 비웁니다.
  */
 @IntegrationTest
@@ -56,7 +57,7 @@ class AppAccessScopeVisibilityTest(
     }
 
     @Test
-    fun `범위 밖 사용자에게는 목록과 비슷한 앱 검색에서 일부 공개 앱이 빠지고, 운영 중이 아닌 앱은 지금처럼 보인다`() {
+    fun `범위 밖 사용자에게는 목록에서 일부 공개 앱이 빠지고, 운영 중이 아닌 앱은 지금처럼 보인다`() {
         list(outsiderId).andExpect {
             status { isOk() }
             jsonPath("$.totalCount") { value(1) }
@@ -64,13 +65,41 @@ class AppAccessScopeVisibilityTest(
             jsonPath("$.data[0].accessScope") { value("COMPANY_WIDE") }
         }
         list(outsiderId, "").andExpect { jsonPath("$.data[*].domain") { value(containsInAnyOrder("open-app", "draft-app")) } }
-        mockMvc
-            .get("/api/v1/projects/similar") { auth(outsiderId) }
-            .andExpect { jsonPath("$.data[*].domain") { value(containsInAnyOrder("open-app", "draft-app")) } }
         // 검색어로 정확히 찾아도 나오지 않습니다.
         mockMvc
             .get("/api/v1/projects?keyword=limited") { auth(outsiderId) }
             .andExpect { jsonPath("$.totalCount") { value(0) } }
+    }
+
+    @Test
+    fun `비슷한 앱 검색은 지금 열 수 있는 앱만 준다 - 남의 개발 중·중지·미공개 앱과 범위 밖 일부 공개 앱은 승인자·관리자에게도 빠진다`() {
+        val stoppedApp = insertApp("멈춘 앱", "stopped-app", "STOPPED")
+        insertApproved(stoppedApp, hoursAgo = 3, companyWide = true)
+        // 운영 중으로 표시돼도 공개 이미지가 없으면 운영 주소가 열리지 않습니다.
+        insertApp("이미지 없는 앱", "no-image-app", "OPERATING", deployImage = null)
+
+        listOf(
+            outsiderId,
+            reviewerId,
+            adminId,
+        ).forEach { similar(it).andExpect { jsonPath("$.data[*].domain") { value(contains("open-app")) } } }
+        listOf(departmentMemberId, pickedId).forEach {
+            similar(it).andExpect { jsonPath("$.data[*].domain") { value(contains("open-app", "limited-app")) } }
+        }
+        // 담당 앱은 만드는 중·중지된 앱도 봅니다.
+        similar(ownerId).andExpect {
+            jsonPath("$.data[*].domain") { value(contains("open-app", "draft-app", "stopped-app", "no-image-app", "limited-app")) }
+            jsonPath("$.truncated") { value(false) }
+        }
+        mockMvc
+            .get("/api/v1/projects/similar?limit=1") { auth(adminId) }
+            .andExpect {
+                jsonPath("$.data[*].domain") { value(contains("open-app")) }
+                jsonPath("$.truncated") { value(false) }
+            }
+        // 범위 밖이던 사용자가 범위에 들면 바로 보입니다.
+        jdbcTemplate.update("UPDATE member SET department = '재무팀' WHERE member_id = ?", outsiderId)
+        similar(outsiderId).andExpect { jsonPath("$.data[*].domain") { value(contains("open-app", "limited-app")) } }
     }
 
     @Test
@@ -140,6 +169,8 @@ class AppAccessScopeVisibilityTest(
         status: String = "OPERATING",
     ): ResultActionsDsl = mockMvc.get("/api/v1/projects" + if (status.isEmpty()) "" else "?status=$status") { auth(memberId) }
 
+    private fun similar(memberId: Long): ResultActionsDsl = mockMvc.get("/api/v1/projects/similar") { auth(memberId) }
+
     private fun detail(
         memberId: Long,
         projectId: Long,
@@ -151,16 +182,18 @@ class AppAccessScopeVisibilityTest(
         header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
     }
 
+    /** 운영 중이었던 적이 있는 앱(운영·중지)은 기본으로 공개 이미지가 있습니다. */
     private fun insertApp(
         name: String,
         domain: String,
         status: String,
+        deployImage: String? = if (status == "DEVELOPING") null else "gscode/$domain:1",
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO app (name, domain, type, category, status, owner_id, template_id)
-                VALUES (?, ?, 'STATIC_WEBSITE', 'DASHBOARD', ?::app_status, ?, ?) RETURNING app_id
+                INSERT INTO app (name, domain, type, category, status, owner_id, template_id, deploy_image_name)
+                VALUES (?, ?, 'STATIC_WEBSITE', 'DASHBOARD', ?::app_status, ?, ?, ?) RETURNING app_id
                 """.trimIndent(),
                 Long::class.java,
                 name,
@@ -168,6 +201,7 @@ class AppAccessScopeVisibilityTest(
                 status,
                 ownerId,
                 templateId,
+                deployImage,
             ),
         )
 

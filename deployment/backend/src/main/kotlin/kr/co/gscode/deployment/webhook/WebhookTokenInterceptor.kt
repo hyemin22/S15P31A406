@@ -53,7 +53,7 @@ class WebhookConfiguration(
         registry
             .addInterceptor(
                 WebhookTokenInterceptor(jenkins.webhookToken),
-            ).addPathPatterns("/api/v1/webhooks/jenkins", "/api/v1/webhooks/thumbnails")
+            ).addPathPatterns("/api/v1/webhooks/jenkins", "/api/v1/webhooks/thumbnails", "/api/v1/webhooks/security-scans")
         registry.addInterceptor(WebhookTokenInterceptor(argoCd.webhookToken)).addPathPatterns("/api/v1/webhooks/argocd")
     }
 }

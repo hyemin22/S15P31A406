@@ -13,7 +13,7 @@ foreach ($bad in @(($uri + '&command=calc'), ($uri + '&returnUrl=https%3A%2F%2Fe
 $fixture = Join-Path $env:TEMP ('gscode-readiness-http-' + [Guid]::NewGuid().ToString('N'))
 $windows = Join-Path $fixture 'windows'
 $null = New-Item -ItemType Directory -Path $windows
-foreach ($name in @('Open-Uri.ps1','GSCode.Launcher.psm1','GSCode.Readiness.psm1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../windows/'+$name)) -Destination $windows }
+foreach ($name in @('Open-Uri.ps1','GSCode.Launcher.psm1','GSCode.Readiness.psm1','GSCode.Wsl.psm1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../windows/'+$name)) -Destination $windows }
 @{ portalUrl='https://portal.example.com'; mcpUrl='https://api.example.com/mcp'; gitlabUrl='https://gitlab.example.com' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixture 'bundle.json') -Encoding UTF8
 function Free-Port {
   $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)

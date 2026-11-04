@@ -9,12 +9,10 @@ import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.manifest.DeployManifestService
-import kr.co.gscode.deployment.manifest.RouteEnv
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.notification.service.ReviewResultNotifier
-import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
@@ -22,9 +20,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
-import kr.co.gscode.deployment.releasetag.ReleaseApproved
-import kr.co.gscode.deployment.shareddata.SharedDataService
-import org.springframework.context.ApplicationEventPublisher
+import kr.co.gscode.deployment.securityscan.SecurityScanService
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
@@ -43,14 +39,13 @@ class ApprovalService(
     private val memberRepository: MemberRepository,
     private val addresses: ServiceAddressProperties,
     private val deployManifestService: DeployManifestService,
-    private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
     private val reviewResultNotifier: ReviewResultNotifier,
     private val appRepository: AppRepository,
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabasePromoter: AppDatabasePromoter,
-    private val sharedDataService: SharedDataService,
+    private val approvalPublisher: ApprovalPublisher,
     private val dataLakeService: DataLakeService,
-    private val eventPublisher: ApplicationEventPublisher,
+    private val securityScanService: SecurityScanService,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -80,7 +75,7 @@ class ApprovalService(
         )
     }
 
-    /** APR-02 승인 요청 상세. 요청된 데이터 소스와 권한, 신규 여부를 함께 돌려줍니다. */
+    /** APR-02 승인 요청 상세. 요청된 데이터 소스와 권한, 신규 여부, 보안 검사 결과와 지금 승인할 수 없는 까닭을 함께 돌려줍니다. */
     fun get(
         memberId: Long,
         publishRequestId: Long,
@@ -89,7 +84,12 @@ class ApprovalService(
         val request =
             publishRequestRepository.findByIdOrNull(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
-        return ApprovalDetailResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
+        return ApprovalDetailResponse.of(
+            request,
+            publishRequestRepository.findPreviousApproval(request),
+            addresses,
+            if (request.isPending) securityScanService.approvalBlock(request) else null,
+        )
     }
 
     /**
@@ -98,24 +98,20 @@ class ApprovalService(
      * 같은 순서(앱 → 요청)라 서로 기다리다 막히지 않고, 운영 관리 정리 작업이 진행 중인 앱은 승인하지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      * 중지를 마친(`STOPPED`) 앱도 승인하며, 승인과 함께 새 버전으로 다시 운영합니다(S15P31A406-399, [App.publish]).
      *
-     * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
-     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 요청된 데이터 소스는 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춥니다.
-     * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청합니다.
-     * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
-     * ERR-COMMON-07(502)로 응답합니다.
-     * 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정에 그 권한을 주고 공개 release에 공용 데이터 DB를 적습니다
-     * ([SharedDataService.applyToProd], [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). Athena 테이블·오브젝트 스토리지도
-     * 같이 공개 제한 계정의 Pod Identity 세션 정책과 공개 release의 `dataLake`로 줍니다([DataLakeService.applyToProd], ADR 0043). 확인용 pod는 받지 않습니다.
-     * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
-     * 승인이 커밋되면 승인한 산출물에 ECR `release-{공개 요청 ID}` 태그를 붙입니다([ReleaseApproved], S15P31A406-445). 붙이지 못해도 승인은 그대로입니다.
+     * 승인은 판정을 PROMOTING(승인됨·반영 중)으로 기록하고 바로 돌려주며(APR-03 202), 실제 반영은 커밋된 뒤 별도 스레드가 합니다.
+     * 배포 정의 저장소 커밋이 하나에 몇 초씩 걸려, 기다리면 승인 요청이 화면의 제한 시간을 넘기기 때문입니다.
+     * 승인은 공개 요청 보안 검사(Trivy·거버넌스 RAG) 결과가 나온 뒤에만 받습니다(ERR-APR-03, [SecurityScanService.requireReviewResults], ADR 0047 결정 4).
+     * 결과가 `FAIL`이어도 승인할 수 있고, 보완 요청은 결과와 관계없이 받습니다. 보완 요청은 바로 끝나므로 CHANGE_REQUIRED를 돌려줍니다.
+     * 판정 결과는 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]). 승인은 반영을 마칠 때 알립니다.
      *
-     * 지금 공개된 버전과 같은 버전의 요청(S15P31A406-423)은 코드가 그대로이므로 이미지·release를 바꾸지 않고(승격 커밋 없음), 승인한 요청의
-     * 공개 범위(가장 최근 승인 요청의 값)와 데이터 권한만 반영합니다. 앱 DB를 쓰는 앱도 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 씁니다
-     * ([AppDatabasePromoter.applies]). 중지된 앱은 승인과 함께 지금 공개 release를 다시 켜([DeployManifestService.setRunning]) 운영합니다.
+     * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 반영합니다. 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록한 뒤,
+     * 지금 떠 있는 개발 pod(승인한 이미지)로 공개 주소를 돌리고 공용 데이터·Athena·오브젝트 스토리지 권한을 줍니다.
+     * 반영하지 못하면 승인 대기로 되돌립니다. 데이터 권한 검사(ERR-DS-05)와 개발 주소의 release 확인(ERR-DEP-09)은 여기서 먼저 해 바로 거절합니다.
+     * 공개할 release가 테스트 DB를 쓰면(요청에 「앱 전용 DB」가 빠짐) 아무것도 바꾸지 않고 ERR-ADB-14(409)입니다
+     * ([DeployManifestService.requireNoTestDatabase], S15P31A406-511).
      *
-     * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 비동기 전환입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
-     * 요청을 PROMOTING으로 두고 바로 돌려주며(APR-03 202), 공개 DB 복제·마이그레이션·재시작·주소 전환이 끝나면 승인(APPROVED)과 알림,
-     * 실패하면 PROMOTION_FAILED와 실패 알림입니다. 앱은 전환을 마칠 때 운영 중이 됩니다.
+     * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 [AppDatabasePromoter]가 공개 DB 복제·마이그레이션·재시작·주소 전환까지 합니다
+     * ([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절). 실패하면 PROMOTION_FAILED와 실패 알림입니다.
      */
     @Transactional
     fun decide(
@@ -135,28 +131,21 @@ class ApprovalService(
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
+        if (decision == ReviewDecision.APPROVE) securityScanService.requireReviewResults(request)
         if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)
 
         val decidedAt = OffsetDateTime.now()
-        if (decision == ReviewDecision.APPROVE && appDatabasePromoter.applies(request)) {
-            appDatabasePromoter.start(request, reviewer, comment, decidedAt)
+        if (decision == ReviewDecision.APPROVE) {
+            if (appDatabasePromoter.applies(request)) {
+                appDatabasePromoter.start(request, reviewer, comment, decidedAt)
+            } else {
+                deployManifestService.requireNoTestDatabase(app, request.imageName)
+                dataLakeService.check(app, request.requestedDataSources)
+                approvalPublisher.start(app, request, reviewer, comment, decidedAt)
+            }
             return ReviewResultResponse.of(request)
         }
-        if (decision == ReviewDecision.APPROVE) dataLakeService.check(app, request.requestedDataSources)
         request.decide(decision, reviewer, comment, decidedAt)
-        if (decision == ReviewDecision.APPROVE) {
-            val sameVersion = request.imageName == app.deployImageName
-            val stopped = app.status == AppStatus.STOPPED
-            app.publish(request.imageName, request.requestedDataSources, decidedAt)
-            when {
-                !sameVersion -> deployManifestService.promote(app, request.imageName)
-                stopped -> deployManifestService.setRunning(app, RouteEnv.PROD, running = true)
-            }
-            sharedDataService.applyToProd(app)
-            dataLakeService.applyToProd(app)
-            accessCache.appsChanged()
-            eventPublisher.publishEvent(ReleaseApproved(checkNotNull(request.id), request.imageName))
-        }
         reviewResultNotifier.notify(request, decision)
         return ReviewResultResponse.of(request)
     }

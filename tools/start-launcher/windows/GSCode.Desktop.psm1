@@ -39,65 +39,6 @@ function Set-GSCodeDesktopLocalCa([string]$Root) {
   return $true
 }
 
-function Set-GSCodeDesktopPolicy([string]$CodexPath, [string]$McpUrl) {
-  # 공식 설정 API로 GSCode 관련 키만 원자적으로 수정한다. 인증 파일은 읽지 않는다.
-  $start = New-Object Diagnostics.ProcessStartInfo
-  $start.FileName = $CodexPath
-  $start.Arguments = 'app-server --listen stdio://'
-  $start.UseShellExecute = $false
-  $start.CreateNoWindow = $true
-  $start.RedirectStandardInput = $true
-  $start.RedirectStandardOutput = $true
-  $start.RedirectStandardError = $true
-  $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-  $process = [Diagnostics.Process]::Start($start)
-  $errorTask = $process.StandardError.ReadToEndAsync()
-  try {
-    function Send-ConfigRequest($Request) {
-      $process.StandardInput.WriteLine(($Request | ConvertTo-Json -Depth 15 -Compress))
-      $process.StandardInput.Flush()
-    }
-    function Read-ConfigResponse([int]$Id) {
-      $timer = [Diagnostics.Stopwatch]::StartNew()
-      while ($timer.ElapsedMilliseconds -lt 30000) {
-        $line = $process.StandardOutput.ReadLineAsync()
-        if (-not $line.Wait([int][Math]::Max(1, 30000 - $timer.ElapsedMilliseconds))) { throw 'GSSETUP: Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.' }
-        if ($null -eq $line.Result) { throw 'GSSETUP: Codex 설정 연결이 종료됐어요. Codex를 업데이트한 뒤 다시 실행해 주세요.' }
-        $response = $line.Result | ConvertFrom-Json
-        if ($response.PSObject.Properties['id'] -and $response.id -eq $Id) {
-          if ($response.PSObject.Properties['error']) { throw 'GSSETUP: Codex가 GSCode 설정을 적용하지 못했어요. 회사 PC 정책과 Codex 버전을 확인해 주세요.' }
-          return
-        }
-      }
-      throw 'GSSETUP: Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.'
-    }
-    Send-ConfigRequest @{ id = 0; method = 'initialize'; params = @{ clientInfo = @{ name = 'gscode_start'; title = 'GSCode Start'; version = '0.4.8' } } }
-    Read-ConfigResponse 0
-    Send-ConfigRequest @{ method = 'initialized'; params = @{} }
-    $edits = @(
-      @{ keyPath = 'plugins."gscode@gscode-start".enabled'; value = $true; mergeStrategy = 'upsert' },
-      @{ keyPath = 'plugins."gscode@gscode-start".mcp_servers.gscode.enabled'; value = $false; mergeStrategy = 'upsert' },
-      @{ keyPath = 'plugins."gscode@gscode".enabled'; value = $false; mergeStrategy = 'upsert' }
-    )
-    if ($McpUrl) {
-      # mcp add는 OAuth 로그인을 바로 시작할 수 있다. 설치는 공개 주소 등록까지만 한다.
-      $edits += @{ keyPath = 'mcp_servers.gscode-start.url'; value = $McpUrl; mergeStrategy = 'upsert' }
-    }
-    Send-ConfigRequest @{
-      id = 1
-      method = 'config/batchWrite'
-      params = @{
-        edits = $edits
-      }
-    }
-    Read-ConfigResponse 1
-  } finally {
-    try { $process.StandardInput.Close() } catch { }
-    if (-not $process.WaitForExit(3000)) { $process.Kill() }
-    $process.Dispose()
-  }
-}
-
 function Get-GSCodeDesktopUri([string]$Workspace, [string]$Prompt, [string]$Root) {
   $fullPath = [IO.Path]::GetFullPath($Workspace)
   if (-not [IO.Path]::IsPathRooted($Workspace) -or -not (Test-Path -LiteralPath $fullPath -PathType Container)) { throw '작업 폴더를 확인하지 못했어요.' }

@@ -24,6 +24,10 @@ const busy = ref(false)
 const error = ref('')
 // 확인용(개발) 주소에서만 Preview 배지와 탭 제목의 (Preview)를 붙입니다. 인증 서버가 알려 준 주소 종류가 먼저이고, 없으면 호스트 이름으로 봅니다.
 const preview = computed(() => session.value?.preview ?? isPreviewHost(window.location.hostname))
+/** 내 정보 아이콘의 이름. 포털 GNB와 같이 「내 정보(이름 · 역할)」로 씁니다. */
+const accountLabel = computed(() =>
+  session.value ? `내 정보(${session.value.memberName} · ${session.value.roleLabel})` : '내 정보',
+)
 
 watchEffect(() => {
   document.title = tabTitle(requested.value || session.value?.appName, preview.value)
@@ -89,22 +93,29 @@ async function logout() {
         >
       </div>
       <div v-if="session" class="shell__end">
-        <div class="shell__member">
-          <span class="shell__avatar"><x-icon icon="user-01" /></span>
-          <span class="shell__who"
-            ><span class="shell__member-name">{{ session.memberName }}</span
-            ><span class="shell__role">{{ session.roleLabel }}</span></span
-          >
-        </div>
-        <x-button
-          shape="borderless"
-          icon="log-out-01"
-          class="shell__logout"
+        <!-- 포털 GNB 오른쪽과 같은 아이콘 버튼(S15P31A406-497). 이름은 aria-label과, 마우스를 올리거나 포커스하면 아래에 뜨는 팝오버(x-tooltip)로 알립니다.
+             오른쪽 끝에 몰린 버튼이라 팝오버 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다. 내 정보는 누를 곳이 없어 정보 표시용으로 둡니다. -->
+        <span
+          id="shell-account"
+          class="shell__item shell__account"
+          role="img"
+          :aria-label="accountLabel"
+          tabindex="0"
+        >
+          <x-icon icon="user-02" size="sm-md" />
+        </span>
+        <x-tooltip target-id="shell-account" :content="accountLabel" direction="bottom-end" />
+        <button
+          id="shell-logout"
+          type="button"
+          class="shell__item shell__logout"
           aria-label="로그아웃"
           :disabled="busy"
           @click="logout"
-          ><span class="shell__logout-text">로그아웃</span></x-button
         >
+          <x-icon icon="log-out-01" size="sm-md" />
+        </button>
+        <x-tooltip target-id="shell-logout" content="로그아웃" direction="bottom-end" />
       </div>
     </header>
     <p v-if="error" role="alert" class="shell__error">
@@ -184,53 +195,30 @@ async function logout() {
   min-width: 0;
   margin-left: auto;
 }
-.shell__member {
+/* 오른쪽 아이콘 버튼(내 정보 · 로그아웃): 포털 GNB와 같이 32px 정사각형 · 20px 아이콘 · 4px 간격, 배경 없음(S15P31A406-497). */
+.shell__item {
   display: flex;
-  align-items: center;
-  gap: var(--x-spacing-sm);
-  min-width: 0;
-  padding: 0 var(--x-spacing-xs);
-}
-.shell__avatar {
-  display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--x-size-base-sm);
-  height: var(--x-size-base-sm);
-  border-radius: var(--x-radius-full);
+  width: var(--x-size-base-md);
+  height: var(--x-size-base-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--x-radius-sm);
+  background: transparent;
+  color: var(--x-color-fg-on-dark);
+  font: inherit;
+}
+.shell__item:hover {
   background: var(--x-color-bg-on-dark-selected);
 }
-.shell__who {
-  display: none;
-  flex-direction: column;
-  min-width: 0;
+.shell__logout {
+  cursor: pointer;
 }
-.shell__member-name {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shell__role {
-  color: var(--x-color-fg-on-dark-secondary);
-  font-size: 12px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-.shell__logout:not(.x-button--disabled) {
-  --x-button-fg: var(--x-color-fg-on-dark);
-}
-.shell__logout:not(.x-button--disabled):hover {
-  --x-button-bg: var(--x-color-bg-on-dark-selected);
-}
-.shell__logout.x-button--disabled {
-  --x-button-fg: var(--x-color-fg-on-dark-tertiary);
-}
-.shell__logout-text {
-  display: none;
+.shell__logout:disabled {
+  opacity: var(--x-opacity-disabled);
+  cursor: not-allowed;
 }
 .shell__error {
   flex: none;
@@ -245,14 +233,6 @@ async function logout() {
   min-height: 0;
   border: 0;
   background: var(--x-color-bg-base);
-}
-@media (min-width: 640px) {
-  .shell__who {
-    display: flex;
-  }
-  .shell__logout-text {
-    display: inline;
-  }
 }
 @media (min-width: 768px) {
   .shell__header {

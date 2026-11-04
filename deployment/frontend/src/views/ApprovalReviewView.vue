@@ -2,7 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ApprovalDetail, ReviewDecision } from '@/api/approval'
-import { decide, getApproval, promotionFailureLabel } from '@/api/approval'
+import {
+  APPROVAL_BLOCK_REASONS,
+  decide,
+  getApproval,
+  isAppDatabaseStep,
+  promotionFailureLabel,
+  rescanSecurity,
+} from '@/api/approval'
 import { ApiError } from '@/api/http'
 import { imageVersion } from '@/api/publishRequest'
 import { accessScopeLines } from '@/api/accessScope'
@@ -17,6 +24,10 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
+import TrivyResultCard from '@/components/approval/TrivyResultCard.vue'
+import RagResultCard from '@/components/approval/RagResultCard.vue'
+import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -27,6 +38,8 @@ const COMMENT_MAX_LENGTH = 2000
 
 // 다른 승인자가 먼저 판정한 요청에 판정을 보내면 받는 오류 코드(409)
 const ALREADY_DECIDED = 'ERR-APR-01'
+// 보안 검사 결과가 나오기 전이거나 검사하지 못한 요청을 승인하면 받는 오류 코드(409)
+const SECURITY_REVIEW_NOT_READY = 'ERR-APR-03'
 
 const detail = ref<ApprovalDetail | null>(null)
 const loaded = ref(false)
@@ -34,17 +47,31 @@ const comment = ref('')
 const submitting = ref<ReviewDecision | null>(null)
 const errorMessage = ref('')
 const commentInvalid = ref(false)
+const rescanning = ref(false)
+const rescanMessage = ref('')
 const reviewForm = ref<{ validate: () => boolean; resetValidation: () => void } | null>(null)
 
 const COMMENT_REQUIRED = '보완 요청은 의견을 적어야 합니다.'
-/** 앱 DB 공개 전환 중인 요청을 다시 읽는 간격 */
+const SAVE_FAILED = '판정을 저장하지 못했습니다. 다시 시도해 주세요.'
+const PUBLISH_REVERTED =
+  '승인을 반영하지 못해 승인 대기로 되돌렸습니다. 잠시 뒤 다시 승인해 주세요. 계속 실패하면 관리자에게 문의해 주세요.'
+/** 승인을 반영(앱 DB를 쓰면 공개 DB 전환까지)하는 중인 요청을 다시 읽는 간격 */
 const PROMOTION_POLL_MS = 5000
+/** 보안 검사(Trivy) 결과를 기다리는 요청을 다시 읽는 간격 */
+const SCAN_POLL_MS = 10000
 /** 의견 없이 보완 요청을 누른 뒤에만 입력란에 오류를 보여 줍니다. 의견을 적으면 오류가 사라집니다. */
 const commentRules: XRule[] = [
   (value) => (commentInvalid.value && !String(value ?? '').trim() ? COMMENT_REQUIRED : true),
 ]
 
 const isPending = computed(() => detail.value?.status === 'PENDING')
+
+/** 승인을 반영하는 중에 보여 줄 문구. 앱 DB를 쓰는 앱은 공개 DB를 복제 · 마이그레이션하는 동안 더 오래 걸립니다. */
+const promotingMessage = computed(() =>
+  isAppDatabaseStep(detail.value?.promotionStep)
+    ? '공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.'
+    : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.',
+)
 
 const breadcrumbs = computed(() => [
   {
@@ -56,6 +83,44 @@ const breadcrumbs = computed(() => [
 const title = computed(() =>
   detail.value ? `${detail.value.projectName} ${imageVersion(detail.value.imageName)}` : '',
 )
+
+/** 보안 검사 결과가 나오기 전이거나 검사하지 못해 승인할 수 없는 까닭(ADR 0047). 보완 요청은 막지 않습니다. */
+const approvalBlockReason = computed(() =>
+  detail.value?.approvalBlock ? APPROVAL_BLOCK_REASONS[detail.value.approvalBlock] : '',
+)
+
+const TRIVY_SUMMARY = {
+  PASS: { tone: 'success', text: '취약점 없음' },
+  WARN: { tone: 'warning', text: '경고' },
+  FAIL: { tone: 'danger', text: '실패 기준 해당' },
+  ERROR: { tone: 'danger', text: '검사하지 못함' },
+} as const satisfies Record<string, { tone: StatusTone; text: string }>
+
+/** 판정 카드에서 한눈에 보는 보안 검사 결과. 실패 기준 해당 · 확인 필요는 빨간 배지입니다. */
+const securitySummary = computed(() => {
+  const request = detail.value
+  if (!request) {
+    return []
+  }
+  const trivy = request.trivyResult
+  const rag = request.ragResult
+  const items: { label: string; tone: StatusTone; text: string }[] = [
+    {
+      label: '보안 검사(Trivy)',
+      ...(trivy ? TRIVY_SUMMARY[trivy.status] : { tone: 'info', text: '검사 중' }),
+    },
+  ]
+  if (rag) {
+    items.push({
+      label: '거버넌스 보안 검사',
+      tone: rag.status === 'FAIL' ? 'danger' : 'success',
+      text: rag.status === 'FAIL' ? '확인 필요' : '통과',
+    })
+  } else if (request.approvalBlock === 'RAG_MISSING') {
+    items.push({ label: '거버넌스 보안 검사', tone: 'warning', text: '결과 없음' })
+  }
+  return items
+})
 
 const newDataSourceCount = computed(
   () => detail.value?.dataSources.filter((source) => source.isNew).length ?? 0,
@@ -92,26 +157,65 @@ async function submit(decision: ReviewDecision) {
       closedAt: result.closedAt,
     }
   } catch (error) {
-    if (error instanceof ApiError && error.code === ALREADY_DECIDED) {
-      // 다른 승인자가 먼저 판정했습니다. 상세를 다시 불러와 그 판정을 보여 줍니다.
+    if (!(error instanceof ApiError)) {
+      // 응답을 받지 못했어도 서버는 판정을 저장했을 수 있습니다(S15P31A406-512). 상세를 다시 읽어 저장됐으면 그 판정을 보여 줍니다.
+      await reload(publishRequestId)
+      if (!isPending.value) {
+        return
+      }
+      errorMessage.value = SAVE_FAILED
+      return
+    }
+    if (error.code === ALREADY_DECIDED || error.code === SECURITY_REVIEW_NOT_READY) {
+      // 다른 승인자가 먼저 판정했거나 보안 검사 결과가 바뀌었습니다. 상세를 다시 불러와 보여 줍니다.
       await reload(publishRequestId)
     }
-    errorMessage.value =
-      error instanceof ApiError ? error.message : '판정을 저장하지 못했습니다. 다시 시도해 주세요.'
+    errorMessage.value = error.message
   } finally {
     submitting.value = null
   }
 }
 
-// 앱 DB 공개 전환 중이면 끝날 때까지 상세를 다시 읽습니다.
+/** 보안 검사 다시 하기(APR-06). 결과는 몇 분 뒤 이 화면이 다시 읽어 보여 줍니다. */
+async function rescan() {
+  if (!detail.value || rescanning.value) {
+    return
+  }
+  const publishRequestId = detail.value.publishRequestId
+  rescanning.value = true
+  rescanMessage.value = ''
+  try {
+    await rescanSecurity(publishRequestId)
+    rescanMessage.value = '보안 검사를 다시 시작했습니다. 결과가 나오면 이 화면에 보여 줍니다.'
+  } catch (error) {
+    rescanMessage.value =
+      error instanceof ApiError
+        ? error.message
+        : '보안 검사를 다시 시작하지 못했습니다. 다시 시도해 주세요.'
+  } finally {
+    await reload(publishRequestId)
+    rescanning.value = false
+  }
+}
+
+// 승인을 반영하는 중이거나 보안 검사 결과를 기다리면 끝날 때까지 상세를 다시 읽습니다.
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 watch(
-  () => detail.value?.status,
-  (status) => {
+  () => [detail.value?.status, detail.value?.approvalBlock, detail.value?.trivyResult] as const,
+  ([status, block], [previousStatus]) => {
     clearTimeout(pollTimer)
-    if (status === 'PROMOTING' && detail.value) {
-      const publishRequestId = detail.value.publishRequestId
+    if (!detail.value) {
+      return
+    }
+    if (previousStatus === 'PROMOTING' && status === 'PENDING') {
+      // 앱 DB 전환이 없는 승인을 반영하지 못하면 서버가 승인 대기로 되돌립니다.
+      errorMessage.value = PUBLISH_REVERTED
+    }
+    const publishRequestId = detail.value.publishRequestId
+    if (status === 'PROMOTING') {
       pollTimer = setTimeout(() => reload(publishRequestId), PROMOTION_POLL_MS)
+    } else if (status === 'PENDING' && block === 'TRIVY_RUNNING') {
+      pollTimer = setTimeout(() => reload(publishRequestId), SCAN_POLL_MS)
     }
   },
 )
@@ -150,8 +254,9 @@ onMounted(async () => {
             data-testid="same-version-notice"
           >
             <p class="hp-fs--sm">
-              공개 범위 · 사용 데이터만 바뀌어 심사합니다. 승인하면 운영 중인 화면과 공개 DB는 그대로
-              두고 공개 범위와 데이터 권한만 바꿉니다. 중지된 앱은 이 버전으로 다시 운영됩니다.
+              공개 범위 · 사용 데이터만 바뀌어 심사합니다. 승인하면 운영 중인 화면과 공개 DB는
+              그대로 두고 공개 범위와 데이터 권한만 바꿉니다. 중지된 앱은 이 버전으로 다시
+              운영됩니다.
             </p>
           </NoticeBox>
           <dl class="approval-review__facts">
@@ -196,15 +301,33 @@ onMounted(async () => {
             </ul>
           </template>
         </SectionCard>
+
+        <TrivyResultCard
+          :result="detail.trivyResult"
+          :pending="isPending"
+          :rescanning="rescanning"
+          @rescan="rescan"
+        />
+        <RagResultCard
+          :result="detail.ragResult"
+          :missing="detail.approvalBlock === 'RAG_MISSING'"
+          :pending="isPending"
+          :rescanning="rescanning"
+          @rescan="rescan"
+        />
       </div>
 
       <div class="approval-review__column">
-        <SectionCard title="검사 결과">
-          <!-- 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 이 카드에 보여 줍니다. -->
-          <p class="approval-review__muted">아직 검사 결과를 받지 않았습니다.</p>
-        </SectionCard>
-
         <SectionCard v-if="isPending" title="판정">
+          <ul class="approval-review__security" aria-label="보안 검사 결과">
+            <li v-for="item in securitySummary" :key="item.label">
+              <span class="approval-review__caption">{{ item.label }}</span>
+              <StatusBadge :tone="item.tone">{{ item.text }}</StatusBadge>
+            </li>
+          </ul>
+          <p v-if="rescanMessage" role="status" class="approval-review__caption">
+            {{ rescanMessage }}
+          </p>
           <x-form ref="reviewForm" label-width="tiny">
             <x-form-item>
               <template #label>
@@ -235,7 +358,11 @@ onMounted(async () => {
               :disabled="submitting !== null"
               @click="submit('REQUEST_CHANGES')"
             />
+            <DisabledReasonButton v-if="approvalBlockReason" :reason="approvalBlockReason">
+              승인
+            </DisabledReasonButton>
             <x-button
+              v-else
               shape="solid"
               color="primary"
               text="승인"
@@ -243,6 +370,13 @@ onMounted(async () => {
               @click="submit('APPROVE')"
             />
           </x-box>
+          <p
+            v-if="approvalBlockReason"
+            class="approval-review__caption"
+            data-testid="approval-block-reason"
+          >
+            {{ approvalBlockReason }}
+          </p>
         </SectionCard>
 
         <SectionCard v-else title="판정">
@@ -254,10 +388,15 @@ onMounted(async () => {
             </span>
           </x-box>
           <p class="hp-pre">{{ detail.reviewerComment ?? '의견 없음' }}</p>
-          <p v-if="detail.status === 'PROMOTING'" role="status" class="approval-review__caption">
-            공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고
-            요청자에게 알립니다.
-          </p>
+          <x-box
+            v-if="detail.status === 'PROMOTING'"
+            auto-layout="row"
+            align="center"
+            contents-gap="small"
+          >
+            <x-spinner size="md" label="승인을 반영하는 중" />
+            <p class="approval-review__caption">{{ promotingMessage }}</p>
+          </x-box>
           <template v-if="detail.status === 'PROMOTION_FAILED'">
             <p class="approval-review__failure">
               {{ promotionFailureLabel(detail.promotionStep) }}
@@ -364,6 +503,17 @@ onMounted(async () => {
 .approval-review__failure {
   color: var(--x-color-fg-error);
   font-weight: 600;
+}
+.approval-review__security {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.approval-review__security li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
 }
 .approval-review__promotion-error {
   max-height: 320px;

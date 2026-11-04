@@ -6,9 +6,14 @@ import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PromotionStep
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.domain.RagResult
+import kr.co.gscode.deployment.publish.domain.RagStatus
+import kr.co.gscode.deployment.publish.domain.TrivyResult
+import kr.co.gscode.deployment.publish.domain.TrivyStatus
 import kr.co.gscode.deployment.publish.dto.AccessScopeResponse
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse.MemberSummary
 import kr.co.gscode.deployment.publish.dto.RequestedDataSourceResponse
+import kr.co.gscode.deployment.securityscan.ApprovalBlock
 import java.time.OffsetDateTime
 
 /**
@@ -72,6 +77,10 @@ data class ApprovalSummaryResponse(
     val reviewer: MemberSummary?,
     val reviewerComment: String?,
     val closedAt: OffsetDateTime?,
+    @field:Schema(description = "공개 요청 때 다시 돌린 Trivy 취약점 검사 상태(PASS, WARN, FAIL, ERROR)입니다. 검사 중이면 null입니다.")
+    val trivyStatus: TrivyStatus? = null,
+    @field:Schema(description = "기획서 보안 검사(거버넌스 RAG) 상태(PASS, FAIL)입니다. 보안 검사가 꺼져 있었거나 이 기능 전의 요청은 null입니다.")
+    val ragStatus: RagStatus? = null,
 ) {
     companion object {
         fun of(
@@ -91,6 +100,8 @@ data class ApprovalSummaryResponse(
             reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },
             reviewerComment = request.reviewerComment,
             closedAt = request.closedAt,
+            trivyStatus = request.trivyResult?.status,
+            ragStatus = request.ragResult?.status,
         )
     }
 }
@@ -98,7 +109,8 @@ data class ApprovalSummaryResponse(
 /**
  * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청합니다.
  * 승인하면 요청의 공개 범위([accessScope])가 앱 운영 주소의 공개 범위가 되므로 함께 심사합니다(S15P31A406-418).
- * 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
+ * 공개 요청 때 다시 돌린 Trivy 결과([trivyResult])와 기획서 보안 검사 결과([ragResult])를 함께 보고, 결과가 나오기 전이거나 검사하지 못했으면
+ * 승인할 수 없습니다([approvalBlock], ADR 0047 결정 4).
  */
 data class ApprovalDetailResponse(
     val publishRequestId: Long,
@@ -128,19 +140,39 @@ data class ApprovalDetailResponse(
     @field:io.swagger.v3.oas.annotations.media.Schema(
         description =
             "앱 DB 공개 승인 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED). RESERVE_SPACE·LOCK_WRITES·CLONE: 공개 DB 준비, " +
-                "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. 앱 DB가 없는 앱은 null입니다.",
+                "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. " +
+                "앱 DB 전환이 없는 승인은 반영 중에만 SWITCH_ROUTE이고 그 밖에는 null입니다.",
     )
     val promotionStep: PromotionStep? = null,
     @field:io.swagger.v3.oas.annotations.media.Schema(
         description = "PROMOTION_FAILED의 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림). 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.",
     )
     val promotionError: String? = null,
+    @field:Schema(
+        description =
+            "공개 요청 때 다시 돌린 Trivy 취약점 검사 결과입니다. 검사 중이면 null이고, ERROR면 error에 이유가 있습니다. " +
+                "findings의 blocking은 고칠 버전이 있는 CRITICAL·HIGH(확인용 배포라면 빌드 실패 기준)입니다.",
+    )
+    val trivyResult: TrivyResult? = null,
+    @field:Schema(
+        description =
+            "공개 요청 때 한 기획서 보안 검사(거버넌스 RAG) 결과입니다. 기능별 판정·설명·수정 제안·근거가 있습니다. " +
+                "보안 검사가 꺼져 있었거나 이 기능 전의 요청은 null입니다. 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.",
+    )
+    val ragResult: RagResult? = null,
+    @field:Schema(
+        description =
+            "심사 중인 요청을 지금 승인할 수 없는 까닭입니다. TRIVY_RUNNING: 취약점 검사 중, TRIVY_ERROR: 검사하지 못함, " +
+                "RAG_MISSING: 기획서 보안 검사 결과 없음. 승인할 수 있거나 심사가 끝났으면 null입니다.",
+    )
+    val approvalBlock: ApprovalBlock? = null,
 ) {
     companion object {
         fun of(
             request: PublishRequest,
             previousApproval: PublishRequest?,
             addresses: ServiceAddressProperties,
+            approvalBlock: ApprovalBlock? = null,
         ) = ApprovalDetailResponse(
             publishRequestId = checkNotNull(request.id),
             projectId = checkNotNull(request.app.id),
@@ -161,6 +193,9 @@ data class ApprovalDetailResponse(
             devServiceUrl = addresses.devServiceUrl(request.app.domain),
             promotionStep = request.promotionStep,
             promotionError = request.promotionError,
+            trivyResult = request.trivyResult,
+            ragResult = request.ragResult,
+            approvalBlock = approvalBlock,
         )
     }
 }

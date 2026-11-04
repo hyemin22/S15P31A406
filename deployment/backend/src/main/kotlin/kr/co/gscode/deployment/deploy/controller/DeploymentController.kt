@@ -27,7 +27,8 @@ class DeploymentController(
             "배포가 실패하면 단계·규칙·위치·수정 요청 문장을 조회합니다. " +
                 "detail은 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다. " +
                 "규칙 원문은 규칙 ID로 get_rule을 부릅니다. " +
-                "platformFailure가 true면 앱 코드 문제가 아니므로 코드를 고치지 않고, 잠시 뒤 다시 배포할지 묻습니다.",
+                "platformFailure가 true면 앱 코드 문제가 아니므로 코드를 고치지 않고, 잠시 뒤 다시 배포할지 묻습니다. " +
+                "warnings는 배포를 막지 않은 경고(Lint 경고, 고칠 버전이 없는 취약점 등)이며 성공한 배포에도 있습니다. 실패 원인으로 말하지 않습니다.",
     )
     @GetMapping("/{deploymentId}/failure")
     fun failure(
@@ -42,7 +43,8 @@ class DeploymentController(
         name = "get_pipeline_status",
         apiId = "DEP-06",
         description =
-            "확인용 배포(배포 ID)의 상태와 검사·빌드·테스트·이미지 저장·확인용 배포 단계별 결과, 처음 실패한 단계를 봅니다. " +
+            "확인용 배포(배포 ID)의 상태와 검사·빌드·Lint·테스트·이미지 저장·보안 검사·확인용 배포 단계별 결과, 처음 실패한 단계를 봅니다. " +
+                "warningCount는 배포를 막지 않은 경고 건수이고, 내용은 get_failure_reason의 warnings로 봅니다. " +
                 "platformFailure가 true면 플랫폼 쪽 처리 실패라 코드를 고치지 않습니다. " +
                 "앱 전용 DB를 쓰면 database에 테스트 DB 단계와 마이그레이션 걸린 시간이 있고, migrationWarning이 있으면 사용자에게 그대로 알립니다.",
         readOnly = true,

@@ -137,8 +137,17 @@ class DevAppDatabaseFlowTest(
         argoCd.reset()
         jenkins.reset()
         gitLab.reset()
-        listOf("notification", "app_database", "app_data_source", "publish_request", "app", "data_source", "template", "member")
-            .forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf(
+            "notification",
+            "app_database",
+            "app_data_source",
+            "publish_request_data_source",
+            "publish_request",
+            "app",
+            "data_source",
+            "template",
+            "member",
+        ).forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test
@@ -380,14 +389,27 @@ class DevAppDatabaseFlowTest(
             }.andExpect { error(409, "ERR-ADB-01") }
         assertEquals(0, checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM publish_request", Int::class.java)))
 
-        // 앱 전용 DB를 빼면 공개 DB를 만들지 않으므로 받습니다.
+        // 앱 전용 DB를 켠 앱은 빼도 요청에 넣으므로(S15P31A406-511) 같이 거절합니다.
+        val withoutAppDatabase =
+            """{"imageName": "${image("a")}", "changeLog": "게시판 추가", "dataSourceIds": [], "accessScope": {"companyWide": true}}"""
         mockMvc
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
                 contentType = MediaType.APPLICATION_JSON
-                content =
-                    """{"imageName": "${image("a")}", "changeLog": "게시판 추가", "dataSourceIds": [], "accessScope": {"companyWide": true}}"""
-            }.andExpect { status { isAccepted() } }
+                content = withoutAppDatabase
+            }.andExpect { error(409, "ERR-ADB-01") }
+
+        // 공간이 생기면 받고, 요청에 앱 전용 DB가 들어 있습니다.
+        freeStorage.bytes = null
+        mockMvc
+            .post("/api/v1/projects/$projectId/deployments/release") {
+                auth(ownerId)
+                contentType = MediaType.APPLICATION_JSON
+                content = withoutAppDatabase
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.data.dataSourceIds[0]") { value(dataSourceId) }
+            }
     }
 
     @Test

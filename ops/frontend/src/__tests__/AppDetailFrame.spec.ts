@@ -87,4 +87,57 @@ describe('AppDetailFrame', () => {
       PORTAL,
     )
   })
+
+  // 앱 상세 탭 iframe 로딩 중 가운데 스피너(S15P31A406-497)
+  it('포털 출처 · 같은 앱의 첫 높이 알림을 받을 때까지 스피너를 띄운다', async () => {
+    const { wrapper } = await mountFrame()
+    const spinner = () => wrapper.find('.app-detail-frame__loading [role="status"]')
+    expect(spinner().text()).toBe('앱 상세를 불러오는 중')
+
+    const resized = { type: 'gscode:embed-height', projectId: 12, height: 2400 }
+    fromPortal(resized, 'https://evil.example.invalid')
+    fromPortal({ ...resized, projectId: 99 })
+    await flushPromises()
+    expect(spinner().exists()).toBe(true)
+
+    fromPortal(resized)
+    await flushPromises()
+    expect(spinner().exists()).toBe(false)
+  })
+
+  it('iframe load 뒤 높이 알림이 없어도 3초 뒤 스피너를 걷고, 다른 앱으로 바뀌면 다시 띄운다', async () => {
+    vi.useFakeTimers()
+    try {
+      const { wrapper, iframe } = await mountFrame()
+      const spinner = () => wrapper.find('.app-detail-frame__loading')
+
+      vi.advanceTimersByTime(5000)
+      await flushPromises()
+      expect(spinner().exists()).toBe(true)
+
+      iframe.dispatchEvent(new Event('load'))
+      vi.advanceTimersByTime(2999)
+      await flushPromises()
+      expect(spinner().exists()).toBe(true)
+      vi.advanceTimersByTime(1)
+      await flushPromises()
+      expect(spinner().exists()).toBe(false)
+
+      await wrapper.setProps({ projectId: 13 })
+      expect(spinner().exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('포털 주소가 없어 안내를 보일 때는 스피너를 띄우지 않는다', async () => {
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    const wrapper = mount(AppDetailFrame, {
+      props: { projectId: 12, appName: '데이터 API' },
+      global: { plugins: [createRouter({ history: createMemoryHistory(), routes: [] })] },
+    })
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.find('.x-spinner').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toContain('VITE_PORTAL_URL')
+  })
 })

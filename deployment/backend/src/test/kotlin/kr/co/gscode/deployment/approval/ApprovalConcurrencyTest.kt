@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.approval
 
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -15,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * 여러 승인자가 같은 요청을 동시에 처리해도 판정이 하나만 남는지 확인합니다.
@@ -44,8 +46,9 @@ class ApprovalConcurrencyTest(
         publishRequestId =
             queryForId(
                 """
-                INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-                VALUES ($appId, $requesterId, 'gscode/concurrent-approval:1.0.0', '첫 공개 배포') RETURNING publish_request_id
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($appId, $requesterId, 'gscode/concurrent-approval:1.0.0', '첫 공개 배포', '${SecurityScanTestData.PASS_JSON}')
+                RETURNING publish_request_id
                 """.trimIndent(),
             )
     }
@@ -62,7 +65,8 @@ class ApprovalConcurrencyTest(
 
         val results = sendConcurrently(first to approval("approve"), second to approval("request-changes"))
 
-        assertEquals(listOf(200, 409), results.map { it.first }.sorted())
+        // 승인은 202(반영 중)로 답하고, 반영은 응답 전에 끝납니다(InlineApprovalPublishConfiguration).
+        assertTrue(results.map { it.first } in listOf(listOf(202, 409), listOf(409, 200)))
         assertEquals("ERR-APR-01", results.single { it.first == 409 }.second)
         val status =
             jdbcTemplate.queryForObject(
@@ -70,7 +74,7 @@ class ApprovalConcurrencyTest(
                 String::class.java,
                 publishRequestId,
             )
-        assertEquals(if (results.first().first == 200) "APPROVED" else "CHANGE_REQUIRED", status)
+        assertEquals(if (results.first().first == 202) "APPROVED" else "CHANGE_REQUIRED", status)
     }
 
     @Test
@@ -79,14 +83,14 @@ class ApprovalConcurrencyTest(
 
         val results = sendConcurrently(requesterId to "/api/v1/publish-requests/$publishRequestId/cancel", reviewer to approval("approve"))
 
-        assertEquals(listOf(200, 409), results.map { it.first }.sorted())
+        val (cancel, approve) = results
+        assertTrue(listOf(cancel.first, approve.first) in listOf(listOf(200, 409), listOf(409, 202)))
         val status =
             jdbcTemplate.queryForObject(
                 "SELECT status::text FROM publish_request WHERE publish_request_id = ?",
                 String::class.java,
                 publishRequestId,
             )
-        val (cancel, approve) = results
         if (cancel.first == 200) {
             assertEquals("ERR-APR-01" to "CANCELED", approve.second to status)
         } else {

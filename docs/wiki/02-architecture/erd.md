@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-inquiry.md) 문의 게시판(`inquiry`·`inquiry_reply`), [0022](db-changes/0022-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`), [0023](db-changes/0023-2026-11-03-governance-rag.md) 거버넌스 RAG(`rag_chunk`), [0024](db-changes/0024-2026-11-04-inquiry-attachment.md) 문의 첨부(`inquiry_attachment`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`·`inquiry`·`inquiry_reply`·`inquiry_attachment`가 없고, DB Studio 「ERD 초안」에는 `app_rollback`까지 반영했습니다. `inquiry`·`inquiry_reply`는 ERD 도구 담당자에게 반영을 요청합니다. 거버넌스 RAG 테이블은 그림과 DB Studio에 아직 없습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-inquiry.md) 문의 게시판(`inquiry`·`inquiry_reply`), [0022](db-changes/0022-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`), [0023](db-changes/0023-2026-11-03-governance-rag.md) 거버넌스 RAG(`rag_chunk`), [0024](db-changes/0024-2026-11-04-inquiry-attachment.md) 문의 첨부(`inquiry_attachment`), [0025](db-changes/0025-2026-11-04-publish-review-results.md) 공개 요청 보안 검사 결과(`publish_request.trivy_result`·`publish_request.rag_result`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`·`inquiry`·`inquiry_reply`·`inquiry_attachment`가 없고, 거버넌스 RAG 테이블도 그림에 아직 없습니다. DB Studio 「ERD 초안」은 2026-11-04 `schema.sql` 전체(이번 `trivy_result`·`rag_result` 포함)와 맞춤. CHECK 제약·함수·트리거·조건부 UNIQUE의 WHERE는 초안이 표현하지 못해 빠짐). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -231,19 +231,30 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`·`PROMOTING`인 요청은 하나뿐입니다. 승인·보완 요청·취소·전환 실패로 끝나면 다시 바뀌지 않습니다. 앱 DB가 있는 앱의 승인은 `PROMOTING`을 거쳐 `APPROVED` 또는 `PROMOTION_FAILED`가 됩니다([공개 승인 전환](#공개-승인-전환)). `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`·`PROMOTING`인 요청은 하나뿐입니다. 승인·보완 요청·취소·전환 실패로 끝나면 다시 바뀌지 않습니다. 승인은 `PROMOTING`을 거칩니다. 앱 DB가 있는 앱은 `APPROVED` 또는 `PROMOTION_FAILED`가 되고, 그 밖의 앱은 `APPROVED`가 되거나 반영하지 못하면 `PENDING`으로 되돌아갑니다([공개 승인 전환](#공개-승인-전환)). `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |
 | `closed_at` | TIMESTAMPTZ | | | 심사 결정 일시. 앱 DB 전환(`PROMOTING`)은 승인한 일시 |
-| `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB가 없는 앱의 승인은 비어 있습니다. |
+| `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB 전환이 없는 승인은 반영 중에만 `SWITCH_ROUTE`이고 끝나면 비어 있습니다. |
 | `promotion_step_at` | TIMESTAMPTZ | | | 지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 씁니다. |
 | `promotion_error` | TEXT | | | 전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림) |
 | `access_company_wide` | BOOLEAN | ✔ | `true` | 공개 범위: 사내 전체. 부서·사용자 범위는 아래 두 매핑 테이블에 둡니다([공개 범위](#공개-범위)). 0017 전 요청은 기본값(사내 전체)입니다. |
+| `trivy_result` | JSONB | | | 공개 요청 때 다시 돌린 Trivy 취약점 검사 결과([공개 요청 보안 검사 결과](#공개-요청-보안-검사-결과), 0025). 비어 있으면 검사 중이고 승인할 수 없습니다. |
+| `rag_result` | JSONB | | | 공개 요청 때 거버넌스 RAG가 `PLAN.md`를 검사한 결과(0025). RAG가 꺼져 있었거나 0025 전의 요청은 비어 있습니다. |
+
+#### 공개 요청 보안 검사 결과
+
+공개 요청(DEP-02)마다 Trivy 취약점 검사와 거버넌스 RAG 기획서 검사 결과를 JSON으로 남깁니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 5, [0025](db-changes/0025-2026-11-04-publish-review-results.md)). 결과는 공개 요청을 막지 않고 승인자가 승인 상세(APR-02)에서 봅니다. 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN`·`FAIL`이고, RAG가 켜져 있으면 `rag_result`가 있을 때만 받습니다.
+
+| 컬럼 | 비어 있으면 | 모양 |
+| --- | --- | --- |
+| `trivy_result` | 검사 중(결과가 아직 오지 않음). 0025 전의 요청도 비어 있어 승인자가 「보안 검사 다시 하기」(APR-06)로 결과를 받습니다. | `status`(`PASS`·`WARN`·`FAIL`·`ERROR`), `scanId`, `scannedAt`, `trivyVersion`, `dbUpdatedAt`, `summary`(심각도별 전체 건수), `findings`(심각도 순 최대 200건, `blocking`은 고칠 버전이 있는 CRITICAL·HIGH), `buildUrl`, `error`(`ERROR`의 이유). 보안 검사 Job이 보낸 결과(HOOK-05) 중 먼저 온 것이 남습니다. |
+| `rag_result` | RAG가 꺼져 있었거나 0025 전의 요청 | `status`(`PASS`·`FAIL`), `checkedAt`, `commitSha`(PLAN.md를 읽은 커밋), `features`(기능마다 `name`, `verdict`, `description`, `suggestion`, `citations`). 판정하지 못하면 요청을 저장하지 않으므로 `ERROR`가 없습니다. |
 
 #### 공개 승인 전환
 
-앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
+앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 앱 DB 전환이 없는 승인도 공개 주소·데이터 권한을 반영하는 동안 `PROMOTING`(`SWITCH_ROUTE`)이고, 끝나면 단계를 비운 `APPROVED`, 반영하지 못하면 판정을 지운 `PENDING`으로 돌아갑니다([API 명세](api-spec.md#공개-승인-비동기-반영)). 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
 
 | 단계 | 하는 일 | 실패 문구 |
 | --- | --- | --- |
