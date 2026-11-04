@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import type { InquiryDetail } from '../api/inquiry'
+import { formatDateTime } from '../lib/format'
 import router from '../router'
 import InquiryDetailView from '../views/InquiryDetailView.vue'
 import XDropdown from '../components/x/XDropdown.vue'
@@ -130,8 +131,16 @@ describe('InquiryDetailView', () => {
     expect(wrapper.text()).toContain('AI 도구')
     expect(wrapper.text()).toContain('ERR-COMMON-07')
     expect(wrapper.text()).toContain('하려던 작업: 다시 배포')
-    expect(wrapper.text()).toContain('배포 시각을 알려 주세요.')
-    expect(wrapper.find('.inquiry-detail__reply--system').text()).toContain(
+    expect(wrapper.text()).toContain('답변 (1건)')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.findAll('td').map((cell) => cell.text())).toEqual([
+      '관리자(1000001)관리자',
+      '배포 시각을 알려 주세요.',
+      formatDateTime('2026-11-03T11:00:00+09:00'),
+    ])
+    expect(rows[1]!.findAll('td')[0]!.text()).toBe('관리자')
+    expect(rows[1]!.find('.inquiry-detail__system').text()).toBe(
       '상태를 추가 정보 요청(으)로 바꿨습니다.',
     )
     expect(wrapper.text()).toContain('작성자와 관리자만 답할 수 있습니다.')
@@ -145,9 +154,7 @@ describe('InquiryDetailView', () => {
     const wrapper = await mountDetail('5')
 
     expect(wrapper.text()).toContain('홍길동(1546285) / 회계팀')
-    expect(
-      wrapper.find('.inquiry-detail__reply:not(.inquiry-detail__reply--system)').text(),
-    ).toContain('관리자(1000001)')
+    expect(wrapper.find('tbody tr td').text()).toContain('관리자(1000001)')
     expect(wrapper.text()).toContain('수정됨')
   })
 
@@ -208,8 +215,19 @@ describe('InquiryDetailView', () => {
     const wrapper = await mountDetail('1')
 
     expect(wrapper.find('textarea').exists()).toBe(false)
-    expect(wrapper.text()).toContain('종료된 문의입니다.')
+    expect(wrapper.find('.section-card .notice-box').exists()).toBe(false)
+    expect(wrapper.find('.notice-box').text()).toContain('종료된 문의입니다.')
+    expect(wrapper.find('.notice-box a').attributes('href')).toBe('/inquiries/new')
+    expect(wrapper.text()).not.toContain('작성자와 관리자만 답할 수 있습니다.')
     expect(button(wrapper, '문의 닫기')).toBeUndefined()
+  })
+
+  it('답이 없으면 표에 빈 목록 문구를 보여 준다', async () => {
+    stubApi(inquiry({ replyCount: 0, replies: [] }))
+    const wrapper = await mountDetail('5')
+
+    expect(wrapper.text()).toContain('답변 (0건)')
+    expect(wrapper.find('tbody').text()).toContain('아직 답이 없습니다.')
   })
 
   it('없거나 볼 수 없는 문의는 찾을 수 없다고 알린다', async () => {
