@@ -28,7 +28,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'activity',
     routeNames: ['service-list', 'service-detail'],
   },
-  { label: '앱 관리', to: '/apps', icon: 'layout-grid-01', routeNames: ['app-management'] },
   {
     label: '데이터 소스',
     to: '/data-sources',

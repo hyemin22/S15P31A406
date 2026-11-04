@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { memberLabel } from '@/lib/member'
 import type { Env, LifecycleEventType } from '@/api/lifecycle'
 import type {
@@ -47,6 +48,7 @@ import {
 } from '@/lib/format'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import AppDatabaseCard from '@/components/service/AppDatabaseCard.vue'
+import AppDetailFrame from '@/components/service/AppDetailFrame.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
@@ -65,6 +67,18 @@ const props = defineProps<{
 }>()
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
+
+// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-494).
+// 페이지 이동 없이 view 쿼리만 바꾸고, 앱 상세는 ?view=app, 운영 상세는 쿼리 없음입니다.
+type DetailView = 'ops' | 'app'
+const route = useRoute()
+const router = useRouter()
+const detailView = computed<DetailView>({
+  get: () => (route.query.view === 'app' ? 'app' : 'ops'),
+  set: (view) => {
+    void router.replace({ query: { ...route.query, view: view === 'app' ? 'app' : undefined } })
+  },
+})
 
 // 정리 박스(기능 명세서 9.1.3). 가동 중(ACTIVE)이면 박스를 그리지 않습니다.
 const STAGE_INFO: Record<
@@ -1156,456 +1170,504 @@ watch(
       {{ lastFailure }}
     </p>
 
-    <SectionCard>
-      <dl class="info-grid">
-        <div class="info-grid__item">
-          <dt class="x-fc--secondary">담당자</dt>
-          <dd class="info-grid__owner">
-            {{ memberLabel(service.owner) }}
-            <StatusBadge v-if="service.owner.retired" tone="disabled">퇴사</StatusBadge>
-          </dd>
-        </div>
-        <div v-for="item in infoItems" :key="item.label" class="info-grid__item">
-          <dt class="x-fc--secondary">{{ item.label }}</dt>
-          <dd class="hp-break">{{ item.value }}</dd>
-        </div>
-      </dl>
-    </SectionCard>
-
-    <div v-if="service.environments.length > 0" class="env-grid">
-      <SectionCard v-for="env in service.environments" :key="env.env" :title="env.env">
-        <template #actions>
-          <StatusBadge :tone="HEALTH_INFO[env.health].tone">{{ healthText(env) }}</StatusBadge>
-        </template>
-        <dl class="env-list">
-          <dt class="x-fc--secondary">산출물</dt>
-          <dd class="hp-break">{{ env.artifact }}</dd>
-          <template v-if="hasBackend">
-            <dt class="x-fc--secondary">마지막 정상</dt>
-            <dd class="hp-num">{{ timeText(env.lastHealthyAt) }}</dd>
-            <dt class="x-fc--secondary">마지막 검사</dt>
-            <dd class="hp-num">
-              {{ timeText(healthByEnv[env.env]?.lastCheckedAt ?? null) }}
-            </dd>
-          </template>
-          <dt class="x-fc--secondary">주소</dt>
-          <dd class="hp-break">
-            <a
-              :href="env.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="x-fc--primary link-underline"
-            >
-              {{ env.url }}
-            </a>
-          </dd>
-          <dt class="x-fc--secondary">마지막 배포</dt>
-          <dd class="hp-num">{{ timeText(env.lastDeployedAt) }}</dd>
-        </dl>
-      </SectionCard>
-    </div>
-    <p v-else class="x-fc--secondary">배포된 환경이 없습니다.</p>
-    <p v-if="healthError" class="x-fc--error" role="alert">
-      헬스 정보를 불러오지 못했습니다. {{ healthError }}
-    </p>
-
-    <SectionCard v-if="stageInfo" title="정리 상태">
-      <template #actions>
-        <StatusBadge :tone="stageInfo.tone">{{ stageInfo.label }}</StatusBadge>
-      </template>
-      <dl class="info-grid">
-        <div v-for="row in lifecycleRows" :key="row.label" class="info-grid__item">
-          <dt class="x-fc--secondary">{{ row.label }}</dt>
-          <dd class="hp-num">{{ row.value }}</dd>
-        </div>
-      </dl>
-      <p v-if="service.lifecycle.autoStopHalted" class="x-fc--secondary">
-        자동 정리가 멈춰 현업자 알림과 자동 중단을 건너뜁니다.
-      </p>
-    </SectionCard>
-
-    <SectionCard>
-      <x-tab-box v-model:current-tab="tab">
-        <x-box
-          v-if="tab !== 'usage' && service.environments.length > 0"
-          auto-layout="row"
-          align="center"
-          justify="between"
-          wrap
-          contents-gap="small"
-          class="tab-filters"
-        >
-          <x-box role="group" aria-label="환경" auto-layout="row" contents-gap="xsmall">
-            <x-button
-              v-for="env in service.environments"
-              :key="env.env"
-              size="small"
-              :text="env.env"
-              :shape="selectedEnv === env.env ? 'border' : 'borderless'"
-              :color="selectedEnv === env.env ? 'primary' : 'neutral'"
-              :aria-pressed="selectedEnv === env.env"
-              @click="selectedEnv = env.env"
-            />
-          </x-box>
-          <x-box role="group" aria-label="기간" auto-layout="row" contents-gap="xsmall">
-            <x-button
-              v-for="range in RANGES"
-              :key="range"
-              size="small"
-              :text="RANGE_LABEL[range]"
-              :shape="selectedRange === range ? 'border' : 'borderless'"
-              :color="selectedRange === range ? 'primary' : 'neutral'"
-              :aria-pressed="selectedRange === range"
-              @click="selectedRange = range"
-            />
-          </x-box>
-        </x-box>
-
-        <x-tab v-if="hasBackend" value="resource" label="리소스">
-          <div class="tab-panel">
-            <p v-if="metricsError" class="x-fc--error" role="alert">{{ metricsError }}</p>
-            <template v-else-if="metrics">
-              <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="small">
-                <ul v-if="series.length > 1" class="chart-legend">
-                  <li v-for="line in series" :key="line.name" class="chart-legend__item">
-                    <span class="chart-swatch" :class="line.swatch" aria-hidden="true" />
-                    {{ line.name }}
-                  </li>
-                </ul>
-                <span class="hp-fs--sm x-fc--secondary chart-refresh">30초마다 갱신</span>
-              </x-box>
-              <div class="chart-grid">
-                <figure v-for="chart in charts" :key="chart.key" class="chart-figure">
-                  <figcaption class="chart-figure__caption">
-                    <span class="x-fc--secondary">{{ chart.label }}</span>
-                    <span class="hp-fw--bold hp-num">{{ chart.current }}</span>
-                  </figcaption>
-                  <p v-if="chart.empty" class="chart-empty x-fc--secondary">
-                    이 기간에 수집된 지표가 없습니다.
-                  </p>
-                  <svg
-                    v-else
-                    :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
-                    preserveAspectRatio="none"
-                    class="chart-svg"
-                    role="img"
-                    :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 평균 ${chart.average}, 최대 ${chart.peak}`"
-                  >
-                    <line
-                      v-if="chart.limitY !== null"
-                      x1="0"
-                      :x2="CHART_WIDTH"
-                      :y1="chart.limitY"
-                      :y2="chart.limitY"
-                      class="chart-line--limit"
-                      stroke-dasharray="4 4"
-                      vector-effect="non-scaling-stroke"
-                    />
-                    <path
-                      v-for="line in chart.lines"
-                      :key="line.name"
-                      :d="line.d"
-                      fill="none"
-                      :class="line.stroke"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      vector-effect="non-scaling-stroke"
-                    />
-                  </svg>
-                  <div v-if="timeRange" class="chart-figure__range">
-                    <span>{{ timeRange.from }}</span>
-                    <span>평균 {{ chart.average }} · 최대 {{ chart.peak }}</span>
-                    <span>{{ timeRange.to }}</span>
-                  </div>
-                </figure>
+    <x-tab-box
+      :current-tab="detailView"
+      label="상세 보기"
+      @update:current-tab="detailView = $event === 'app' ? 'app' : 'ops'"
+    >
+      <x-tab value="ops" label="운영 상세">
+        <x-box contents-gap="medium">
+          <SectionCard>
+            <dl class="info-grid">
+              <div class="info-grid__item">
+                <dt class="x-fc--secondary">담당자</dt>
+                <dd class="info-grid__owner">
+                  {{ memberLabel(service.owner) }}
+                  <StatusBadge v-if="service.owner.retired" tone="disabled">퇴사</StatusBadge>
+                </dd>
               </div>
-            </template>
-            <LoadingRegion v-else-if="selectedEnv !== null" label="리소스를 불러오는 중">
-              <x-skeleton height="160px" />
-              <x-skeleton height="160px" />
-            </LoadingRegion>
-          </div>
-        </x-tab>
+              <div v-for="item in infoItems" :key="item.label" class="info-grid__item">
+                <dt class="x-fc--secondary">{{ item.label }}</dt>
+                <dd class="hp-break">{{ item.value }}</dd>
+              </div>
+            </dl>
+          </SectionCard>
 
-        <x-tab value="errors" label="오류">
-          <div class="tab-panel">
-            <p v-if="errorsError" class="x-fc--error" role="alert">{{ errorsError }}</p>
-            <template v-else-if="errors">
-              <figure class="chart-figure">
-                <figcaption class="chart-figure__caption">
-                  <span class="x-fc--secondary">5xx 건수</span>
-                  <span class="hp-fw--bold hp-num">
-                    {{ errors.total5xx === null ? '—' : `${formatNumber(errors.total5xx)}건` }}
-                  </span>
-                </figcaption>
-                <p v-if="!hasBackend" class="x-fc--secondary">
-                  해당 없음. 5xx 건수는 백엔드가 있는 앱만 셉니다.
-                </p>
-                <p v-else-if="countsWarning" class="x-fc--error" role="alert">
-                  {{ countsWarning }}
-                </p>
-                <template v-else-if="errorCounts">
-                  <svg
-                    :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
-                    preserveAspectRatio="none"
-                    class="chart-svg"
-                    role="img"
-                    :aria-label="`5xx 건수 그래프, 최대 ${errorCounts.peak}건`"
-                  >
-                    <path
-                      :d="errorCounts.d"
-                      fill="none"
-                      class="chart-line--error"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      vector-effect="non-scaling-stroke"
-                    />
-                  </svg>
-                  <div class="chart-figure__range">
-                    <span>{{ errorCounts.from }}</span>
-                    <span>최대 {{ errorCounts.peak }}건</span>
-                    <span>{{ errorCounts.to }}</span>
-                  </div>
+          <div v-if="service.environments.length > 0" class="env-grid">
+            <SectionCard v-for="env in service.environments" :key="env.env" :title="env.env">
+              <template #actions>
+                <StatusBadge :tone="HEALTH_INFO[env.health].tone">{{
+                  healthText(env)
+                }}</StatusBadge>
+              </template>
+              <dl class="env-list">
+                <dt class="x-fc--secondary">산출물</dt>
+                <dd class="hp-break">{{ env.artifact }}</dd>
+                <template v-if="hasBackend">
+                  <dt class="x-fc--secondary">마지막 정상</dt>
+                  <dd class="hp-num">{{ timeText(env.lastHealthyAt) }}</dd>
+                  <dt class="x-fc--secondary">마지막 검사</dt>
+                  <dd class="hp-num">
+                    {{ timeText(healthByEnv[env.env]?.lastCheckedAt ?? null) }}
+                  </dd>
                 </template>
-              </figure>
-
-              <section class="error-logs" aria-labelledby="recent-errors-title">
-                <h4 id="recent-errors-title" class="x-fc--secondary error-logs__title">
-                  최근 오류 로그 · 최신 50건
-                </h4>
-                <p v-if="logsWarning" class="x-fc--error" role="alert">
-                  {{ logsWarning }}
-                </p>
-                <p v-else-if="errors.recentErrors.length === 0" class="x-fc--secondary">
-                  이 기간에 오류 로그가 없습니다.
-                </p>
-                <ol v-else class="error-logs__list">
-                  <li
-                    v-for="(log, index) in errors.recentErrors"
-                    :key="`${log.at}-${index}`"
-                    class="hp-break"
+                <dt class="x-fc--secondary">주소</dt>
+                <dd class="hp-break">
+                  <a
+                    :href="env.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="x-fc--primary link-underline"
                   >
-                    <span class="error-logs__time">
-                      {{ formatMonthDayTime(log.at) }}
-                    </span>
-                    <span class="error-logs__source">{{ log.source }}</span>
-                    {{ log.message }}
-                  </li>
-                </ol>
-              </section>
-            </template>
-            <LoadingRegion v-else-if="selectedEnv !== null" label="오류를 불러오는 중">
-              <x-skeleton height="128px" />
-              <x-skeleton height="96px" />
-            </LoadingRegion>
-          </div>
-        </x-tab>
-
-        <x-tab value="usage" label="활용도">
-          <div class="tab-panel">
-            <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="small">
-              <x-box role="group" aria-label="활용도 환경" auto-layout="row" contents-gap="xsmall">
-                <x-button
-                  v-for="option in usageEnvOptions"
-                  :key="option.label"
-                  size="small"
-                  :text="option.label"
-                  :shape="usageEnv === option.value ? 'border' : 'borderless'"
-                  :color="usageEnv === option.value ? 'primary' : 'neutral'"
-                  :aria-pressed="usageEnv === option.value"
-                  @click="usageEnv = option.value"
-                />
-              </x-box>
-              <x-box role="group" aria-label="활용도 기간" auto-layout="row" contents-gap="xsmall">
-                <x-button
-                  v-for="range in USAGE_RANGES"
-                  :key="range"
-                  size="small"
-                  :text="USAGE_RANGE_LABEL[range]"
-                  :shape="usageRange === range ? 'border' : 'borderless'"
-                  :color="usageRange === range ? 'primary' : 'neutral'"
-                  :aria-pressed="usageRange === range"
-                  @click="usageRange = range"
-                />
-              </x-box>
-            </x-box>
-
-            <p v-if="usageError" class="x-fc--error" role="alert">{{ usageError }}</p>
-            <template v-else-if="usage && usageChart">
-              <dl class="usage-summary">
-                <x-card>
-                  <dt class="x-fc--secondary">기간 사용자 수</dt>
-                  <dd class="hp-fw--bold hp-num">{{ formatNumber(usage.totalUsers) }}명</dd>
-                </x-card>
-                <x-card>
-                  <dt class="x-fc--secondary">하루 평균</dt>
-                  <dd class="hp-fw--bold hp-num">{{ usageChart.average }}명</dd>
-                </x-card>
-                <x-card>
-                  <dt class="x-fc--secondary">가장 많은 날</dt>
-                  <dd class="hp-fw--bold hp-num">
-                    {{ usageChart.empty ? '—' : usageChart.peakDay }}
-                  </dd>
-                </x-card>
-                <x-card>
-                  <dt class="x-fc--secondary">마지막 접속</dt>
-                  <dd class="hp-fw--bold hp-num">
-                    {{
-                      usage.lastAccessedAt ? formatMonthDayTime(usage.lastAccessedAt) : '접속 없음'
-                    }}
-                  </dd>
-                </x-card>
+                    {{ env.url }}
+                  </a>
+                </dd>
+                <dt class="x-fc--secondary">마지막 배포</dt>
+                <dd class="hp-num">{{ timeText(env.lastDeployedAt) }}</dd>
               </dl>
-              <figure class="chart-figure">
-                <figcaption class="chart-figure__caption">
-                  <span class="x-fc--secondary">일별 사용자 수</span>
-                  <span class="x-fc--secondary">관리자·승인자 접속 제외</span>
-                </figcaption>
-                <p v-if="usageChart.empty" class="chart-empty x-fc--secondary">
-                  이 기간에 접속이 없습니다.
-                </p>
-                <div v-else class="usage-chart">
-                  <!-- 왼쪽 눈금 -->
-                  <div class="usage-chart__axis" aria-hidden="true">
-                    <span
-                      v-for="tick in usageChart.ticks"
-                      :key="tick.label"
-                      class="usage-chart__axis-label"
-                      :style="{ top: `${tick.top}%` }"
-                    >
-                      {{ tick.label }}
-                    </span>
-                  </div>
-                  <div class="usage-chart__body">
-                    <div class="usage-chart__plot" @mouseleave="usageHover = null">
-                      <svg
-                        viewBox="0 0 100 100"
-                        preserveAspectRatio="none"
-                        class="usage-chart__svg"
-                        role="img"
-                        :aria-label="`일별 사용자 수 그래프, 하루 평균 ${usageChart.average}명, 가장 많은 날 ${usageChart.peakDay}`"
-                      >
-                        <line
-                          v-for="tick in usageChart.ticks"
-                          :key="tick.label"
-                          x1="0"
-                          x2="100"
-                          :y1="tick.top"
-                          :y2="tick.top"
-                          class="usage-chart__grid"
-                          vector-effect="non-scaling-stroke"
-                        />
-                        <g v-for="(bar, index) in usageChart.bars" :key="bar.date">
-                          <!-- 0명인 날은 비워 두지 않고 바닥에 회색 줄로 표시합니다. -->
-                          <rect
-                            :x="bar.left + bar.width * 0.15"
-                            :width="bar.width * 0.7"
-                            :y="bar.zero ? 98.5 : 100 - bar.height"
-                            :height="bar.zero ? 1.5 : bar.height"
-                            :class="bar.zero ? 'usage-chart__bar--zero' : 'usage-chart__bar'"
-                            :opacity="usageHover === null || usageHover === index ? 1 : 0.45"
-                          />
-                          <rect
-                            :x="bar.left"
-                            :width="bar.width"
-                            y="0"
-                            height="100"
-                            fill="transparent"
-                            data-usage-day
-                            @mouseenter="usageHover = index"
-                          >
-                            <title>{{ bar.title }}</title>
-                          </rect>
-                        </g>
-                        <line
-                          x1="0"
-                          x2="100"
-                          :y1="usageChart.averageTop"
-                          :y2="usageChart.averageTop"
-                          class="usage-chart__average"
-                          stroke-dasharray="4 4"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      </svg>
-                      <template v-if="usageChart.showCounts">
-                        <span
-                          v-for="bar in usageChart.bars"
-                          :key="`count-${bar.date}`"
-                          class="usage-chart__count"
-                          :style="{ left: `${bar.center}%`, bottom: `calc(${bar.height}% + 2px)` }"
-                        >
-                          {{ bar.count }}
-                        </span>
-                      </template>
-                      <div
-                        v-if="hoveredUsageBar"
-                        role="tooltip"
-                        class="usage-chart__tooltip"
-                        :style="{
-                          left: `${Math.min(Math.max(hoveredUsageBar.center, 12), 88)}%`,
-                          bottom: `calc(${hoveredUsageBar.height}% + ${usageChart.showCounts ? 22 : 6}px)`,
-                        }"
-                      >
-                        {{ hoveredUsageBar.title }}
-                      </div>
-                    </div>
-                    <!-- 날짜 -->
-                    <div
-                      class="usage-chart__ticks"
-                      :class="{ 'usage-chart__ticks--tall': usageChart.showCounts }"
-                      aria-hidden="true"
-                      data-usage-ticks
-                    >
-                      <template v-for="bar in usageChart.bars" :key="`tick-${bar.date}`">
-                        <span
-                          v-if="bar.tick"
-                          class="usage-chart__tick"
-                          :style="{ left: `${bar.center}%` }"
-                        >
-                          <span>{{ bar.tick }}</span>
-                          <span v-if="bar.tickWeekday">{{ bar.tickWeekday }}</span>
-                        </span>
-                      </template>
-                    </div>
-                  </div>
-                  <!-- 평균 점선의 이름은 막대와 겹치지 않게 오른쪽 바깥에 둡니다. -->
-                  <div class="usage-chart__legend" aria-hidden="true">
-                    <span
-                      class="usage-chart__axis-label usage-chart__axis-label--start"
-                      :style="{ top: `${usageChart.averageTop}%` }"
-                    >
-                      평균 {{ usageChart.average }}명
-                    </span>
-                  </div>
-                </div>
-              </figure>
-            </template>
-            <LoadingRegion v-else label="활용도를 불러오는 중">
-              <div class="usage-summary">
-                <x-skeleton v-for="item in 4" :key="item" height="80px" />
-              </div>
-              <x-skeleton height="160px" />
-            </LoadingRegion>
+            </SectionCard>
           </div>
-        </x-tab>
-      </x-tab-box>
-    </SectionCard>
+          <p v-else class="x-fc--secondary">배포된 환경이 없습니다.</p>
+          <p v-if="healthError" class="x-fc--error" role="alert">
+            헬스 정보를 불러오지 못했습니다. {{ healthError }}
+          </p>
 
-    <!-- 앱 전용 DB를 쓸 수 있는 앱(서버가 있는 앱)만. 카드가 ADB-01을 읽어 앱 DB를 쓸 수 없으면 스스로 숨습니다(S15P31A406-349). -->
-    <AppDatabaseCard v-if="hasBackend" :project-id="service.projectId" :app-name="service.name" />
+          <SectionCard v-if="stageInfo" title="정리 상태">
+            <template #actions>
+              <StatusBadge :tone="stageInfo.tone">{{ stageInfo.label }}</StatusBadge>
+            </template>
+            <dl class="info-grid">
+              <div v-for="row in lifecycleRows" :key="row.label" class="info-grid__item">
+                <dt class="x-fc--secondary">{{ row.label }}</dt>
+                <dd class="hp-num">{{ row.value }}</dd>
+              </div>
+            </dl>
+            <p v-if="service.lifecycle.autoStopHalted" class="x-fc--secondary">
+              자동 정리가 멈춰 현업자 알림과 자동 중단을 건너뜁니다.
+            </p>
+          </SectionCard>
 
-    <SectionCard title="처리 이력">
-      <template v-if="history.inProgress.value" #actions>
-        <StatusBadge tone="info">작업 진행 중</StatusBadge>
-      </template>
-      <LifecycleTimeline
-        :events="history.events.value"
-        :error="history.error.value"
-        :loading="history.loading.value"
-      />
-    </SectionCard>
+          <SectionCard>
+            <x-tab-box v-model:current-tab="tab">
+              <x-box
+                v-if="tab !== 'usage' && service.environments.length > 0"
+                auto-layout="row"
+                align="center"
+                justify="between"
+                wrap
+                contents-gap="small"
+                class="tab-filters"
+              >
+                <x-box role="group" aria-label="환경" auto-layout="row" contents-gap="xsmall">
+                  <x-button
+                    v-for="env in service.environments"
+                    :key="env.env"
+                    size="small"
+                    :text="env.env"
+                    :shape="selectedEnv === env.env ? 'border' : 'borderless'"
+                    :color="selectedEnv === env.env ? 'primary' : 'neutral'"
+                    :aria-pressed="selectedEnv === env.env"
+                    @click="selectedEnv = env.env"
+                  />
+                </x-box>
+                <x-box role="group" aria-label="기간" auto-layout="row" contents-gap="xsmall">
+                  <x-button
+                    v-for="range in RANGES"
+                    :key="range"
+                    size="small"
+                    :text="RANGE_LABEL[range]"
+                    :shape="selectedRange === range ? 'border' : 'borderless'"
+                    :color="selectedRange === range ? 'primary' : 'neutral'"
+                    :aria-pressed="selectedRange === range"
+                    @click="selectedRange = range"
+                  />
+                </x-box>
+              </x-box>
+
+              <x-tab v-if="hasBackend" value="resource" label="리소스">
+                <div class="tab-panel">
+                  <p v-if="metricsError" class="x-fc--error" role="alert">{{ metricsError }}</p>
+                  <template v-else-if="metrics">
+                    <x-box
+                      auto-layout="row"
+                      align="center"
+                      justify="between"
+                      wrap
+                      contents-gap="small"
+                    >
+                      <ul v-if="series.length > 1" class="chart-legend">
+                        <li v-for="line in series" :key="line.name" class="chart-legend__item">
+                          <span class="chart-swatch" :class="line.swatch" aria-hidden="true" />
+                          {{ line.name }}
+                        </li>
+                      </ul>
+                      <span class="hp-fs--sm x-fc--secondary chart-refresh">30초마다 갱신</span>
+                    </x-box>
+                    <div class="chart-grid">
+                      <figure v-for="chart in charts" :key="chart.key" class="chart-figure">
+                        <figcaption class="chart-figure__caption">
+                          <span class="x-fc--secondary">{{ chart.label }}</span>
+                          <span class="hp-fw--bold hp-num">{{ chart.current }}</span>
+                        </figcaption>
+                        <p v-if="chart.empty" class="chart-empty x-fc--secondary">
+                          이 기간에 수집된 지표가 없습니다.
+                        </p>
+                        <svg
+                          v-else
+                          :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                          preserveAspectRatio="none"
+                          class="chart-svg"
+                          role="img"
+                          :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 평균 ${chart.average}, 최대 ${chart.peak}`"
+                        >
+                          <line
+                            v-if="chart.limitY !== null"
+                            x1="0"
+                            :x2="CHART_WIDTH"
+                            :y1="chart.limitY"
+                            :y2="chart.limitY"
+                            class="chart-line--limit"
+                            stroke-dasharray="4 4"
+                            vector-effect="non-scaling-stroke"
+                          />
+                          <path
+                            v-for="line in chart.lines"
+                            :key="line.name"
+                            :d="line.d"
+                            fill="none"
+                            :class="line.stroke"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            vector-effect="non-scaling-stroke"
+                          />
+                        </svg>
+                        <div v-if="timeRange" class="chart-figure__range">
+                          <span>{{ timeRange.from }}</span>
+                          <span>평균 {{ chart.average }} · 최대 {{ chart.peak }}</span>
+                          <span>{{ timeRange.to }}</span>
+                        </div>
+                      </figure>
+                    </div>
+                  </template>
+                  <LoadingRegion v-else-if="selectedEnv !== null" label="리소스를 불러오는 중">
+                    <x-skeleton height="160px" />
+                    <x-skeleton height="160px" />
+                  </LoadingRegion>
+                </div>
+              </x-tab>
+
+              <x-tab value="errors" label="오류">
+                <div class="tab-panel">
+                  <p v-if="errorsError" class="x-fc--error" role="alert">{{ errorsError }}</p>
+                  <template v-else-if="errors">
+                    <figure class="chart-figure">
+                      <figcaption class="chart-figure__caption">
+                        <span class="x-fc--secondary">5xx 건수</span>
+                        <span class="hp-fw--bold hp-num">
+                          {{
+                            errors.total5xx === null ? '—' : `${formatNumber(errors.total5xx)}건`
+                          }}
+                        </span>
+                      </figcaption>
+                      <p v-if="!hasBackend" class="x-fc--secondary">
+                        해당 없음. 5xx 건수는 백엔드가 있는 앱만 셉니다.
+                      </p>
+                      <p v-else-if="countsWarning" class="x-fc--error" role="alert">
+                        {{ countsWarning }}
+                      </p>
+                      <template v-else-if="errorCounts">
+                        <svg
+                          :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                          preserveAspectRatio="none"
+                          class="chart-svg"
+                          role="img"
+                          :aria-label="`5xx 건수 그래프, 최대 ${errorCounts.peak}건`"
+                        >
+                          <path
+                            :d="errorCounts.d"
+                            fill="none"
+                            class="chart-line--error"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            vector-effect="non-scaling-stroke"
+                          />
+                        </svg>
+                        <div class="chart-figure__range">
+                          <span>{{ errorCounts.from }}</span>
+                          <span>최대 {{ errorCounts.peak }}건</span>
+                          <span>{{ errorCounts.to }}</span>
+                        </div>
+                      </template>
+                    </figure>
+
+                    <section class="error-logs" aria-labelledby="recent-errors-title">
+                      <h4 id="recent-errors-title" class="x-fc--secondary error-logs__title">
+                        최근 오류 로그 · 최신 50건
+                      </h4>
+                      <p v-if="logsWarning" class="x-fc--error" role="alert">
+                        {{ logsWarning }}
+                      </p>
+                      <p v-else-if="errors.recentErrors.length === 0" class="x-fc--secondary">
+                        이 기간에 오류 로그가 없습니다.
+                      </p>
+                      <ol v-else class="error-logs__list">
+                        <li
+                          v-for="(log, index) in errors.recentErrors"
+                          :key="`${log.at}-${index}`"
+                          class="hp-break"
+                        >
+                          <span class="error-logs__time">
+                            {{ formatMonthDayTime(log.at) }}
+                          </span>
+                          <span class="error-logs__source">{{ log.source }}</span>
+                          {{ log.message }}
+                        </li>
+                      </ol>
+                    </section>
+                  </template>
+                  <LoadingRegion v-else-if="selectedEnv !== null" label="오류를 불러오는 중">
+                    <x-skeleton height="128px" />
+                    <x-skeleton height="96px" />
+                  </LoadingRegion>
+                </div>
+              </x-tab>
+
+              <x-tab value="usage" label="활용도">
+                <div class="tab-panel">
+                  <x-box
+                    auto-layout="row"
+                    align="center"
+                    justify="between"
+                    wrap
+                    contents-gap="small"
+                  >
+                    <x-box
+                      role="group"
+                      aria-label="활용도 환경"
+                      auto-layout="row"
+                      contents-gap="xsmall"
+                    >
+                      <x-button
+                        v-for="option in usageEnvOptions"
+                        :key="option.label"
+                        size="small"
+                        :text="option.label"
+                        :shape="usageEnv === option.value ? 'border' : 'borderless'"
+                        :color="usageEnv === option.value ? 'primary' : 'neutral'"
+                        :aria-pressed="usageEnv === option.value"
+                        @click="usageEnv = option.value"
+                      />
+                    </x-box>
+                    <x-box
+                      role="group"
+                      aria-label="활용도 기간"
+                      auto-layout="row"
+                      contents-gap="xsmall"
+                    >
+                      <x-button
+                        v-for="range in USAGE_RANGES"
+                        :key="range"
+                        size="small"
+                        :text="USAGE_RANGE_LABEL[range]"
+                        :shape="usageRange === range ? 'border' : 'borderless'"
+                        :color="usageRange === range ? 'primary' : 'neutral'"
+                        :aria-pressed="usageRange === range"
+                        @click="usageRange = range"
+                      />
+                    </x-box>
+                  </x-box>
+
+                  <p v-if="usageError" class="x-fc--error" role="alert">{{ usageError }}</p>
+                  <template v-else-if="usage && usageChart">
+                    <dl class="usage-summary">
+                      <x-card>
+                        <dt class="x-fc--secondary">기간 사용자 수</dt>
+                        <dd class="hp-fw--bold hp-num">{{ formatNumber(usage.totalUsers) }}명</dd>
+                      </x-card>
+                      <x-card>
+                        <dt class="x-fc--secondary">하루 평균</dt>
+                        <dd class="hp-fw--bold hp-num">{{ usageChart.average }}명</dd>
+                      </x-card>
+                      <x-card>
+                        <dt class="x-fc--secondary">가장 많은 날</dt>
+                        <dd class="hp-fw--bold hp-num">
+                          {{ usageChart.empty ? '—' : usageChart.peakDay }}
+                        </dd>
+                      </x-card>
+                      <x-card>
+                        <dt class="x-fc--secondary">마지막 접속</dt>
+                        <dd class="hp-fw--bold hp-num">
+                          {{
+                            usage.lastAccessedAt
+                              ? formatMonthDayTime(usage.lastAccessedAt)
+                              : '접속 없음'
+                          }}
+                        </dd>
+                      </x-card>
+                    </dl>
+                    <figure class="chart-figure">
+                      <figcaption class="chart-figure__caption">
+                        <span class="x-fc--secondary">일별 사용자 수</span>
+                        <span class="x-fc--secondary">관리자·승인자 접속 제외</span>
+                      </figcaption>
+                      <p v-if="usageChart.empty" class="chart-empty x-fc--secondary">
+                        이 기간에 접속이 없습니다.
+                      </p>
+                      <div v-else class="usage-chart">
+                        <!-- 왼쪽 눈금 -->
+                        <div class="usage-chart__axis" aria-hidden="true">
+                          <span
+                            v-for="tick in usageChart.ticks"
+                            :key="tick.label"
+                            class="usage-chart__axis-label"
+                            :style="{ top: `${tick.top}%` }"
+                          >
+                            {{ tick.label }}
+                          </span>
+                        </div>
+                        <div class="usage-chart__body">
+                          <div class="usage-chart__plot" @mouseleave="usageHover = null">
+                            <svg
+                              viewBox="0 0 100 100"
+                              preserveAspectRatio="none"
+                              class="usage-chart__svg"
+                              role="img"
+                              :aria-label="`일별 사용자 수 그래프, 하루 평균 ${usageChart.average}명, 가장 많은 날 ${usageChart.peakDay}`"
+                            >
+                              <line
+                                v-for="tick in usageChart.ticks"
+                                :key="tick.label"
+                                x1="0"
+                                x2="100"
+                                :y1="tick.top"
+                                :y2="tick.top"
+                                class="usage-chart__grid"
+                                vector-effect="non-scaling-stroke"
+                              />
+                              <g v-for="(bar, index) in usageChart.bars" :key="bar.date">
+                                <!-- 0명인 날은 비워 두지 않고 바닥에 회색 줄로 표시합니다. -->
+                                <rect
+                                  :x="bar.left + bar.width * 0.15"
+                                  :width="bar.width * 0.7"
+                                  :y="bar.zero ? 98.5 : 100 - bar.height"
+                                  :height="bar.zero ? 1.5 : bar.height"
+                                  :class="bar.zero ? 'usage-chart__bar--zero' : 'usage-chart__bar'"
+                                  :opacity="usageHover === null || usageHover === index ? 1 : 0.45"
+                                />
+                                <rect
+                                  :x="bar.left"
+                                  :width="bar.width"
+                                  y="0"
+                                  height="100"
+                                  fill="transparent"
+                                  data-usage-day
+                                  @mouseenter="usageHover = index"
+                                >
+                                  <title>{{ bar.title }}</title>
+                                </rect>
+                              </g>
+                              <line
+                                x1="0"
+                                x2="100"
+                                :y1="usageChart.averageTop"
+                                :y2="usageChart.averageTop"
+                                class="usage-chart__average"
+                                stroke-dasharray="4 4"
+                                vector-effect="non-scaling-stroke"
+                              />
+                            </svg>
+                            <template v-if="usageChart.showCounts">
+                              <span
+                                v-for="bar in usageChart.bars"
+                                :key="`count-${bar.date}`"
+                                class="usage-chart__count"
+                                :style="{
+                                  left: `${bar.center}%`,
+                                  bottom: `calc(${bar.height}% + 2px)`,
+                                }"
+                              >
+                                {{ bar.count }}
+                              </span>
+                            </template>
+                            <div
+                              v-if="hoveredUsageBar"
+                              role="tooltip"
+                              class="usage-chart__tooltip"
+                              :style="{
+                                left: `${Math.min(Math.max(hoveredUsageBar.center, 12), 88)}%`,
+                                bottom: `calc(${hoveredUsageBar.height}% + ${usageChart.showCounts ? 22 : 6}px)`,
+                              }"
+                            >
+                              {{ hoveredUsageBar.title }}
+                            </div>
+                          </div>
+                          <!-- 날짜 -->
+                          <div
+                            class="usage-chart__ticks"
+                            :class="{ 'usage-chart__ticks--tall': usageChart.showCounts }"
+                            aria-hidden="true"
+                            data-usage-ticks
+                          >
+                            <template v-for="bar in usageChart.bars" :key="`tick-${bar.date}`">
+                              <span
+                                v-if="bar.tick"
+                                class="usage-chart__tick"
+                                :style="{ left: `${bar.center}%` }"
+                              >
+                                <span>{{ bar.tick }}</span>
+                                <span v-if="bar.tickWeekday">{{ bar.tickWeekday }}</span>
+                              </span>
+                            </template>
+                          </div>
+                        </div>
+                        <!-- 평균 점선의 이름은 막대와 겹치지 않게 오른쪽 바깥에 둡니다. -->
+                        <div class="usage-chart__legend" aria-hidden="true">
+                          <span
+                            class="usage-chart__axis-label usage-chart__axis-label--start"
+                            :style="{ top: `${usageChart.averageTop}%` }"
+                          >
+                            평균 {{ usageChart.average }}명
+                          </span>
+                        </div>
+                      </div>
+                    </figure>
+                  </template>
+                  <LoadingRegion v-else label="활용도를 불러오는 중">
+                    <div class="usage-summary">
+                      <x-skeleton v-for="item in 4" :key="item" height="80px" />
+                    </div>
+                    <x-skeleton height="160px" />
+                  </LoadingRegion>
+                </div>
+              </x-tab>
+            </x-tab-box>
+          </SectionCard>
+
+          <!-- 앱 전용 DB를 쓸 수 있는 앱(서버가 있는 앱)만. 카드가 ADB-01을 읽어 앱 DB를 쓸 수 없으면 스스로 숨습니다(S15P31A406-349). -->
+          <AppDatabaseCard
+            v-if="hasBackend"
+            :project-id="service.projectId"
+            :app-name="service.name"
+          />
+
+          <SectionCard title="처리 이력">
+            <template v-if="history.inProgress.value" #actions>
+              <StatusBadge tone="info">작업 진행 중</StatusBadge>
+            </template>
+            <LifecycleTimeline
+              :events="history.events.value"
+              :error="history.error.value"
+              :loading="history.loading.value"
+            />
+          </SectionCard>
+        </x-box>
+      </x-tab>
+      <x-tab value="app" label="앱 상세">
+        <AppDetailFrame :project-id="service.projectId" :app-name="service.name" />
+      </x-tab>
+    </x-tab-box>
   </template>
 
   <p v-else-if="loadError" class="x-fc--error" role="alert">{{ loadError }}</p>

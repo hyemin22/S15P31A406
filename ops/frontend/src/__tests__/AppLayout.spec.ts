@@ -199,7 +199,6 @@ describe('운영 관리 헤더', () => {
 
     expect(links.map((link) => link.attributes('title'))).toEqual([
       '운영 현황',
-      '앱 관리',
       '데이터 소스',
       '템플릿 관리',
       '사용자 · 역할',

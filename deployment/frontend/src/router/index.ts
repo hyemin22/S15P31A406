@@ -25,6 +25,7 @@ import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 import { trackPageTitle } from './title'
 import { moveToOps } from './movedToOps'
+import { openLeavingEmbedInNewTab } from './embed'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -55,7 +56,7 @@ const router = createRouter({
     ...(
       [
         ['/admin/users', 'user-management-moved', '/users'],
-        ['/admin/apps', 'admin-apps-moved', '/apps'],
+        ['/admin/apps', 'admin-apps-moved', '/services'],
         ['/admin/data-sources', 'data-source-admin-moved', '/data-sources'],
       ] as const
     ).map(([path, name, opsPath]) => ({
@@ -66,6 +67,14 @@ const router = createRouter({
       meta: { requiresAuth: true, errorPage: true },
       beforeEnter: () => moveToOps(opsPath),
     })),
+    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-494). 메뉴 · 헤더 없이 앱 상세만 그려 운영 관리가 iframe으로 엽니다.
+    {
+      path: '/embed/apps/:projectId(\\d+)',
+      name: 'app-detail-embed',
+      component: AppDetailView,
+      meta: { requiresAuth: true, title: '앱 상세', embed: true },
+      props: (route) => ({ projectId: Number(route.params.projectId) }),
+    },
     {
       path: '/forbidden',
       name: 'forbidden',
@@ -213,6 +222,7 @@ const router = createRouter({
   ],
 })
 
+openLeavingEmbedInNewTab(router)
 router.beforeEach((to) => checkAccess(getSession(), to))
 trackPageTitle(router)
 export default router

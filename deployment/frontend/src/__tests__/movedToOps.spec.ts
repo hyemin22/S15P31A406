@@ -28,7 +28,7 @@ describe('운영 관리로 옮긴 화면', () => {
   // 사용자 · 역할(S15P31A406-267), 앱 관리 · 데이터 소스(S15P31A406-306)
   it.each([
     ['/admin/users', 'user-management-moved', 'user-management', '/users'],
-    ['/admin/apps', 'admin-apps-moved', 'admin-apps', '/apps'],
+    ['/admin/apps', 'admin-apps-moved', 'admin-apps', '/services'],
     ['/admin/data-sources', 'data-source-admin-moved', 'data-source-admin', '/data-sources'],
   ])(
     '예전 주소 %s는 메뉴·화면 없이 운영 관리의 같은 화면으로 보낸다',

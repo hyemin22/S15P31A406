@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { appViewRoute } from '@/lib/appFrame'
 import { useStatusPolling } from '@/lib/useStatusPolling'
@@ -33,6 +33,7 @@ import StoppedAppNotice from '@/components/project/StoppedAppNotice.vue'
 import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from '@/components/layout/appOwnerView'
 import { moveToOps } from '@/router/movedToOps'
+import { notifyOpsAppDeleted } from '@/router/embed'
 
 const props = defineProps<{
   projectId: number
@@ -49,6 +50,8 @@ type PrimaryAction =
   | { kind: 'disabled'; label: string; icon: string }
 
 const router = useRouter()
+/** 운영 관리 서비스 상세의 iframe(앱 상세 탭) 안인지. 위치 표시는 운영 관리가 보여 줍니다(S15P31A406-494). */
+const embedded = useRoute().meta.embed === true
 const { info } = getSession()
 const project = ref<ProjectDetail | null>(null)
 const notFound = ref(false)
@@ -65,11 +68,15 @@ const canEdit = computed(() => isOwner.value || isAdmin)
  * 위치 표시의 첫 항목. 제작자는 왼쪽 메뉴처럼 앱 만들기에서, 나머지(관리자 포함)는 앱 스토어에서 들어온 것으로 봅니다.
  * 관리자의 앱 관리는 운영 관리로 옮겼습니다(S15P31A406-306).
  */
-const breadcrumbs = computed(() => [
-  isOwner.value
-    ? { label: '앱 만들기', to: { name: 'dashboard' } }
-    : { label: '앱 스토어', to: { name: 'app-store' } },
-])
+const breadcrumbs = computed(() =>
+  embedded
+    ? []
+    : [
+        isOwner.value
+          ? { label: '앱 만들기', to: { name: 'dashboard' } }
+          : { label: '앱 스토어', to: { name: 'app-store' } },
+      ],
+)
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const withdrawOpen = ref(false)
@@ -214,11 +221,16 @@ useStatusPolling(() => {
 }, refresh)
 
 /**
- * 삭제하면 이 주소는 더 이상 없으므로 앱 만들기로 돌아갑니다. 남의 앱을 지운 관리자는 운영 관리의 앱 관리로 돌아갑니다
+ * 삭제하면 이 주소는 더 이상 없으므로 앱 만들기로 돌아갑니다. 남의 앱을 지운 관리자는 운영 관리의 운영 현황으로 돌아갑니다
  * (S15P31A406-306). 운영 관리 주소(VITE_OPS_URL)가 없으면 앱 만들기입니다.
+ * 운영 관리의 iframe 안이면 운영 관리에 알려 운영 관리가 운영 현황으로 옮깁니다(S15P31A406-494).
  */
 async function onDeleted() {
-  if (isAdmin && !isOwner.value && !moveToOps('/apps')) return
+  if (embedded) {
+    notifyOpsAppDeleted(props.projectId)
+    return
+  }
+  if (isAdmin && !isOwner.value && !moveToOps('/services')) return
   await router.replace({ name: 'dashboard' })
 }
 
