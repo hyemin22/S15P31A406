@@ -68,7 +68,7 @@ const props = defineProps<{
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 
-// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-494).
+// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-497).
 // 페이지 이동 없이 view 쿼리만 바꾸고, 앱 상세는 ?view=app, 운영 상세는 쿼리 없음입니다.
 type DetailView = 'ops' | 'app'
 const route = useRoute()

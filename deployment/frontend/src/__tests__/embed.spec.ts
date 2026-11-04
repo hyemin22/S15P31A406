@@ -17,7 +17,7 @@ function embedRouter(open: (url: string) => void) {
   return router
 }
 
-// 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-494)
+// 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-497)
 describe('openLeavingEmbedInNewTab', () => {
   it('embed 화면에서 다른 화면으로 가면 iframe 안에서 옮기지 않고 새 탭으로 연다', async () => {
     const open = vi.fn<(url: string) => void>()

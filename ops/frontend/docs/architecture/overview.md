@@ -82,7 +82,7 @@ stores
 
 - **사용자 · 역할(ADM-01)**: 관리자 · USER-01~03 · USER-06(프로젝트 상한) · `/users` · `UserManagementView.vue`. 배포 포털에서 옮긴 화면입니다(S15P31A406-267). 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있어 `api/user.ts`가 인증 서버 주소로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
 - **데이터 소스(ADM-04)**: 배포 포털에서 옮긴 화면입니다(S15P31A406-306). API는 배포 플랫폼 백엔드에 있지만 Gateway가 운영 관리 주소의 그 경로만 배포 플랫폼 백엔드로 보내므로 `api/dataSource.ts`가 다른 API처럼 상대 경로로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
-- **앱 상세 탭(예전 앱 관리 ADM-05)**: 앱 관리는 운영 현황에 합쳤습니다(S15P31A406-494). 서비스 상세의 「앱 상세」 탭(`?view=app`)이 `components/service/AppDetailFrame.vue`로 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/embed/apps/{projectId}`, 메뉴 · 헤더 없음)를 iframe에 열고, 수정 · 이관 · 삭제는 그 안에서 합니다. 포털이 앱을 지웠다고 알리면(`postMessage`, 포털 출처만 받음) 운영 현황으로 돌아갑니다.
+- **앱 상세 탭(예전 앱 관리 ADM-05)**: 앱 관리는 운영 현황에 합쳤습니다(S15P31A406-497). 서비스 상세의 「앱 상세」 탭(`?view=app`)이 `components/service/AppDetailFrame.vue`로 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/embed/apps/{projectId}`, 메뉴 · 헤더 없음)를 iframe에 열고, 수정 · 이관 · 삭제는 그 안에서 합니다. 포털이 앱을 지웠다고 알리면(`postMessage`, 포털 출처만 받음) 운영 현황으로 돌아갑니다.
 - **템플릿 관리(ADM-06)**: 표준 템플릿의 설명 · 저장소 주소 · 상태를 고칩니다(S15P31A406-358). 같은 방식으로 `api/template.ts`가 배포 플랫폼 API를 상대 경로로 부릅니다. 이름은 앱 타입의 기준이라 읽기 전용이고, 추가 · 삭제는 화면에 두지 않습니다.
 - 화면 디자인은 GSC X 디자인 기준(`src/components/x/DESIGN.md`, ADR 0038)을 따릅니다. 앱 셸은 상단 GNB(primary 배경), 왼쪽 다크 LNB, 회색 본문이고, 색은 `var(--x-*)` 시맨틱 변수와 `x-fc--` 글자색 클래스로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
 - 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.

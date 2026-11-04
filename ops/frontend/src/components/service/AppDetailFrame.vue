@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 서비스 상세의 「앱 상세」 탭(S15P31A406-494). 배포 포털의 앱 상세를 메뉴 · 헤더 없는 embed 주소로 iframe에 엽니다.
+// 서비스 상세의 「앱 상세」 탭(S15P31A406-497). 배포 포털의 앱 상세를 메뉴 · 헤더 없는 embed 주소로 iframe에 엽니다.
 // 포털과 운영 관리는 같은 사이트(gscode.co.kr)라 iframe 안에서도 같은 로그인 세션을 씁니다.
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'

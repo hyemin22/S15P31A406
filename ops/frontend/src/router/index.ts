@@ -27,7 +27,7 @@ const router = createRouter({
           redirect: { name: 'service-list', query: { stage: 'STOPPED' } },
         },
         // OPS-02 서비스 상세. 숫자만 받아서 'inactive' 같은 경로와 겹치지 않습니다.
-        // 운영 상세와 앱 상세(배포 포털 앱 상세를 iframe으로)를 탭으로 바꾸고, 앱 상세는 ?view=app입니다(S15P31A406-494).
+        // 운영 상세와 앱 상세(배포 포털 앱 상세를 iframe으로)를 탭으로 바꾸고, 앱 상세는 ?view=app입니다(S15P31A406-497).
         {
           path: 'services/:projectId(\\d+)',
           name: 'service-detail',
@@ -42,7 +42,7 @@ const router = createRouter({
           component: () => import('@/views/NotificationView.vue'),
           meta: { title: '알림' },
         },
-        // 예전 앱 관리(ADM-05)는 운영 현황에 합쳤습니다(S15P31A406-494). 앱 상세는 서비스 상세의 앱 상세 탭에서 봅니다.
+        // 예전 앱 관리(ADM-05)는 운영 현황에 합쳤습니다(S15P31A406-497). 앱 상세는 서비스 상세의 앱 상세 탭에서 봅니다.
         { path: 'apps', redirect: { name: 'service-list' } },
         // USER-02·03 사용자 · 역할(배포 포털에서 옮김, S15P31A406-267). API는 인증 서버에 있습니다.
         {

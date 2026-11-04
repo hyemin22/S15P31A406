@@ -50,7 +50,7 @@ type PrimaryAction =
   | { kind: 'disabled'; label: string; icon: string }
 
 const router = useRouter()
-/** 운영 관리 서비스 상세의 iframe(앱 상세 탭) 안인지. 위치 표시는 운영 관리가 보여 줍니다(S15P31A406-494). */
+/** 운영 관리 서비스 상세의 iframe(앱 상세 탭) 안인지. 위치 표시는 운영 관리가 보여 줍니다(S15P31A406-497). */
 const embedded = useRoute().meta.embed === true
 const { info } = getSession()
 const project = ref<ProjectDetail | null>(null)
@@ -223,7 +223,7 @@ useStatusPolling(() => {
 /**
  * 삭제하면 이 주소는 더 이상 없으므로 앱 만들기로 돌아갑니다. 남의 앱을 지운 관리자는 운영 관리의 운영 현황으로 돌아갑니다
  * (S15P31A406-306). 운영 관리 주소(VITE_OPS_URL)가 없으면 앱 만들기입니다.
- * 운영 관리의 iframe 안이면 운영 관리에 알려 운영 관리가 운영 현황으로 옮깁니다(S15P31A406-494).
+ * 운영 관리의 iframe 안이면 운영 관리에 알려 운영 관리가 운영 현황으로 옮깁니다(S15P31A406-497).
  */
 async function onDeleted() {
   if (embedded) {

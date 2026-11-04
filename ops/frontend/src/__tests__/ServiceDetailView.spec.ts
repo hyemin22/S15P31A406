@@ -277,7 +277,7 @@ beforeEach(() => {
   vi.mocked(getRestartCheck).mockResolvedValue({ ready: true, blockers: [] })
 })
 
-// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-494).
+// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-497).
 describe('ServiceDetailView 운영 상세 · 앱 상세 탭', () => {
   const PORTAL = 'https://portal.example.invalid'
   beforeEach(() => vi.stubEnv('VITE_PORTAL_URL', PORTAL))

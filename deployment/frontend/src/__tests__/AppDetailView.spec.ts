@@ -935,7 +935,7 @@ describe('AppDetailView', () => {
       replace.mockRestore()
     })
 
-    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-494)
+    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-497)
     it('운영 관리 iframe 안이면 위치 표시를 두지 않고, 지우면 운영 관리에 알린다', async () => {
       vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
       sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }

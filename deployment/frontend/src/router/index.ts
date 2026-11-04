@@ -67,7 +67,7 @@ const router = createRouter({
       meta: { requiresAuth: true, errorPage: true },
       beforeEnter: () => moveToOps(opsPath),
     })),
-    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-494). 메뉴 · 헤더 없이 앱 상세만 그려 운영 관리가 iframe으로 엽니다.
+    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-497). 메뉴 · 헤더 없이 앱 상세만 그려 운영 관리가 iframe으로 엽니다.
     {
       path: '/embed/apps/:projectId(\\d+)',
       name: 'app-detail-embed',

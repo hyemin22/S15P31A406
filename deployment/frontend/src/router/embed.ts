@@ -1,4 +1,4 @@
-// 운영 관리 서비스 상세의 「앱 상세」 탭이 iframe으로 여는 화면(S15P31A406-494). 메뉴 · 헤더 없이 앱 상세만 그립니다.
+// 운영 관리 서비스 상세의 「앱 상세」 탭이 iframe으로 여는 화면(S15P31A406-497). 메뉴 · 헤더 없이 앱 상세만 그립니다.
 import type { Router } from 'vue-router'
 import { opsUrl } from './movedToOps'
 
