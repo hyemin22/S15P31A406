@@ -193,7 +193,7 @@ class ReviewResultWebhookTest(
                 header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
-            }.andExpect { status { isOk() } }
+            }.andExpect { status { if (action == "approve") isAccepted() else isOk() } }
     }
 
     private fun insertApp(

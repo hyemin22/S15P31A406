@@ -213,7 +213,7 @@ class PublishSecurityCheckApiTest(
             jsonPath("$.error.code") { value("ERR-APR-04") }
         }
         // RAG FAIL이어도 결과가 있으면 승인할 수 있습니다(승인자 판단).
-        reviewerPost("/api/v1/approvals/$publishRequestId/approve", reviewerId).andExpect { status { isOk() } }
+        reviewerPost("/api/v1/approvals/$publishRequestId/approve", reviewerId).andExpect { status { isAccepted() } }
     }
 
     @Test

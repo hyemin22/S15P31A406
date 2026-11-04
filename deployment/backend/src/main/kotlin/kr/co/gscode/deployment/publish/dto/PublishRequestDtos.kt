@@ -133,8 +133,8 @@ data class ReleaseRequestedResponse(
 }
 
 /**
- * 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05)입니다. 앱 DB를 쓰는 앱의 승인은 PROMOTING(승인됨·공개 전환 중)을 거쳐
- * APPROVED나 PROMOTION_FAILED(승인되었으나 마이그레이션·기동 실패로 거부됨)로 끝납니다.
+ * 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05)입니다. 승인은 PROMOTING(승인됨·공개 전환 중)을 거칩니다. 앱 DB를 쓰는 앱은
+ * APPROVED나 PROMOTION_FAILED(승인되었으나 마이그레이션·기동 실패로 거부됨)로, 그 밖의 앱은 APPROVED나 반영 실패로 PENDING으로 돌아갑니다.
  * `reviewer`·`reviewerComment`는 승인자가 판정하기 전이나 취소된 요청이면 null이고, `closedAt`은 판정하거나 취소하기 전이면 null입니다.
  */
 data class PublishRequestResponse(
@@ -166,7 +166,8 @@ data class PublishRequestResponse(
     @field:io.swagger.v3.oas.annotations.media.Schema(
         description =
             "앱 DB 공개 승인 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED). RESERVE_SPACE·LOCK_WRITES·CLONE: 공개 DB 준비, " +
-                "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. 앱 DB가 없는 앱은 null입니다.",
+                "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. " +
+                "앱 DB 전환이 없는 승인은 반영 중에만 SWITCH_ROUTE이고 그 밖에는 null입니다.",
     )
     val promotionStep: PromotionStep? = null,
     @field:io.swagger.v3.oas.annotations.media.Schema(

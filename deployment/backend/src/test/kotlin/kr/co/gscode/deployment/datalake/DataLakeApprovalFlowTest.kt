@@ -204,8 +204,8 @@ class DataLakeApprovalFlowTest(
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
     }
 

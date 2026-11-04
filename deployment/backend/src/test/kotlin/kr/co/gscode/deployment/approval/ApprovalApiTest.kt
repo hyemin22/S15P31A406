@@ -3,11 +3,13 @@ package kr.co.gscode.deployment.approval
 import jakarta.persistence.EntityManager
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
 import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -26,6 +28,7 @@ class ApprovalApiTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var requesterId = 0L
     private var developerId = 0L
@@ -49,10 +52,10 @@ class ApprovalApiTest(
     @Test
     fun `승인자가 승인하면 APPROVED로 바뀌고 승인자와 처리 일시를 남긴다`() {
         decide("approve", reviewerId).andExpect {
-            status { isOk() }
+            status { isAccepted() }
             jsonPath("$.data.publishRequestId") { value(publishRequestId) }
             jsonPath("$.data.projectId") { value(projectId) }
-            jsonPath("$.data.status") { value("APPROVED") }
+            jsonPath("$.data.status") { value("PROMOTING") }
             jsonPath("$.data.reviewer.memberId") { value(reviewerId) }
             jsonPath("$.data.reviewer.name") { value("reviewer") }
             jsonPath("$.data.reviewerComment") { value(null) }
@@ -90,7 +93,7 @@ class ApprovalApiTest(
         jdbcTemplate.update("UPDATE app SET status = 'STOPPED', expires_at = now() - interval '60 days' WHERE app_id = ?", projectId)
         entityManager.clear()
 
-        decide("approve", reviewerId).andExpect { status { isOk() } }
+        decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
         assertEquals("APPROVED", savedRequest()["status"])
         assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
@@ -110,7 +113,7 @@ class ApprovalApiTest(
             projectId,
         )
 
-        decide("approve", reviewerId).andExpect { status { isOk() } }
+        decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
         assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
     }
@@ -118,7 +121,7 @@ class ApprovalApiTest(
     @Test
     fun `승인할 때 남긴 의견은 앞뒤 공백을 지우고 저장한다`() {
         decide("approve", reviewerId, """{"reason": "  확인했습니다.  "}""").andExpect {
-            status { isOk() }
+            status { isAccepted() }
             jsonPath("$.data.reviewerComment") { value("확인했습니다.") }
         }
         assertEquals("확인했습니다.", savedRequest()["reviewer_comment"])
@@ -127,7 +130,7 @@ class ApprovalApiTest(
     @Test
     fun `관리자도 승인할 수 있다`() {
         decide("approve", adminId).andExpect {
-            status { isOk() }
+            status { isAccepted() }
             jsonPath("$.data.reviewer.memberId") { value(adminId) }
         }
     }
@@ -182,12 +185,12 @@ class ApprovalApiTest(
         val ownRequestId = insertPublishRequest(ownAppId, reviewerId)
 
         decide("approve", reviewerId, publishRequestId = ownRequestId).andExpect { error(403, "ERR-COMMON-03") }
-        decide("approve", adminId, publishRequestId = ownRequestId).andExpect { status { isOk() } }
+        decide("approve", adminId, publishRequestId = ownRequestId).andExpect { status { isAccepted() } }
     }
 
     @Test
     fun `이미 처리된 요청은 다시 처리할 수 없다`() {
-        decide("approve", reviewerId).andExpect { status { isOk() } }
+        decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
         listOf("approve", "request-changes").forEach { action ->
             decide(action, adminId, """{"reason": "다시 처리"}""").andExpect { error(409, "ERR-APR-01") }
@@ -217,7 +220,7 @@ class ApprovalApiTest(
 
     @Test
     fun `요청자가 담당자면 심사 결과 알림을 한 건만 남긴다`() {
-        decide("approve", reviewerId).andExpect { status { isOk() } }
+        decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
         assertEquals(
             listOf(
@@ -245,7 +248,9 @@ class ApprovalApiTest(
             val appId = insertApp(developerId, "앱 $action", "app-$action")
             val requestId = insertPublishRequest(appId, requesterId)
 
-            decide(action, reviewerId, """{"reason": "의견 $action"}""", requestId).andExpect { status { isOk() } }
+            decide(action, reviewerId, """{"reason": "의견 $action"}""", requestId).andExpect {
+                status { if (action == "approve") isAccepted() else isOk() }
+            }
 
             val (label, content) = result
             assertEquals(
@@ -270,7 +275,7 @@ class ApprovalApiTest(
         val adminAppId = insertApp(adminId, "관리자의 앱", "admin-app")
         val adminAppRequestId = insertPublishRequest(adminAppId, requesterId)
 
-        decide("approve", adminId, publishRequestId = adminAppRequestId).andExpect { status { isOk() } }
+        decide("approve", adminId, publishRequestId = adminAppRequestId).andExpect { status { isAccepted() } }
 
         assertEquals(listOf(requesterId), savedNotifications(adminAppId).map { it.recipientId })
     }
@@ -279,7 +284,7 @@ class ApprovalApiTest(
     fun `활동 중이 아닌 요청자에게는 알리지 않는다`() {
         jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", requesterId)
 
-        decide("approve", reviewerId).andExpect { status { isOk() } }
+        decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
         assertEquals(emptyList<Saved>(), savedNotifications())
     }
@@ -290,13 +295,22 @@ class ApprovalApiTest(
         body: String? = null,
         publishRequestId: Long = this.publishRequestId,
     ): ResultActionsDsl =
-        mockMvc.post("/api/v1/approvals/$publishRequestId/$action") {
-            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
-            if (body != null) {
-                contentType = MediaType.APPLICATION_JSON
-                content = body
-            }
-        }
+        mockMvc
+            .post("/api/v1/approvals/$publishRequestId/$action") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+                if (body != null) {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = body
+                }
+            }.also { publishIfAccepted(it, publishRequestId) }
+
+    /** 테스트 트랜잭션 안의 승인은 커밋되지 않아 반영이 시작되지 않으므로 직접 반영합니다. */
+    private fun publishIfAccepted(
+        result: ResultActionsDsl,
+        publishRequestId: Long,
+    ) {
+        if (result.andReturn().response.status == HttpStatus.ACCEPTED.value()) approvalPublisher.publish(publishRequestId)
+    }
 
     private fun MockMvcResultMatchersDsl.error(
         httpStatus: Int,

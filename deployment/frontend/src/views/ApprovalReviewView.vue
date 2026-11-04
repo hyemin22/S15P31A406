@@ -6,6 +6,7 @@ import {
   APPROVAL_BLOCK_REASONS,
   decide,
   getApproval,
+  isAppDatabaseStep,
   promotionFailureLabel,
   rescanSecurity,
 } from '@/api/approval'
@@ -51,7 +52,10 @@ const rescanMessage = ref('')
 const reviewForm = ref<{ validate: () => boolean; resetValidation: () => void } | null>(null)
 
 const COMMENT_REQUIRED = '보완 요청은 의견을 적어야 합니다.'
-/** 앱 DB 공개 전환 중인 요청을 다시 읽는 간격 */
+const SAVE_FAILED = '판정을 저장하지 못했습니다. 다시 시도해 주세요.'
+const PUBLISH_REVERTED =
+  '승인을 반영하지 못해 승인 대기로 되돌렸습니다. 잠시 뒤 다시 승인해 주세요. 계속 실패하면 관리자에게 문의해 주세요.'
+/** 승인을 반영(앱 DB를 쓰면 공개 DB 전환까지)하는 중인 요청을 다시 읽는 간격 */
 const PROMOTION_POLL_MS = 5000
 /** 보안 검사(Trivy) 결과를 기다리는 요청을 다시 읽는 간격 */
 const SCAN_POLL_MS = 10000
@@ -61,6 +65,13 @@ const commentRules: XRule[] = [
 ]
 
 const isPending = computed(() => detail.value?.status === 'PENDING')
+
+/** 승인을 반영하는 중에 보여 줄 문구. 앱 DB를 쓰는 앱은 공개 DB를 복제 · 마이그레이션하는 동안 더 오래 걸립니다. */
+const promotingMessage = computed(() =>
+  isAppDatabaseStep(detail.value?.promotionStep)
+    ? '공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.'
+    : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.',
+)
 
 const breadcrumbs = computed(() => [
   {
@@ -146,15 +157,20 @@ async function submit(decision: ReviewDecision) {
       closedAt: result.closedAt,
     }
   } catch (error) {
-    if (
-      error instanceof ApiError &&
-      (error.code === ALREADY_DECIDED || error.code === SECURITY_REVIEW_NOT_READY)
-    ) {
+    if (!(error instanceof ApiError)) {
+      // 응답을 받지 못했어도 서버는 판정을 저장했을 수 있습니다(S15P31A406-512). 상세를 다시 읽어 저장됐으면 그 판정을 보여 줍니다.
+      await reload(publishRequestId)
+      if (!isPending.value) {
+        return
+      }
+      errorMessage.value = SAVE_FAILED
+      return
+    }
+    if (error.code === ALREADY_DECIDED || error.code === SECURITY_REVIEW_NOT_READY) {
       // 다른 승인자가 먼저 판정했거나 보안 검사 결과가 바뀌었습니다. 상세를 다시 불러와 보여 줍니다.
       await reload(publishRequestId)
     }
-    errorMessage.value =
-      error instanceof ApiError ? error.message : '판정을 저장하지 못했습니다. 다시 시도해 주세요.'
+    errorMessage.value = error.message
   } finally {
     submitting.value = null
   }
@@ -182,14 +198,18 @@ async function rescan() {
   }
 }
 
-// 앱 DB 공개 전환 중이거나 보안 검사 결과를 기다리면 끝날 때까지 상세를 다시 읽습니다.
+// 승인을 반영하는 중이거나 보안 검사 결과를 기다리면 끝날 때까지 상세를 다시 읽습니다.
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 watch(
   () => [detail.value?.status, detail.value?.approvalBlock, detail.value?.trivyResult] as const,
-  ([status, block]) => {
+  ([status, block], [previousStatus]) => {
     clearTimeout(pollTimer)
     if (!detail.value) {
       return
+    }
+    if (previousStatus === 'PROMOTING' && status === 'PENDING') {
+      // 앱 DB 전환이 없는 승인을 반영하지 못하면 서버가 승인 대기로 되돌립니다.
+      errorMessage.value = PUBLISH_REVERTED
     }
     const publishRequestId = detail.value.publishRequestId
     if (status === 'PROMOTING') {
@@ -368,10 +388,15 @@ onMounted(async () => {
             </span>
           </x-box>
           <p class="hp-pre">{{ detail.reviewerComment ?? '의견 없음' }}</p>
-          <p v-if="detail.status === 'PROMOTING'" role="status" class="approval-review__caption">
-            공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고
-            요청자에게 알립니다.
-          </p>
+          <x-box
+            v-if="detail.status === 'PROMOTING'"
+            auto-layout="row"
+            align="center"
+            contents-gap="small"
+          >
+            <x-spinner size="md" label="승인을 반영하는 중" />
+            <p class="approval-review__caption">{{ promotingMessage }}</p>
+          </x-box>
           <template v-if="detail.status === 'PROMOTION_FAILED'">
             <p class="approval-review__failure">
               {{ promotionFailureLabel(detail.promotionStep) }}

@@ -231,12 +231,12 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`·`PROMOTING`인 요청은 하나뿐입니다. 승인·보완 요청·취소·전환 실패로 끝나면 다시 바뀌지 않습니다. 앱 DB가 있는 앱의 승인은 `PROMOTING`을 거쳐 `APPROVED` 또는 `PROMOTION_FAILED`가 됩니다([공개 승인 전환](#공개-승인-전환)). `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`·`PROMOTING`인 요청은 하나뿐입니다. 승인·보완 요청·취소·전환 실패로 끝나면 다시 바뀌지 않습니다. 승인은 `PROMOTING`을 거칩니다. 앱 DB가 있는 앱은 `APPROVED` 또는 `PROMOTION_FAILED`가 되고, 그 밖의 앱은 `APPROVED`가 되거나 반영하지 못하면 `PENDING`으로 되돌아갑니다([공개 승인 전환](#공개-승인-전환)). `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |
 | `closed_at` | TIMESTAMPTZ | | | 심사 결정 일시. 앱 DB 전환(`PROMOTING`)은 승인한 일시 |
-| `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB가 없는 앱의 승인은 비어 있습니다. |
+| `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB 전환이 없는 승인은 반영 중에만 `SWITCH_ROUTE`이고 끝나면 비어 있습니다. |
 | `promotion_step_at` | TIMESTAMPTZ | | | 지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 씁니다. |
 | `promotion_error` | TEXT | | | 전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림) |
 | `access_company_wide` | BOOLEAN | ✔ | `true` | 공개 범위: 사내 전체. 부서·사용자 범위는 아래 두 매핑 테이블에 둡니다([공개 범위](#공개-범위)). 0017 전 요청은 기본값(사내 전체)입니다. |
@@ -254,7 +254,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 #### 공개 승인 전환
 
-앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
+앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 앱 DB 전환이 없는 승인도 공개 주소·데이터 권한을 반영하는 동안 `PROMOTING`(`SWITCH_ROUTE`)이고, 끝나면 단계를 비운 `APPROVED`, 반영하지 못하면 판정을 지운 `PENDING`으로 돌아갑니다([API 명세](api-spec.md#공개-승인-비동기-반영)). 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
 
 | 단계 | 하는 일 | 실패 문구 |
 | --- | --- | --- |

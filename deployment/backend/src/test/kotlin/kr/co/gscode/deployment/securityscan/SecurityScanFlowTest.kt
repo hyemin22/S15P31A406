@@ -128,7 +128,7 @@ class SecurityScanFlowTest(
             jsonPath("$.data[0].trivyStatus") { value("FAIL") }
             jsonPath("$.data[0].ragStatus") { value(null) }
         }
-        approve(publishRequestId).andExpect { status { isOk() } }
+        approve(publishRequestId).andExpect { status { isAccepted() } }
     }
 
     @Test
@@ -201,7 +201,7 @@ class SecurityScanFlowTest(
             status { isConflict() }
             jsonPath("$.error.code") { value("ERR-APR-04") }
         }
-        approve(publishRequestId).andExpect { status { isOk() } }
+        approve(publishRequestId).andExpect { status { isAccepted() } }
         rescan(publishRequestId).andExpect { jsonPath("$.error.code") { value("ERR-APR-01") } }
     }
 
@@ -248,7 +248,7 @@ class SecurityScanFlowTest(
                 .second.scanId
         webhook(publishRequestId, scanId, "PASS").andExpect { status { isNoContent() } }
 
-        approve(publishRequestId).andExpect { status { isOk() } }
+        approve(publishRequestId).andExpect { status { isAccepted() } }
     }
 
     private fun release(): Long {

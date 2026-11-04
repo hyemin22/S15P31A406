@@ -43,7 +43,7 @@ data class ProjectDetailResponse(
     val pendingPublishRequest: PendingPublishRequest?,
     /**
      * 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청, 지난 기록은 반려도)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다.
-     * 앱 DB를 쓰는 앱은 승인 뒤 공개 전환 중(PROMOTING)이거나 「승인되었으나 전환 실패로 거부됨」(PROMOTION_FAILED)일 수 있습니다.
+     * 승인 뒤 공개 전환 중(PROMOTING)일 수 있고, 앱 DB를 쓰는 앱은 「승인되었으나 전환 실패로 거부됨」(PROMOTION_FAILED)일 수도 있습니다.
      */
     val latestReview: LatestReview?,
     val createdAt: OffsetDateTime,
@@ -136,7 +136,8 @@ data class ProjectDetailResponse(
         @field:Schema(
             description =
                 "앱 DB 공개 승인 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED). RESERVE_SPACE·LOCK_WRITES·CLONE: 공개 DB 준비, " +
-                    "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. 앱 DB가 없는 앱은 null입니다.",
+                    "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. " +
+                    "앱 DB 전환이 없는 승인은 반영 중에만 SWITCH_ROUTE이고 그 밖에는 null입니다.",
         )
         val promotionStep: PromotionStep? = null,
         @field:Schema(

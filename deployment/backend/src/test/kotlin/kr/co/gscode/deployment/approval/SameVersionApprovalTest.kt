@@ -4,12 +4,14 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.securityscan.SecurityScanTestData.passSecurityScan
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockHttpServletRequestDsl
@@ -32,6 +34,7 @@ class SameVersionApprovalTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val entityManager: EntityManager,
     @Autowired private val store: FakeDeployManifestStore,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var ownerId = 0L
     private var reviewerId = 0L
@@ -103,8 +106,8 @@ class SameVersionApprovalTest(
         }
 
         approve(publishRequestId).andExpect {
-            status { isOk() }
-            jsonPath("$.data.status") { value("APPROVED") }
+            status { isAccepted() }
+            jsonPath("$.data.status") { value("PROMOTING") }
         }
 
         entityManager.flush()
@@ -171,11 +174,15 @@ class SameVersionApprovalTest(
         entityManager.flush()
         jdbcTemplate.passSecurityScan(publishRequestId)
         entityManager.clear()
-        return mockMvc.post("/api/v1/approvals/$publishRequestId/approve") {
-            auth(reviewerId, PlatformRole.REVIEWER)
-            contentType = MediaType.APPLICATION_JSON
-            content = "{}"
-        }
+        return mockMvc
+            .post("/api/v1/approvals/$publishRequestId/approve") {
+                auth(reviewerId, PlatformRole.REVIEWER)
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.also {
+                // 테스트 트랜잭션 안의 승인은 커밋되지 않아 반영이 시작되지 않으므로 직접 반영합니다.
+                if (it.andReturn().response.status == HttpStatus.ACCEPTED.value()) approvalPublisher.publish(publishRequestId)
+            }
     }
 
     private fun MockHttpServletRequestDsl.auth(
