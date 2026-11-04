@@ -39,7 +39,7 @@ infra/ansible/
 | --- | --- |
 | `docker` | Docker가 **없을 때만** 공식 저장소를 등록해 설치합니다. 이미 있으면(다른 컨테이너가 돌고 있을 수 있음) 건드리지 않고, Compose 플러그인이 있는지만 확인합니다. `docker_users`에 넣은 계정을 docker 그룹에 넣습니다 |
 | `certbot` | certbot을 설치하고 `tls_domain`의 인증서가 **없을 때만** 받습니다. 자동 갱신 타이머를 켜고, 갱신되면 HTTPS 프록시가 새 인증서를 읽게 하는 hook을 넣습니다. 아래 「HTTPS 인증서」를 참고합니다 |
-| `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)와 HTTPS 프록시 덧붙임 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
+| `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)와 HTTPS 프록시 덧붙임 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), `jobs/apps.groovy`의 폴더·Job을 Jenkins가 불러왔는지(배포 플랫폼 계정으로 조회, 404면 Jenkins를 한 번 더 다시 시작한 뒤 다시 확인), 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다. Job 확인과 재시작은 `--check`에서는 건너뜁니다 |
 | `gitlab_runner` | GitLab에서 만든 프로젝트 Runner의 인증 토큰(`glrt-…`)으로 `config.toml`(0600)을 만들고 Runner 컨테이너를 띄운 뒤 `gitlab-runner verify`로 연결을 확인합니다. Runner는 `config.toml`이 바뀌면 스스로 다시 읽습니다 |
 | `monitoring` | 필수 값과 비밀번호(20자 이상, 모두 다른 값)를 확인하고, Prometheus·Loki·Grafana 포트 접근 제한을 넣고, 설정·기본 인증 계정 파일·Grafana 데이터 소스와 대시보드를 둔 뒤 `docker compose up`을 실행합니다. 설정이 바뀐 서비스만 다시 시작합니다. 마지막에 세 서비스가 응답하는지, 인증 없는 요청이 막혔는지(401), 지표 전송 계정만 remote_write를 보낼 수 있는지, Prometheus 자체 지표(`up`)가 조회되는지, 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
 
