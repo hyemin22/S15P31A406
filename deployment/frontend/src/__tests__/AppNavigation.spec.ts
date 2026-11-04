@@ -184,10 +184,10 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     triggers.forEach((trigger) => {
       expect(trigger.classes()).toContain('lnb-menu-trigger')
       expect(trigger.attributes('aria-expanded')).toBe('false')
-      // 가로 스크롤이 생기지 않게 아이콘만 보이고, 이름은 화면 읽기 프로그램과 툴팁으로 알려 줍니다.
+      // 아이콘만 보이고, 이름은 화면 읽기 프로그램과 팝오버로 알려 줍니다(브라우저 기본 툴팁은 두지 않음).
       expect(trigger.find('.x-icon').exists()).toBe(true)
       expect(trigger.get('.sr-only').text()).toBe(trigger.text())
-      expect(trigger.attributes('title')).toBe(trigger.text())
+      expect(trigger.attributes('title')).toBeUndefined()
     })
 
     await triggers[0]!.trigger('keydown', { key: 'Enter' })
@@ -209,6 +209,49 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     await triggers[1]!.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(document.querySelector('[role="menu"]')!.textContent).toContain('운영 앱')
+  })
+
+  // S15P31A406-497: 1280px 미만(아이콘 세로 메뉴 포함)은 아이콘 메뉴 항목에 이름 팝오버를 띄운다
+  it('아이콘 메뉴 항목은 호버 · 포커스하면 이름 팝오버를 띄우고, 서브 메뉴가 열려 있으면 띄우지 않는다(세로 메뉴는 옆으로 펼침)', async () => {
+    // 1024px: 1280px 미만이고 768px 이상(아이콘 세로 메뉴)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 1279px)' || query === '(min-width: 768px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const { wrapper } = await mountNavigation()
+    const holder = wrapper.get('#lnb-menu-favorites')
+    const trigger = holder.get('button.lnb-menu-trigger')
+    const popover = () => document.getElementById(holder.attributes('aria-describedby')!)!
+    const recentHolder = wrapper.get('#lnb-menu-recent')
+
+    expect(popover().textContent?.trim()).toBe('즐겨찾기')
+    expect(popover().classList).toContain('x-tooltip-float--right')
+    expect(
+      document.getElementById(recentHolder.attributes('aria-describedby')!)!.textContent?.trim(),
+    ).toBe('최근 방문')
+
+    await holder.trigger('mouseenter')
+    expect(popover().style.display).toBe('')
+    await holder.trigger('mouseleave')
+    expect(popover().style.display).toBe('none')
+    await trigger.trigger('focusin')
+    expect(popover().style.display).toBe('')
+    await trigger.trigger('focusout')
+    expect(popover().style.display).toBe('none')
+
+    // 서브 메뉴를 열면 그 메뉴의 팝오버를 치웁니다.
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    // 아이콘 세로 메뉴에서는 서브 메뉴를 메뉴 옆(오른쪽)으로 펼칩니다.
+    expect(document.querySelector('[role="menu"]')!.getAttribute('data-side')).toBe('right')
+    expect(holder.attributes('aria-describedby')).toBeUndefined()
+    expect(
+      [...document.querySelectorAll('[role="tooltip"]')].map((el) => el.textContent?.trim()),
+    ).toEqual(['최근 방문'])
+    vi.unstubAllGlobals()
   })
 
   it('서브 메뉴의 전체 보기는 검색 창을 연다', async () => {

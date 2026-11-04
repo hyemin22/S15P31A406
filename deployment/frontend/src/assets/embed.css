@@ -1,0 +1,23 @@
+/* 운영 관리 「앱 상세」 탭 iframe 안의 embed 화면(S15P31A406-497). router/embed.ts의 installEmbedFrame이 html에 클래스를 붙입니다. */
+
+/* 운영 관리가 iframe 높이를 내용에 맞추고 페이지 전체로 스크롤하므로 iframe 안에는 세로 스크롤을 두지 않습니다. */
+html.gscode-embed-frame,
+html.gscode-embed-frame body {
+  overflow-y: hidden;
+}
+
+/* 대화상자 · 처리 중 표시 · 토스트는 iframe 한가운데가 아니라 운영 관리 화면에서 지금 보이는 영역(운영 관리가 알려 줌)에 띄웁니다.
+   알려 주기 전에는 변수 기본값이 iframe 전체라 원래 위치와 같습니다.
+   어둡게 덮는 바탕(.x-modal__overlay)은 iframe 전체를 그대로 덮어 스크롤하는 동안에도 빈틈이 없게 둡니다. */
+html.gscode-embed-frame .x-modal {
+  top: calc(var(--gscode-embed-top, 0px) + var(--gscode-embed-height, 100dvh) / 2);
+  max-height: calc(var(--gscode-embed-height, 100dvh) - 48px);
+}
+html.gscode-embed-frame .x-loading {
+  inset: auto 0;
+  top: var(--gscode-embed-top, 0px);
+  height: var(--gscode-embed-height, 100dvh);
+}
+html.gscode-embed-frame .x-toast-region {
+  top: calc(var(--gscode-embed-top, 0px) + var(--x-spacing-xl));
+}

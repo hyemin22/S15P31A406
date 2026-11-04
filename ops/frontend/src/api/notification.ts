@@ -1,5 +1,6 @@
 // 알림(NOTI-*) API. 운영 관리 API 명세서의 "알림 API"가 기준입니다.
-import { request, requestNoContent } from '@/api/client'
+// 내 알림 화면은 배포 포털에 있고, 운영 관리는 헤더 배지용 목록(NOTI-01)과 관리자 알림 발송(NOTI-05)만 부릅니다.
+import { request } from '@/api/client'
 
 export interface NotificationItem {
   notificationId: number
@@ -18,24 +19,6 @@ export interface NotificationPage {
   totalCount: number
   /** 필터와 상관없이 읽지 않은 알림 수(헤더 배지) */
   unreadCount: number
-}
-
-/** 채널 발송 결과. DISABLED는 연동 설정(webhook URL)이 없어 보내지 않은 경우입니다. */
-export type ChannelStatus = 'SENT' | 'FAILED' | 'DISABLED'
-
-export interface ChannelResult {
-  /** 'PLATFORM'(플랫폼 알림), 'TEAMS', 'OUTLOOK' */
-  channel: string
-  status: ChannelStatus
-  /** 실패 원인 요약. 예: 'HTTP 400' */
-  detail: string | null
-}
-
-export interface TestNotificationResult {
-  notificationId: number | null
-  /** 테스트 알림을 받은 회원. 받는 사람을 고르지 않았으면 요청한 관리자 본인입니다. */
-  recipient: { memberId: number; name: string }
-  channels: ChannelResult[]
 }
 
 interface NotificationPageBody {
@@ -65,36 +48,64 @@ export async function getNotifications(params: {
   }
 }
 
-/** NOTI-02 알림 읽음 처리 */
-export function markNotificationRead(notificationId: number): Promise<void> {
-  return requestNoContent(`/api/v1/notifications/${notificationId}/read`, { method: 'PATCH' })
-}
+/** 알림 채널. PLATFORM은 플랫폼 알림(받는 사람의 알림함)입니다. */
+export type NotificationChannel = 'PLATFORM' | 'TEAMS' | 'OUTLOOK'
 
-/** NOTI-03 알림 전체 읽음 */
-export function markAllNotificationsRead(): Promise<void> {
-  return requestNoContent('/api/v1/notifications/read-all', { method: 'PATCH' })
-}
+/** 받는 사람 범위. ALL은 퇴사자를 뺀 전체 회원, MEMBERS는 memberIds로 고른 회원입니다. */
+export type NotificationTarget = 'ALL' | 'MEMBERS'
 
-/** 테스트 알림을 하나만 골라 보낼 수 있는 채널 */
-export type TestChannel = 'PLATFORM' | 'TEAMS' | 'OUTLOOK'
+// 서버(SendNotificationRequest)와 같은 제한
+export const SEND_TITLE_MAX_LENGTH = 200
+export const SEND_CONTENT_MAX_LENGTH = 2000
+export const SEND_URL_MAX_LENGTH = 255
+export const SEND_MAX_MEMBERS = 100
+
+export interface SendNotificationBody {
+  target: NotificationTarget
+  /** MEMBERS일 때 받는 회원 ID(최대 100명). ALL이면 빈 배열 */
+  memberIds: number[]
+  /** 하나 이상 */
+  channels: NotificationChannel[]
+  title: string
+  content: string
+  /** 배포 포털 화면 안의 경로('/apps/12')나 https:// 주소. 없으면 null */
+  url: string | null
+}
 
 /**
- * NOTI-04 테스트 알림 발송(관리자)
- *
- * @param channel 이 채널에만 보냅니다. Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 생략하면 플랫폼 알림과 모든 외부 채널
- * @param memberId 받는 회원. 생략하면 나에게 보냅니다. 없는 회원·퇴사자는 400(fields: memberId)입니다.
+ * 채널 결과. SENT는 플랫폼 알림을 남김, QUEUED는 Teams·Outlook으로 보내도록 맡김(실패하면 서버가 1분 간격 3회 재시도),
+ * FAILED는 보낼 수 있는 받는 사람이 없음(Outlook: 모두 메일 주소가 없음), DISABLED는 연동 설정(webhook URL)이 없음입니다.
  */
-export async function sendTestNotification(
-  channel?: TestChannel,
-  memberId?: number,
-): Promise<TestNotificationResult> {
-  const params = new URLSearchParams()
-  if (channel) params.set('channel', channel)
-  if (memberId !== undefined) params.set('memberId', String(memberId))
-  const query = params.toString() ? `?${params}` : ''
-  const body = await request<{ data: TestNotificationResult }>(
-    `/api/v1/admin/notifications/test${query}`,
-    { method: 'POST' },
-  )
-  return body.data
+export type SendStatus = 'SENT' | 'QUEUED' | 'FAILED' | 'DISABLED'
+
+export interface SendChannelResult {
+  channel: NotificationChannel
+  status: SendStatus
+  /** 플랫폼 알림은 남긴 수, Teams는 게시 1건, Outlook은 메일을 맡긴 받는 사람 수 */
+  sentCount: number
+  /** 보내지 못한 수(Outlook: 메일 주소가 없는 회원) */
+  failedCount: number
+  /** 설명. 예: '메일 주소가 없는 회원 2명' */
+  detail: string | null
+}
+
+export interface SendNotificationResult {
+  /** 실제로 받는 회원 수 */
+  recipientCount: number
+  channels: SendChannelResult[]
+}
+
+/**
+ * NOTI-05 관리자 알림 발송. 없는 회원·퇴사자가 섞이거나 입력이 틀리면 400(fields: memberIds · channels · title · content · url)입니다.
+ */
+export async function sendNotification(
+  body: SendNotificationBody,
+): Promise<SendNotificationResult> {
+  return (
+    await request<{ data: SendNotificationResult }>('/api/v1/admin/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).data
 }

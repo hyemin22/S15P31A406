@@ -4,7 +4,7 @@
 
 2026-10-20 · [운영 관리 기능 명세서 v0.7](운영관리_기능명세서_v0.7.md) 기준
 
-운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개, 다른 시스템이 부르는 내부 API 1개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
+운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 5개, 다른 시스템이 부르는 내부 API 1개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
 v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 PostgreSQL 접속 기록 테이블로(10/23, 처음엔 ClickHouse), 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
@@ -74,7 +74,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | NOTI-01 | 내 알림 목록 | GET | `/api/v1/notifications?unreadOnly=&page=&size=` | 로그인 | 9.4.1 | 팀 명세 그대로. 운영 관리·배포 포털 헤더용 |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인(자기 알림) | 9.4.1 | 팀 명세 그대로 |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 9.4.1 | 팀 명세 그대로 |
-| NOTI-04 | 테스트 알림 발송 | POST | `/api/v1/admin/notifications/test` | 관리자 | 9.4.1 | 신규. 채널 연동 확인용 |
+| NOTI-04 | 테스트 알림 발송 | POST | `/api/v1/admin/notifications/test` | 관리자 | 9.4.1 | 신규. 채널 연동 확인용(화면은 없앰, API만) |
+| NOTI-05 | 관리자 알림 발송 | POST | `/api/v1/admin/notifications` | 관리자 | 9.4.1 | 신규(S15P31A406-497). 운영 관리 「알림 보내기」 |
 | OPS-14 | 지금 개발 규칙 | GET | `/api/v1/admin/rules` | 관리자 | 9.5 | 신규(S15P31A406-263). 조회 전용(S15P31A406-437) |
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
@@ -414,7 +415,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ## 알림 API
 
-플랫폼 알림(`notification`)을 보고 읽음 처리하는 API와, 관리자가 알림 채널 연동을 확인하는 API입니다(기능 명세 9.4.1). NOTI-01~03은 팀 API 명세 그대로이고, 운영 관리 화면 헤더가 운영 관리 백엔드에서 부릅니다. 배포 포털 헤더도 같은 API를 부릅니다. 포털 주소의 `/api/v1/notifications`를 Gateway(로컬은 포털 개발 서버 프록시)가 운영 관리 백엔드로 보내므로 API를 따로 두지 않습니다(S15P31A406-266).
+플랫폼 알림(`notification`)을 보고 읽음 처리하는 API와, 관리자가 알림 채널 연동을 확인하고(NOTI-04) 직접 쓴 알림을 보내는(NOTI-05) API입니다(기능 명세 9.4.1). NOTI-01~03은 팀 API 명세 그대로이고, 내 알림 화면은 배포 포털(`/notifications`)에 있습니다. 운영 관리 화면 헤더는 읽지 않은 수(NOTI-01)만 운영 관리 백엔드에서 부르고, 알림 버튼은 포털 내 알림으로 갑니다(S15P31A406-497). 배포 포털 헤더도 같은 API를 부릅니다. 포털 주소의 `/api/v1/notifications`를 Gateway(로컬은 포털 개발 서버 프록시)가 운영 관리 백엔드로 보내므로 API를 따로 두지 않습니다(S15P31A406-266).
 
 ### NOTI-01 내 알림 목록
 
@@ -425,7 +426,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `unreadCount`는 필터와 상관없이 읽지 않은 알림 수입니다(헤더 배지).
-- `url`은 운영 관리 화면 안의 경로입니다.
+- `url`은 화면 안의 경로입니다. 운영 관리 알림은 운영 관리 경로(`/services/12`), 배포 플랫폼 알림은 포털 경로(`/apps/3`)이고, NOTI-05는 관리자가 넣은 포털 경로나 `https://` 주소입니다.
 
 ### NOTI-02 알림 읽음 처리
 
@@ -437,7 +438,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### NOTI-04 테스트 알림 발송
 
-`POST /api/v1/admin/notifications/test` · 관리자. 테스트 알림을 보내고 받는 사람과 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
+`POST /api/v1/admin/notifications/test` · 관리자. 운영 관리의 「알림 채널 확인」 화면은 없앴고(S15P31A406-497) API만 남습니다. 테스트 알림을 보내고 받는 사람과 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
 
 | 쿼리 | 필수 | 설명 |
 | --- | --- | --- |
@@ -453,6 +454,34 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `channel`: `PLATFORM`(플랫폼 알림) · `TEAMS` · `OUTLOOK`(기능 명세서 9.4.1).
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
 - Teams·Outlook 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+
+### NOTI-05 관리자 알림 발송
+
+`POST /api/v1/admin/notifications` · 관리자(아니면 403 `ERR-COMMON-03`). 관리자가 직접 쓴 제목·내용(·연결 주소)을 고른 회원 또는 전체 회원에게 고른 채널로 보냅니다(기능 명세 9.4.1, S15P31A406-497). 운영 관리 「알림 보내기」 화면(`/notifications/send`)이 부릅니다. 보낸 기록은 따로 저장하지 않고, 보낸 관리자 · 대상 · 받는 사람 수 · 채널 결과를 서버 로그(info)에 남깁니다. 제목·내용·메일 주소는 로그에 남기지 않습니다.
+
+```json
+요청  { "target": "MEMBERS", "memberIds": [21, 22], "channels": ["PLATFORM", "TEAMS", "OUTLOOK"], "title": "플랫폼 점검 안내", "content": "오늘 18시부터 30분 동안 점검합니다.", "url": "/apps/12" }
+응답  { "data": { "recipientCount": 2, "channels": [ { "channel": "PLATFORM", "status": "SENT", "sentCount": 2, "failedCount": 0, "detail": null }, { "channel": "TEAMS", "status": "QUEUED", "sentCount": 1, "failedCount": 0, "detail": null }, { "channel": "OUTLOOK", "status": "QUEUED", "sentCount": 1, "failedCount": 1, "detail": "메일 주소가 없는 회원 1명" } ] } }
+```
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| `target` | 예 | `ALL`(퇴사자를 뺀 전체 회원) · `MEMBERS`(`memberIds`로 고른 회원) |
+| `memberIds` | `MEMBERS`면 예 | 받는 회원 ID. 1~100개이고 겹치면 한 번만 보냅니다. 회원은 OPS-13으로 찾습니다. `ALL`이면 보지 않습니다 |
+| `channels` | 예 | `PLATFORM` · `TEAMS` · `OUTLOOK` 중 하나 이상 |
+| `title` | 예 | 공백만은 안 됨, 200자 이하(`notification.title`) |
+| `content` | 예 | 공백만은 안 됨, 2000자 이하. 줄바꿈 가능 |
+| `url` | 아니요 | 알림을 눌렀을 때 열 주소. `/`로 시작하는 배포 포털 화면 경로(`//` 제외) 또는 `https://` 주소, 255자 이하. 포털 내 알림은 포털 경로를 포털 안에서, `https://` 주소를 새 탭으로 엽니다 |
+
+- 채널 동작(발송 모듈은 기능 명세 9.4.1과 같음):
+  - `PLATFORM`: 받는 사람마다 `notification` 행(제목·내용·`url`)을 한 트랜잭션에서 남깁니다. `status`는 `SENT`, `sentCount`는 남긴 수입니다.
+  - `TEAMS`: 운영 채널 하나에 게시하므로 받는 사람 수와 관계없이 **한 번** 게시합니다. 본문에 대상(「전체 회원」 또는 「N명」)과 보낸 관리자를 적습니다. `sentCount`는 1입니다.
+  - `OUTLOOK`: 다른 받는 사람의 주소가 보이지 않게 받는 사람마다 `member.email`로 메일을 한 통씩 보냅니다. 메일 주소가 없는 회원은 `failedCount`로 세고 `detail`에 「메일 주소가 없는 회원 N명」을 적습니다. 모두 메일 주소가 없으면 `FAILED`입니다.
+  - 연결 주소가 포털 경로면 메일·Teams 링크는 포털 주소(`PORTAL_WEB_BASE_URL`)를 붙여 「포털에서 열기」로 보냅니다. 포털 주소가 설정되지 않았으면 링크를 달지 않습니다.
+- **외부 채널은 비동기입니다.** NOTI-04와 달리 응답에서 외부 채널을 기다리지 않습니다. 실제 알림처럼 트랜잭션이 커밋된 뒤 비동기로 보내고, 실패하면 1분 간격 3회 재시도합니다(받는 쪽이 거절한 4xx는 재시도 안 함). 전체 회원에게 보내도 요청이 오래 걸리지 않게 하기 위해서입니다. 그래서 Teams·Outlook의 `status`는 보내도록 맡겼다는 `QUEUED`이고 `sentCount`는 맡긴 수(Teams 게시 1건, Outlook 메일 수)입니다. 끝내 실패한 발송은 서버 로그에만 남고 응답·화면에는 나오지 않습니다. 외부 채널 실패가 플랫폼 알림을 되돌리지 않습니다.
+- `status`: `SENT`(플랫폼 알림을 남김) · `QUEUED`(외부 채널로 보내도록 맡김) · `FAILED`(보낼 수 있는 받는 사람이 없음) · `DISABLED`(webhook URL이 설정되지 않아 보내지 않음, `sentCount`·`failedCount`는 0). `channels`는 요청 순서와 관계없이 `PLATFORM` · `TEAMS` · `OUTLOOK` 순서입니다.
+- `recipientCount`: 실제로 받는 회원 수(전체 회원이면 퇴사자를 뺀 수).
+- 오류: 관리자가 아니면 403 `ERR-COMMON-03`. `MEMBERS`인데 회원을 고르지 않았거나 없는 회원·퇴사자가 섞이면 400 `ERR-COMMON-01`(`fields: [{ "field": "memberIds", "reason": "없는 회원입니다: 999" }]`, 퇴사자는 「퇴사한 회원에게는 보낼 수 없습니다: 22」, 아무것도 보내지 않음). `target`·`channels`·`title`·`content`·`url` 검증 실패와 101명 이상도 400 `ERR-COMMON-01`(`fields`). 열거형에 없는 값이나 JSON이 아닌 본문은 `fields` 없이 400 `ERR-COMMON-01`.
 
 ## 개발 규칙 API
 
@@ -531,7 +560,7 @@ id: G-01
 
 | 코드 | HTTP | 쓰는 경우 | 팀 명세 대비 |
 | --- | --- | --- | --- |
-| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 백엔드가 없는 앱의 성능 지표 조회 | 같음 |
+| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 알림 받는 회원 오류(NOTI-04·05), 백엔드가 없는 앱의 성능 지표 조회 | 같음 |
 | `ERR-COMMON-02` | 401 | 미로그인, 토큰 확인 불가 | 같음 |
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
@@ -607,6 +636,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | OPS-09~13, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
+| NOTI-05 | 없음 | 신규(관리자 알림 발송, S15P31A406-497), 팀 API 명세 「알림」에 반영함 |
 | OPS-14 | 없음(POLICY-01·02는 체크리스트·차단 등급 등 다른 항목) | 신규, 팀 API 명세 「운영 관리」에 반영함(S15P31A406-263). OPS-15~19는 지움(S15P31A406-437) |
 | `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |
 
