@@ -65,8 +65,9 @@ const NAV_GROUPS: NavGroup[] = [
         roles: ALL_ROLES,
       },
       // 문의 게시판(S15P31A406-434). AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다.
+      // 메뉴 이름만 「문의하기」이고 화면 제목은 「문의」입니다(S15P31A406-496).
       {
-        label: '문의',
+        label: '문의하기',
         to: '/inquiries',
         icon: 'message-question-circle',
         routeNames: ['inquiry-list', 'inquiry-new', 'inquiry-detail'],

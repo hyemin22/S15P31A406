@@ -179,7 +179,7 @@ describe('AppLayout 주 메뉴', () => {
     expect(links.map((link) => link.attributes('title'))).toEqual([
       '앱 스토어',
       '앱 만들기',
-      '문의',
+      '문의하기',
       'AI 도구 연결',
     ])
     for (const link of links) {
@@ -216,7 +216,7 @@ describe('AppLayout 주 메뉴', () => {
       expect(menus(wrapper)).toEqual([
         '앱 스토어',
         '앱 만들기',
-        '문의',
+        '문의하기',
         '배포 승인',
         'AI 도구 연결',
       ])
