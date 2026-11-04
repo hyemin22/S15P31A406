@@ -157,6 +157,8 @@ class FavoriteApiTest(
         mockMvc
             .get("/api/v1/projects/$favorite") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(otherId)) }
             .andExpect { jsonPath("$.data.favorite") { value(false) } }
+        // 비슷한 앱은 운영 주소가 열린(공개 이미지가 있는) 남의 앱만 줍니다.
+        jdbcTemplate.update("UPDATE app SET deploy_image_name = 'gscode/' || domain || ':1'")
         mockMvc
             .get("/api/v1/projects/similar?keyword=app") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(meId)) }
             .andExpect { jsonPath("$.data[*].favorite") { value(contains(true, false)) } }

@@ -35,8 +35,8 @@
 | [0021](0021-2026-11-03-inquiry.md) | 2026-11-03 | 문의 게시판(`inquiry`, `inquiry_reply`, `inquiry_type`, `inquiry_status`, `inquiry_source`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 정예준, 0020 다음) |
 | [0022](0022-2026-11-03-member-project-limit.md) | 2026-11-03 | 회원별 프로젝트 상한(`member.project_limit`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 0021 다음) |
 | [0023](0023-2026-11-03-governance-rag.md) | 2026-11-03 | 거버넌스 RAG: pgvector 확장, 정책 문서 청크(`rag_chunk`) | 강민수 (minsu42) | 📅 계획(RAG를 켠 배포 플랫폼 릴리스 전, 0022 다음) |
-| [0024](0024-2026-11-04-inquiry-attachment.md) | 2026-11-04 | 문의 첨부(`inquiry_attachment`) | 송현규 (songhyeongyu) | 📅 계획(문의 첨부를 넣은 배포 플랫폼 릴리스 전, 0023 다음) |
-| [0025](0025-2026-11-04-publish-request-rag-result.md) | 2026-11-04 | 공개 요청의 AI 보안 검토 의견(`publish_request.rag_result`) | 강민수 (minsu42) | 📅 계획(이 컬럼을 쓰는 배포 플랫폼 릴리스 전, RAG 사용 여부와 관계없이, 0024 다음) |
+| [0024](0024-2026-11-04-inquiry-attachment.md) | 2026-11-04 | 문의 첨부(`inquiry_attachment`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-04 `db-init.sh --seed`, 정예준, 0022 다음 · 0023 미적용) |
+| [0025](0025-2026-11-04-publish-request-rag-result.md) | 2026-11-04 | 공개 요청의 거버넌스 RAG 결과(`publish_request.rag_result`, ADR 0047) | 강민수 (minsu42) | 📅 계획(이 컬럼을 쓰는 배포 플랫폼 릴리스 전, RAG 사용 여부와 관계없이, 0024 다음) |
 
 ## 작성 규칙
 

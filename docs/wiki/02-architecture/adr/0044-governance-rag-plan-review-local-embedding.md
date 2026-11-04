@@ -1,8 +1,9 @@
 # 0044. 거버넌스 RAG는 공개 요청 때 기획서(PLAN.md)를 기능별로 보안 검사해 FAIL이면 공개 요청을 받지 않고, 임베딩은 배포 백엔드 안의 로컬 모델로 만들어 pgvector에 둔다
 
-- 상태: 제안. 결정 1(FAIL이면 공개 요청을 받지 않음), 결정 2의 결과 저장, 결정 4의 판정 표, 결정 7의 ERR-RAG-04~06은 [ADR 0046](0046-governance-rag-advisory-review-openai-compatible-llm.md)으로 대체됨(공개를 막지 않는 참고 의견, 기능별 의견 또는 null). 임베딩·검색·정책 문서·모듈 구성은 이 ADR을 따른다
+- 상태: 제안
 - 날짜: 2026-11-03 (2026-11-04 피드백 반영: 검사 시점을 공개 요청으로, 판정을 PASS·FAIL로, 검토 결과 테이블 제거)
 - 결정자: 강민수 (거버넌스 RAG 담당). 검사 시점·판정 값·결과 저장은 2026-11-04 팀 피드백으로 바꿈
+- 변경: 결정 1의 「FAIL이면 공개 요청을 받지 않는다」와 결정 2의 「검사 결과를 저장하지 않는다」는 [ADR 0047](0047-app-build-lint-trivy-and-publish-review-results.md)로 바뀜(2026-11-04 팀 합의). `FAIL`이어도 공개 요청을 받고 결과를 `publish_request.rag_result`에 남겨 승인자가 판단한다(S15P31A406-447에서 구현). 판정 LLM(결정 4의 `PlanSecurityLlm` 구현)은 [ADR 0048](0048-governance-rag-openai-compatible-llm.md)을 따르고, 판정 LLM은 기능별 의견 또는 null을 내며 플랫폼이 의견 있는 기능을 FAIL로 바꾼다.
 - 관련: 거버넌스 RAG(S15P31A406-58), S15P31A406-11·63·375(스키마)·489(구현)·446·447, ADR 0008·0019·0025·0026
 
 ## 배경

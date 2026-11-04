@@ -26,10 +26,10 @@ const SEVERITY: Record<RuleSeverity, { label: string; tone: StatusTone }> = {
 const COLUMNS: XTableColumn[] = [
   { key: 'ruleId', label: 'ID', nowrap: true },
   { key: 'title', label: '제목' },
-  { key: 'severity', label: '등급', nowrap: true },
+  { key: 'severity', label: '등급', align: 'center', nowrap: true },
   { key: 'appTypes', label: '적용 앱' },
-  { key: 'ruleVersion', label: '규칙 버전', align: 'right', nowrap: true },
-  { key: 'actions', label: '작업', align: 'right', nowrap: true },
+  { key: 'ruleVersion', label: '규칙 버전', align: 'center', nowrap: true },
+  { key: 'actions', label: '작업', align: 'center', nowrap: true },
 ]
 
 const overview = ref<RuleOverview | null>(null)
@@ -83,6 +83,7 @@ onMounted(load)
       :columns="COLUMNS"
       :rows="overview.rules"
       row-key="ruleId"
+      grid
       caption="지금 배포된 규칙"
       empty-text="규칙이 없습니다."
     >
@@ -99,15 +100,15 @@ onMounted(load)
         </StatusBadge>
       </template>
       <template #cell-appTypes="{ row }">{{ row.appTypes.join(', ') }}</template>
+      <template #header-actions><span class="sr-only">작업</span></template>
       <template #cell-actions="{ row }">
-        <x-box auto-layout="row" justify="end">
-          <x-button
-            size="small"
-            shape="borderless"
-            text="원문"
-            @click="viewing = row as RuleFileItem"
-          />
-        </x-box>
+        <x-icon-button
+          icon="file-search-01"
+          shape="borderless"
+          size="small"
+          :label="`${row.ruleId} 원문 보기`"
+          @click="viewing = row as RuleFileItem"
+        />
       </template>
     </x-table>
   </SectionCard>

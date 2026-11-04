@@ -121,9 +121,6 @@ const linkAttrs = computed(() => {
   padding: 0 var(--x-spacing-sm);
   font-weight: 500;
 }
-.x-button--has-icon {
-  padding-left: var(--x-spacing-sm);
-}
 .x-button--rounded {
   border-radius: var(--x-radius-full);
 }
@@ -139,9 +136,6 @@ const linkAttrs = computed(() => {
   --x-button-fg: var(--x-color-fg-primary);
   --x-button-border: var(--x-color-border-primary);
   padding: 0 15px;
-}
-.x-button--border.x-button--primary.x-button--has-icon {
-  padding-left: var(--x-spacing-sm);
 }
 .x-button--border.x-button--primary:active:not(:disabled) {
   --x-button-fg: var(--x-color-bg-primary-active);
@@ -164,9 +158,6 @@ const linkAttrs = computed(() => {
 .x-button--solid {
   --x-button-border: transparent;
   padding: 0 var(--x-spacing-lg-xl);
-}
-.x-button--solid.x-button--has-icon {
-  padding-left: var(--x-spacing-md);
 }
 .x-button--solid.x-button--small {
   padding: 0 var(--x-spacing-md);

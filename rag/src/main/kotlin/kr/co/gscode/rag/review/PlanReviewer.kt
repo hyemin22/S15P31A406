@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /**
- * 기획서(PLAN.md)를 기능별로 보안 검토해 참고 의견을 만듭니다(ADR 0044 결정 3, ADR 0046).
+ * 기획서(PLAN.md)를 기능별로 보안 검토해 근거 있는 의견을 만듭니다(ADR 0044 결정 3, ADR 0048).
  *
  * ```text
  * ① 추출(LLM)    PLAN.md → 기능별 관심사

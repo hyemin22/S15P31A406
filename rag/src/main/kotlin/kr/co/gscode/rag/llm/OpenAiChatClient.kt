@@ -16,7 +16,7 @@ fun interface LlmChat {
 }
 
 /**
- * OpenAI 호환 Chat Completions API 연결 설정입니다(ADR 0046).
+ * OpenAI 호환 Chat Completions API 연결 설정입니다(ADR 0048).
  * [baseUrl]은 `/chat/completions` 앞까지의 주소입니다. 예: Ollama 클라우드 `https://ollama.com/v1`, 로컬 Ollama `http://localhost:11434/v1`.
  * [apiKey]가 비어 있으면 `Authorization` 헤더를 보내지 않습니다(로컬 Ollama 등).
  */
@@ -36,7 +36,7 @@ data class OpenAiChatSettings(
 }
 
 /**
- * OpenAI 호환 Chat Completions API(`POST {baseUrl}/chat/completions`)를 부릅니다(ADR 0046).
+ * OpenAI 호환 Chat Completions API(`POST {baseUrl}/chat/completions`)를 부릅니다(ADR 0048).
  * Ollama 클라우드·로컬 Ollama·vLLM·OpenAI처럼 같은 형식을 쓰는 서버면 주소·모델·key만 바꿔 씁니다.
  *
  * - 결과를 다시 만들 수 있게 `temperature`를 0으로 두고, JSON 모드(`response_format: json_object`)로 받습니다.
@@ -97,7 +97,7 @@ class OpenAiChatClient(
     }
 }
 
-/** LLM 호출이 실패했거나 답을 읽지 못했습니다. 검토는 「검토하지 못함」으로 끝납니다. */
+/** LLM 호출이 실패했거나 답을 읽지 못했습니다. 판정하지 못한 것이므로 공개 요청은 ERR-RAG-06으로 거절됩니다. */
 class LlmCallFailedException(
     message: String,
 ) : RuntimeException(message)

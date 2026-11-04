@@ -77,6 +77,16 @@ describe('XDropHolder', () => {
     expect(holder.emitted('click-menu')).toEqual([[items[2]]])
   })
 
+  it('side로 목록을 펼칠 쪽을 정한다(기본 아래)', async () => {
+    await open(mountHolder())
+    expect(document.querySelector('.x-drop-holder__menu')?.getAttribute('data-side')).toBe('bottom')
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+
+    await open(mountHolder({ side: 'right' }))
+    expect(document.querySelector('.x-drop-holder__menu')?.getAttribute('data-side')).toBe('right')
+  })
+
   it('#header와 #menu 슬롯을 그린다', async () => {
     wrapper = mount(XDropHolder, {
       attachTo: document.body,

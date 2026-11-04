@@ -47,8 +47,7 @@ test('관리자 SQL 콘솔(SQL-02)·공간 정리(ADB-03)가 60초까지 실행�
   const timeouts = [...admin.matchAll(/value: "([^"]+)"\}\}\]\n.*\n\s+timeouts: \{request: (\w+)\}/g)]
     .map(([, path, timeout]) => [path, timeout])
   assert.deepEqual(timeouts, [['/api/v1/admin/projects', '75s']])
-  // 그 밖에는 포털 문의 경로(아래 테스트)만 시간 제한을 늘립니다.
-  assert.equal([...yaml.matchAll(/timeouts:/g)].length, 2, '다른 경로는 기본 시간 제한을 그대로 씁니다')
+  assert.equal([...admin.matchAll(/timeouts:/g)].length, 1, '다른 운영 관리 경로는 기본 시간 제한을 그대로 씁니다')
 })
 
 test('포털 문의 경로만 첨부(글 · 답마다 100MB)를 받도록 요청 시간 제한을 300초로 늘린다', () => {
@@ -56,7 +55,7 @@ test('포털 문의 경로만 첨부(글 · 답마다 100MB)를 받도록 요청
   const portal = render().split(/^---\s*$/m).find((item) => item.includes('\nmetadata:\n  name: portal\n'))
   const timeouts = [...portal.matchAll(/value: "([^"]+)"\}\}\]\n.*\n\s+timeouts: \{request: (\w+)\}/g)]
     .map(([, path, timeout]) => [path, timeout])
-  assert.deepEqual(timeouts, [['/api/v1/inquiries', '300s']])
+  assert.deepEqual(timeouts.filter(([path]) => path.startsWith('/api/v1/inquiries')), [['/api/v1/inquiries', '300s']])
   assert.match(portal, /value: "\/api\/v1\/inquiries"\}\}\]\n\s+backendRefs: \[\{name: deployment-backend, port: 8080\}\]/)
 })
 

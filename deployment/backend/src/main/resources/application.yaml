@@ -187,6 +187,8 @@ gscode:
     upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
     upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
   launcher:
+    # 독립 키가 없으면 기존 공유 키에서 다운로드 전용 키를 파생한다. 둘 다 없으면 503이다.
+    download-ticket-key: ${LAUNCHER_DOWNLOAD_TICKET_KEY:}
     # 로컬 파일이 지정되면 우선 사용합니다. 전용 버킷 미설정 환경만 RULES_BUCKET을 사용합니다.
     installer-path: ${LAUNCHER_INSTALLER_PATH:}
     s3-bucket: ${LAUNCHER_S3_BUCKET:}

@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.plugin
 
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -11,6 +13,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -21,7 +24,57 @@ import org.springframework.web.bind.annotation.RestController
 class PluginController(
     private val bundles: PluginBundleService,
     private val member: CurrentMemberProvider,
+    private val tickets: LauncherDownloadTickets,
 ) {
+    @PostMapping("/{pluginId}/download-tickets")
+    fun createDownloadTicket(
+        @PathVariable pluginId: String,
+    ): ResponseEntity<ApiResponse<InstallerDownloadTicket>> {
+        member.currentMemberId()
+        val installer = bundles.installer(pluginId)
+        return ResponseEntity
+            .ok()
+            .header(
+                HttpHeaders.CACHE_CONTROL,
+                "no-store",
+            ).header("Server-Timing", installer.serverTiming())
+            .body(ApiResponse(tickets.issue(installer)))
+    }
+
+    @PostMapping("/gscode/installer", consumes = [MediaType.APPLICATION_FORM_URLENCODED_VALUE])
+    fun installer(
+        @RequestParam ticket: String,
+        response: HttpServletResponse,
+        request: HttpServletRequest,
+    ): ResponseEntity<ByteArray> {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store")
+        response.setHeader("Referrer-Policy", "no-referrer")
+        response.setHeader("X-Content-Type-Options", "nosniff")
+        if (request.queryString != null) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        val grant = tickets.verify(ticket)
+        val installer = bundles.installer("gscode")
+        if (!grant.matches(installer)) throw BusinessException(ErrorCode.PLUGIN_DOWNLOAD_TICKET_INVALID)
+        return installerResponse(installer)
+    }
+
+    private fun installerResponse(installer: InstallerDownload): ResponseEntity<ByteArray> =
+        ResponseEntity
+            .ok()
+            .contentType(MediaType.parseMediaType("application/vnd.microsoft.portable-executable"))
+            .contentLength(installer.executable.size.toLong())
+            .header(
+                HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition
+                    .attachment()
+                    .filename(installer.filename)
+                    .build()
+                    .toString(),
+            ).header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header("X-Content-Type-Options", "nosniff")
+            .header("X-Content-SHA256", installer.sha256)
+            .header("Server-Timing", installer.serverTiming())
+            .body(installer.executable)
+
     @GetMapping
     fun list(): ApiResponse<List<PluginSummary>> {
         member.currentMemberId()
@@ -37,25 +90,17 @@ class PluginController(
     ): ResponseEntity<ByteArray> {
         member.currentMemberId()
         if (format !in setOf("zip", "exe")) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        val bytes = if (format == "exe") bundles.downloadInstaller(pluginId) else bundles.download(pluginId, client, includeDocker)
+        if (format == "exe") return installerResponse(bundles.installer(pluginId))
+        val bytes = bundles.download(pluginId, client, includeDocker)
         val tool = if (client == "claude") "Claude" else "Codex"
         return ResponseEntity
             .ok()
-            .contentType(
-                MediaType.parseMediaType(
-                    if (format ==
-                        "exe"
-                    ) {
-                        "application/vnd.microsoft.portable-executable"
-                    } else {
-                        "application/zip"
-                    },
-                ),
-            ).header(
+            .contentType(MediaType.parseMediaType("application/zip"))
+            .header(
                 HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition
                     .attachment()
-                    .filename(if (format == "exe") "GSCode-Setup-${bundles.launcherVersion()}.exe" else "GSCode-Start-$tool-Windows.zip")
+                    .filename("GSCode-Start-$tool-Windows.zip")
                     .build()
                     .toString(),
             ).header(HttpHeaders.CACHE_CONTROL, "no-store")

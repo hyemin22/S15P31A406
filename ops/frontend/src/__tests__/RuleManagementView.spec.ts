@@ -43,11 +43,9 @@ async function mountView() {
   return wrapper
 }
 
-function buttonByText(text: string) {
-  const button = Array.from(document.body.querySelectorAll('button')).find(
-    (element) => element.textContent?.trim() === text,
-  )
-  if (!button) throw new Error(`「${text}」 버튼이 없습니다`)
+function buttonByLabel(label: string) {
+  const button = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  if (!button) throw new Error(`「${label}」 버튼이 없습니다`)
   return button
 }
 
@@ -75,11 +73,19 @@ describe('RuleManagementView', () => {
     wrapper.unmount()
   })
 
-  it('원문 버튼은 규칙 파일 원문을 보여 준다', async () => {
+  it('규칙 표는 칸 선이 보이는 그리드 표다', async () => {
     vi.mocked(getRuleOverview).mockResolvedValue(OVERVIEW)
     const wrapper = await mountView()
 
-    buttonByText('원문').click()
+    expect(wrapper.find('.x-table--grid').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('원문 아이콘 버튼은 규칙 파일 원문을 보여 준다', async () => {
+    vi.mocked(getRuleOverview).mockResolvedValue(OVERVIEW)
+    const wrapper = await mountView()
+
+    buttonByLabel('G-01 원문 보기').click()
     await flushPromises()
     expect(document.body.querySelector('pre')?.textContent).toBe(G01_SOURCE)
     expect(document.body.textContent).toContain(

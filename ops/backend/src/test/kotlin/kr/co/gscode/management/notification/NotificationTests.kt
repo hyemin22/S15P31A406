@@ -29,6 +29,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.core.task.SyncTaskExecutor
 import org.springframework.core.task.TaskExecutor
+import org.springframework.http.MediaType
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
@@ -488,6 +489,231 @@ class NotificationTests {
                     jsonPath("$.error.code") { value("ERR-COMMON-01") }
                     jsonPath("$.error.fields[0].field") { value("page") }
                 }
+        }
+    }
+
+    /** 관리자 알림 발송(NOTI-05). 외부 채널은 가짜 채널 이름을 TEAMS·OUTLOOK으로 바꿔 켜진 채널로 씁니다. */
+    @Nested
+    inner class SendApi {
+        @Test
+        fun `전체 회원에게 플랫폼 알림을 남기고 퇴사자는 뺀다`() {
+            member("퇴사자", "1002", MemberRole.DEVELOPER, MemberStatus.INACTIVE)
+
+            send("""{"target":"ALL","channels":["PLATFORM"],"title":"점검 안내","content":"오늘 18시에 점검합니다.","url":"/apps/3"}""")
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.recipientCount") { value(2) }
+                    jsonPath("$.data.channels.length()") { value(1) }
+                    jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
+                    jsonPath("$.data.channels[0].status") { value("SENT") }
+                    jsonPath("$.data.channels[0].sentCount") { value(2) }
+                    jsonPath("$.data.channels[0].failedCount") { value(0) }
+                    jsonPath("$.data.channels[0].detail") { value(null) }
+                }
+
+            val saved = notificationRepository.findAll()
+            assertEquals(setOf(owner.id, admin.id), saved.map { it.recipient.id }.toSet())
+            assertTrue(saved.all { it.title == "점검 안내" && it.content == "오늘 18시에 점검합니다." && it.url == "/apps/3" })
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `고른 회원에게만 보내고 겹친 회원 ID는 한 번만 보낸다`() {
+            send("""{"target":"MEMBERS","memberIds":[${owner.id},${owner.id}],"channels":["PLATFORM"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.recipientCount") { value(1) }
+                    jsonPath("$.data.channels[0].sentCount") { value(1) }
+                }
+
+            assertEquals(listOf(owner.id), notificationRepository.findAll().map { it.recipient.id })
+            assertEquals(null, notificationRepository.findAll().single().url)
+        }
+
+        @Test
+        fun `Teams는 받는 사람 수와 관계없이 운영 채널에 한 번 게시하고 대상과 보낸 관리자를 적는다`() {
+            fakeChannel.channelName = TeamsWorkflowChannel.NAME
+            member("현업자", "1003", MemberRole.DEVELOPER)
+
+            send("""{"target":"ALL","channels":["TEAMS"],"title":"점검 안내","content":"오늘 18시에 점검합니다."}""")
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.recipientCount") { value(3) }
+                    jsonPath("$.data.channels.length()") { value(1) }
+                    jsonPath("$.data.channels[0].channel") { value("TEAMS") }
+                    jsonPath("$.data.channels[0].status") { value("QUEUED") }
+                    jsonPath("$.data.channels[0].sentCount") { value(1) }
+                }
+
+            val post = fakeChannel.sent.single()
+            assertEquals("점검 안내", post.title)
+            assertEquals(listOf("전체 회원"), post.recipientNames)
+            assertEquals(emptyList(), post.recipientEmails)
+            assertTrue(post.content.startsWith("오늘 18시에 점검합니다."), post.content)
+            assertTrue("보낸 사람: 관리자" in post.content, post.content)
+            // PLATFORM을 고르지 않았으므로 플랫폼 알림은 남기지 않습니다.
+            assertEquals(0, notificationRepository.count())
+        }
+
+        @Test
+        fun `회원을 고르면 Teams 본문의 대상은 인원 수다`() {
+            fakeChannel.channelName = TeamsWorkflowChannel.NAME
+
+            send("""{"target":"MEMBERS","memberIds":[${owner.id},${admin.id}],"channels":["TEAMS"],"title":"안내","content":"내용"}""")
+                .andExpect { status { isOk() } }
+
+            assertEquals(listOf("2명"), fakeChannel.sent.single().recipientNames)
+        }
+
+        @Test
+        fun `Outlook은 받는 사람마다 메일을 보내고 메일 주소가 없는 회원은 실패로 센다`() {
+            fakeChannel.channelName = OutlookWorkflowChannel.NAME
+            val noEmail = memberRepository.save(Member("메일없음", "sso-1004", "", MemberRole.DEVELOPER))
+
+            send(
+                """{"target":"MEMBERS","memberIds":[${owner.id},${admin.id},${noEmail.id}],"channels":["OUTLOOK"],""" +
+                    """"title":"안내","content":"내용","url":"/apps/3"}""",
+            ).andExpect {
+                status { isOk() }
+                jsonPath("$.data.recipientCount") { value(3) }
+                jsonPath("$.data.channels[0].channel") { value("OUTLOOK") }
+                jsonPath("$.data.channels[0].status") { value("QUEUED") }
+                jsonPath("$.data.channels[0].sentCount") { value(2) }
+                jsonPath("$.data.channels[0].failedCount") { value(1) }
+                jsonPath("$.data.channels[0].detail") { value("메일 주소가 없는 회원 1명") }
+            }
+
+            assertEquals(listOf(listOf("m1001@example.com"), listOf("m9001@example.com")), fakeChannel.sent.map { it.recipientEmails })
+            // 포털 경로는 포털 주소를 붙여 「포털에서 열기」로 보냅니다.
+            assertTrue(fakeChannel.sent.all { it.url == "https://portal.example/apps/3" && it.linkLabel == "포털에서 열기" })
+        }
+
+        @Test
+        fun `Outlook 받는 사람이 모두 메일 주소가 없으면 FAILED다`() {
+            fakeChannel.channelName = OutlookWorkflowChannel.NAME
+            val noEmail = memberRepository.save(Member("메일없음", "sso-1004", " ", MemberRole.DEVELOPER))
+
+            send("""{"target":"MEMBERS","memberIds":[${noEmail.id}],"channels":["OUTLOOK"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.channels[0].status") { value("FAILED") }
+                    jsonPath("$.data.channels[0].sentCount") { value(0) }
+                    jsonPath("$.data.channels[0].failedCount") { value(1) }
+                }
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `webhook URL이 없는 채널은 DISABLED이고 플랫폼 알림은 그대로 남는다`() {
+            send("""{"target":"ALL","channels":["OUTLOOK","PLATFORM","TEAMS"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isOk() }
+                    // 채널 순서는 요청과 관계없이 플랫폼 알림 · Teams · Outlook입니다.
+                    jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
+                    jsonPath("$.data.channels[0].status") { value("SENT") }
+                    jsonPath("$.data.channels[1].channel") { value("TEAMS") }
+                    jsonPath("$.data.channels[1].status") { value("DISABLED") }
+                    jsonPath("$.data.channels[1].sentCount") { value(0) }
+                    jsonPath("$.data.channels[2].channel") { value("OUTLOOK") }
+                    jsonPath("$.data.channels[2].status") { value("DISABLED") }
+                }
+            assertEquals(2, notificationRepository.count())
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `외부 채널이 계속 실패해도 플랫폼 알림은 남는다`() {
+            fakeChannel.channelName = TeamsWorkflowChannel.NAME
+            fakeChannel.failTimes = Int.MAX_VALUE
+
+            send("""{"target":"ALL","channels":["PLATFORM","TEAMS"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.channels[1].status") { value("QUEUED") }
+                }
+            assertEquals(4, fakeChannel.attempts)
+            assertEquals(2, notificationRepository.count())
+        }
+
+        @Test
+        fun `없는 회원이나 퇴사자가 섞이면 400이고 아무것도 보내지 않는다`() {
+            fakeChannel.channelName = TeamsWorkflowChannel.NAME
+            val retired = member("퇴사자", "1002", MemberRole.DEVELOPER, MemberStatus.INACTIVE)
+
+            send(
+                """{"target":"MEMBERS","memberIds":[${owner.id},999999,${retired.id}],"channels":["PLATFORM","TEAMS"],""" +
+                    """"title":"안내","content":"내용"}""",
+            ).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                jsonPath("$.error.fields[0].field") { value("memberIds") }
+                jsonPath("$.error.fields[0].reason") { value("없는 회원입니다: 999999") }
+                jsonPath("$.error.fields[1].field") { value("memberIds") }
+                jsonPath("$.error.fields[1].reason") { value("퇴사한 회원에게는 보낼 수 없습니다: ${retired.id}") }
+            }
+            assertEquals(0, notificationRepository.count())
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `회원을 고르지 않으면 400이다`() {
+            send("""{"target":"MEMBERS","memberIds":[],"channels":["PLATFORM"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.fields[0].field") { value("memberIds") }
+                }
+        }
+
+        @Test
+        fun `채널이 비었거나 제목·내용·링크가 틀리면 칸별로 400이다`() {
+            val longTitle = "가".repeat(201)
+            val longContent = "가".repeat(2001)
+            send("""{"target":"ALL","channels":[],"title":"$longTitle","content":"$longContent","url":"javascript:alert(1)"}""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                    jsonPath("$.error.fields[*].field") { value(Matchers.containsInAnyOrder("channels", "title", "content", "url")) }
+                }
+            send("""{"target":"ALL","channels":["PLATFORM"],"title":" ","content":"","url":"//evil.example"}""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.fields[*].field") { value(Matchers.containsInAnyOrder("title", "content", "url")) }
+                }
+            send("""{"target":"ALL","channels":["SLACK"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                }
+            assertEquals(0, notificationRepository.count())
+        }
+
+        @Test
+        fun `한 번에 고를 수 있는 회원은 100명까지다`() {
+            val ids = (1..101).joinToString(",")
+            send("""{"target":"MEMBERS","memberIds":[$ids],"channels":["PLATFORM"],"title":"안내","content":"내용"}""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.fields[0].field") { value("memberIds") }
+                }
+        }
+
+        @Test
+        fun `관리자가 아니면 403이다`() {
+            send("""{"target":"ALL","channels":["PLATFORM"],"title":"안내","content":"내용"}""", requireNotNull(owner.id))
+                .andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+            assertEquals(0, notificationRepository.count())
+        }
+
+        private fun send(
+            body: String,
+            memberId: Long = requireNotNull(admin.id),
+        ) = mockMvc.post("/api/v1/admin/notifications") {
+            header(HEADER, memberId)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
         }
     }
 

@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
 /**
- * OpenAI 호환 LLM으로 기획서를 보안 검토합니다(ADR 0046). 호출은 [LlmChat](운영은 [OpenAiChatClient])이 맡고,
+ * OpenAI 호환 LLM으로 기획서를 보안 검토합니다(ADR 0048). 호출은 [LlmChat](운영은 [OpenAiChatClient])이 맡고,
  * 이 클래스는 프롬프트([PlanSecurityPrompts])를 만들고 답 JSON을 검토 모델로 바꿉니다.
  *
  * 작은 모델은 JSON을 자주 틀리게 내므로 너그럽게 읽습니다.

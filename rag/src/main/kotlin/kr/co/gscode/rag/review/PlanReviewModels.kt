@@ -60,7 +60,7 @@ data class Citation(
 )
 
 /**
- * 플랫폼이 검증한 의견입니다. 공개를 막지 않는 참고 자료이며, 공개 여부는 승인자가 정합니다(ADR 0046).
+ * 플랫폼이 검증한 의견입니다. 배포 플랫폼은 의견이 있는 기능을 FAIL로 저장하고, FAIL이어도 공개 여부는 승인자가 정합니다(ADR 0047·0048).
  * [finding]은 무엇이 왜 문제인지, [suggestion]은 고칠 방법, [citations]는 근거 문서입니다.
  */
 data class Opinion(

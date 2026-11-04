@@ -29,6 +29,7 @@ import {
   syncAttachments,
 } from '@/lib/inquiryAttachments'
 import { notify, type XFileItem } from '@/components/x'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 
@@ -64,6 +65,7 @@ const isAuthor = computed(
 )
 const closed = computed(() => inquiry.value?.status === 'CLOSED')
 const canReply = computed(() => !closed.value && (isAuthor.value || isAdmin))
+const hasReply = computed(() => inquiry.value?.replies.some((item) => !item.system) === true)
 
 const statusItems = computed(() =>
   NEXT_STATUSES.filter((status) => status !== inquiry.value?.status).map((status) => ({
@@ -277,35 +279,41 @@ async function confirmClose() {
       </x-form>
     </SectionCard>
 
-    <SectionCard :title="`답 ${inquiry.replyCount}`">
-      <ol v-if="inquiry.replies.length" class="inquiry-detail__replies">
-        <li
-          v-for="item in inquiry.replies"
-          :key="item.replyId"
-          class="inquiry-detail__reply"
-          :class="{ 'inquiry-detail__reply--system': item.system }"
-        >
-          <template v-if="item.system">
+    <SectionCard :title="`답변 (${inquiry.replyCount}건)`">
+      <!-- 사람이 쓴 답은 문의 정보와 같은 항목형 표로 하나씩, 관리자의 변경 기록(system)은 그 사이에 한 줄로 시간순으로 둡니다. -->
+      <div v-if="inquiry.replies.length" class="inquiry-detail__replies">
+        <template v-for="item in inquiry.replies" :key="item.replyId">
+          <p v-if="item.system" class="x-fc--secondary hp-fs--sm inquiry-detail__system">
             <x-icon icon="info-circle" size="xs" />
             <span>{{ item.author.name }} · {{ item.content }}</span>
-            <span class="inquiry-detail__time">{{ formatDateTime(item.createdAt) }}</span>
-          </template>
-          <template v-else>
-            <x-box auto-layout="row" align="center" contents-gap="xsmall">
-              <b>{{ inquiryMemberLabel(item.author) }}</b>
+            <span class="hp-num">{{ formatDateTime(item.createdAt) }}</span>
+          </p>
+          <x-form v-else readonly label-width="short" class="inquiry-detail__info">
+            <x-form-item label="작성자" class="inquiry-detail__span-2">
+              <span>{{ inquiryMemberLabel(item.author) }}</span>
               <x-badge v-if="item.author.admin" size="small" color="primary" text="관리자" />
-              <span class="inquiry-detail__time">{{ formatDateTime(item.createdAt) }}</span>
-            </x-box>
-            <p class="hp-pre">{{ item.content }}</p>
-            <x-file-downloader
+            </x-form-item>
+            <x-form-item label="작성 시각">
+              <span>{{ formatDateTime(item.createdAt) }}</span>
+            </x-form-item>
+            <x-form-item label="내용" class="inquiry-detail__span-all">
+              <p class="hp-pre inquiry-detail__content">{{ item.content }}</p>
+            </x-form-item>
+            <x-form-item
               v-if="item.attachments.length"
-              :files="item.attachments.map(attachmentItem)"
-              @download="download"
-            />
-          </template>
-        </li>
-      </ol>
-      <p v-else class="x-fc--secondary">아직 답이 없습니다.</p>
+              label="첨부파일"
+              class="inquiry-detail__span-all"
+            >
+              <x-file-downloader
+                class="inquiry-detail__files"
+                :files="item.attachments.map(attachmentItem)"
+                @download="download"
+              />
+            </x-form-item>
+          </x-form>
+        </template>
+      </div>
+      <p v-if="!hasReply" class="x-fc--secondary">아직 답이 없습니다.</p>
 
       <template v-if="canReply">
         <x-form label-width="short">
@@ -375,14 +383,16 @@ async function confirmClose() {
           />
         </x-action-bar>
       </template>
-      <x-box v-else-if="closed" auto-layout="row" align="center" contents-gap="small" wrap>
-        <span class="x-fc--secondary"
-          >종료된 문의입니다. 더 문의할 내용이 있으면 새 문의를 써 주세요.</span
-        >
+      <p v-else-if="!closed" class="x-fc--secondary">작성자와 관리자만 답할 수 있습니다.</p>
+    </SectionCard>
+
+    <!-- 종료 안내는 답변 카드와 구분되도록 카드 밑에 따로 둡니다. -->
+    <NoticeBox v-if="closed">
+      <x-box auto-layout="row" align="center" contents-gap="small" wrap>
+        <span>종료된 문의입니다. 더 문의할 내용이 있으면 새 문의를 써 주세요.</span>
         <x-button size="small" text="새 문의 쓰기" :to="{ name: 'inquiry-new' }" />
       </x-box>
-      <p v-else class="x-fc--secondary">작성자와 관리자만 답할 수 있습니다.</p>
-    </SectionCard>
+    </NoticeBox>
   </template>
 
   <x-modal v-model:open="closeOpen" title="문의 닫기" alert block-outside>
@@ -423,26 +433,13 @@ async function confirmClose() {
 .inquiry-detail__replies {
   display: flex;
   flex-direction: column;
-  gap: var(--x-spacing-md);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: var(--x-spacing-xl);
 }
-.inquiry-detail__reply {
+.inquiry-detail__system {
   display: flex;
-  flex-direction: column;
-  gap: var(--x-spacing-xs);
-  padding-bottom: var(--x-spacing-md);
-  border-bottom: var(--x-border-width-md) solid var(--x-color-border-base);
-}
-.inquiry-detail__reply--system {
-  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  color: var(--x-color-fg-secondary);
-  font-size: 12px;
-}
-.inquiry-detail__time {
-  color: var(--x-color-fg-secondary);
-  font-size: 12px;
+  gap: var(--x-spacing-xs) var(--x-spacing-sm);
+  margin: 0;
 }
 </style>

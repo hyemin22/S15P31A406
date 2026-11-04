@@ -21,6 +21,7 @@ vi.mock('../api/rollback', () => ({ getRollbackVersions: () => new Promise(() =>
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
@@ -932,6 +933,42 @@ describe('AppDetailView', () => {
       // jsdom은 주소 이동을 하지 않으므로 포털 안 이동을 하지 않았는지로 확인합니다.
       expect(replace).not.toHaveBeenCalled()
       replace.mockRestore()
+    })
+
+    // 운영 관리 서비스 상세의 「앱 상세」 탭(S15P31A406-497)
+    it('운영 관리 iframe 안이면 위치 표시를 두지 않고, 지우면 운영 관리에 알린다', async () => {
+      vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
+      sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+      const postMessage = vi.fn<Window['postMessage']>()
+      const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage } as never)
+      // 포털 라우터의 가드(로그인 확인 · 새 탭 열기) 없이 같은 화면 목록으로 embed 주소를 엽니다.
+      const embedRouter = createRouter({
+        history: createMemoryHistory(),
+        routes: router.options.routes,
+      })
+      await embedRouter.push('/embed/apps/3')
+      const replace = vi.spyOn(embedRouter, 'replace')
+      vi.stubGlobal('fetch', fetchFor(undefined, new Response(null, { status: 204 })))
+      const wrapper = mount(AppDetailView, {
+        props: { projectId: 3 },
+        global: { plugins: [embedRouter] },
+        attachTo: document.body,
+      })
+      mounted.push(wrapper)
+      await flushPromises()
+      expect(wrapper.find('nav[aria-label="위치"]').exists()).toBe(false)
+
+      await openDeleteDialog(wrapper)
+      await setDialogValue('#delete-confirmation', 'sales-dashboard')
+      dialogInput<HTMLFormElement>('#project-delete-form').dispatchEvent(new Event('submit'))
+      await flushPromises()
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: 'gscode:app-deleted', projectId: 3 },
+        'https://admin.example.invalid',
+      )
+      expect(replace).not.toHaveBeenCalled()
+      replace.mockRestore()
+      parent.mockRestore()
     })
 
     it('운영 관리 주소가 없으면 지운 뒤 앱 만들기로 돌아간다', async () => {

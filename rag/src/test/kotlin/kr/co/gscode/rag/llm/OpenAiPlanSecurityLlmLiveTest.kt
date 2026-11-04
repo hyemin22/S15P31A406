@@ -19,7 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * 실제 OpenAI 호환 LLM(기본: Ollama 클라우드)으로 기획서 보안 검토를 끝까지 돌려 보는 실측 테스트입니다(ADR 0046).
+ * 실제 OpenAI 호환 LLM(기본: Ollama 클라우드)으로 기획서 보안 검토를 끝까지 돌려 보는 실측 테스트입니다(ADR 0048).
  * DB 대신 메모리에서 정책 문서를 e5-small로 임베딩해 찾고(배포 백엔드의 PolicySearcher와 같은 규칙), 추출·판정은 실제 LLM을 부릅니다.
  *
  * `RAG_LLM_API_KEY` 환경 변수와 e5 모델 파일(`./gradlew :rag:downloadE5Model`)이 있을 때만 돕니다. CI에는 key가 없으므로 건너뜁니다.

@@ -102,6 +102,16 @@ describe('InquiryListView', () => {
     expect(second!.text()).not.toContain('김철수(')
   })
 
+  it('행 아무 곳이나 누르면 문의 상세로 간다', async () => {
+    stubList([summary({})])
+    const wrapper = await mountList()
+
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/inquiries/12')
+  })
+
   it('내 문의로 바꾸면 mine=true로 다시 불러오고, 조건은 검색을 눌러야 주소와 쿼리에 들어간다', async () => {
     stubList([])
     const wrapper = await mountList()

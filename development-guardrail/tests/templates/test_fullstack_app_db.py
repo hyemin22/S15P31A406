@@ -31,6 +31,11 @@ class 설정_계약(unittest.TestCase):
         self.assertIn("maximum-pool-size: 1", self.yaml)
         self.assertIn("driver-class-name: software.amazon.jdbc.Driver", self.yaml)
 
+    def test_고정_풀에는_idle_timeout을_두지_않는다(self):
+        # minimum-idle이 최대와 같으면 Hikari가 idle-timeout을 무시하고 기동 때마다 경고합니다(S15P31A406-508).
+        self.assertIn("minimum-idle: 1", self.yaml)
+        self.assertNotIn("idle-timeout", self.yaml)
+
     def test_Flyway는_기동때_끄고_한_트랜잭션으로_묶는다(self):
         for line in ("enabled: false", "group: true", "mixed: false", "out-of-order: false", "clean-disabled: true"):
             with self.subTest(line):

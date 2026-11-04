@@ -60,7 +60,7 @@ const COLUMNS: XTableColumn[] = [
   { key: 'status', label: '상태', align: 'center', nowrap: true },
   { key: 'projectLimit', label: '프로젝트 상한', align: 'center', nowrap: true },
   { key: 'createdAt', label: '가입일', align: 'center', nowrap: true },
-  { key: 'actions', label: '관리', align: 'center', nowrap: true },
+  { key: 'actions', label: '작업', align: 'center', nowrap: true },
 ]
 const roleItems = USER_ROLES.map((role) => ({
   value: role,
@@ -139,7 +139,7 @@ const conflict = ref<string | null>(null)
 const pageCount = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
 const myMemberId = ref<number | null>(null)
 
-// 본인 계정은 버튼을 막아 둡니다. 내 정보를 못 받아도 서버가 자기 역할 변경을 거절합니다(ERR-USER-04).
+// 본인 계정은 역할 선택을 막아 둡니다. 내 정보를 못 받아도 서버가 자기 역할 변경을 거절합니다(ERR-USER-04).
 function isSelf(user: ManagedUser): boolean {
   return user.userId === myMemberId.value
 }
@@ -179,15 +179,37 @@ if (available) {
     .catch(() => undefined)
 }
 
+// 역할과 프로젝트 상한(USER-06)은 한 수정 창에서 바꿉니다.
+// 상한은 역할과 달리 로그인을 끝내지 않으므로 본인 계정도 바꿀 수 있습니다.
 const target = ref<ManagedUser | null>(null)
 const selectedRole = ref<UserRole>('DEVELOPER')
+const limitDraft = ref<number | string>('')
 const saving = ref(false)
 const changeError = ref<string | null>(null)
 
-function openChange(user: ManagedUser) {
-  if (isSelf(user)) return
+const limitValue = computed(() =>
+  typeof limitDraft.value === 'number' ? limitDraft.value : Number.NaN,
+)
+const limitValid = computed(
+  () =>
+    Number.isInteger(limitValue.value) &&
+    limitValue.value >= PROJECT_LIMIT_MIN &&
+    limitValue.value <= PROJECT_LIMIT_MAX,
+)
+const roleChanged = computed(
+  () => target.value !== null && selectedRole.value !== target.value.role,
+)
+const limitChanged = computed(
+  () => target.value !== null && limitValue.value !== target.value.projectLimit,
+)
+const canSave = computed(
+  () => !saving.value && limitValid.value && (roleChanged.value || limitChanged.value),
+)
+
+function openEdit(user: ManagedUser) {
   target.value = user
   selectedRole.value = user.role
+  limitDraft.value = user.projectLimit
   changeError.value = null
   notice.value = null
   conflict.value = null
@@ -206,7 +228,7 @@ function changeErrorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'ERR-USER-04') return '자신의 역할은 변경할 수 없습니다.'
     if (error.status === NETWORK_ERROR_STATUS) {
-      return '변경 결과를 확인하지 못했습니다. 창을 닫고 검색을 눌러 현재 역할을 확인해 주세요.'
+      return '변경 결과를 확인하지 못했습니다. 창을 닫고 검색을 눌러 현재 값을 확인해 주세요.'
     }
   }
   return errorMessage(error, '사용자를 찾을 수 없습니다. 검색을 눌러 목록을 다시 불러와 주세요.')
@@ -214,18 +236,31 @@ function changeErrorText(error: unknown): string {
 
 async function save() {
   const user = target.value
-  if (!user || saving.value || selectedRole.value === user.role) return
+  if (!user || !canSave.value) return
   saving.value = true
   changeError.value = null
+  let limitSaved: string | null = null
   try {
-    await changeUserRole(user.userId, selectedRole.value)
-    notice.value = `${user.name}님의 역할을 ‘${ROLE_LABEL[selectedRole.value]}’로 변경했습니다. 해당 사용자는 다시 로그인해야 합니다.`
+    // 로그인을 끝내지 않는 상한을 먼저 바꿉니다. 역할 변경이 실패해도 다시 저장하면 역할만 보냅니다.
+    if (limitChanged.value) {
+      await changeUserProjectLimit(user.userId, limitValue.value)
+      limitSaved = `프로젝트 상한을 ${limitValue.value}개로`
+      target.value = { ...user, projectLimit: limitValue.value }
+    }
+    if (roleChanged.value) {
+      await changeUserRole(user.userId, selectedRole.value)
+      const role = `역할을 ‘${ROLE_LABEL[selectedRole.value]}’로`
+      notice.value = `${user.name}님의 ${limitSaved ? `${limitSaved}, ` : ''}${role} 변경했습니다. 해당 사용자는 다시 로그인해야 합니다.`
+    } else {
+      notice.value = `${user.name}님의 ${limitSaved} 변경했습니다. 다음 프로젝트 등록부터 적용됩니다.`
+    }
     target.value = null
     await loadList()
   } catch (error) {
     // 409(마지막 관리자 등)는 대화상자를 닫고 위쪽에 알린 뒤 다시 불러옵니다(api.md §4).
     if (error instanceof ApiError && error.status === 409) {
       target.value = null
+      if (limitSaved) notice.value = `${user.name}님의 ${limitSaved} 변경했습니다.`
       conflict.value =
         error.code === 'ERR-USER-05'
           ? '마지막 관리자의 역할은 변경할 수 없습니다. 다른 사용자를 먼저 관리자로 지정해 주세요.'
@@ -233,54 +268,8 @@ async function save() {
       await loadList()
       return
     }
-    changeError.value = changeErrorText(error)
-  } finally {
-    saving.value = false
-  }
-}
-
-// 프로젝트 상한(USER-06)은 역할과 달리 로그인을 끝내지 않으므로 본인 계정도 바꿀 수 있습니다.
-const limitTarget = ref<ManagedUser | null>(null)
-const limitDraft = ref<number | string>('')
-const limitError = ref<string | null>(null)
-
-const limitValue = computed(() =>
-  typeof limitDraft.value === 'number' ? limitDraft.value : Number.NaN,
-)
-const limitValid = computed(
-  () =>
-    Number.isInteger(limitValue.value) &&
-    limitValue.value >= PROJECT_LIMIT_MIN &&
-    limitValue.value <= PROJECT_LIMIT_MAX,
-)
-
-function openLimitChange(user: ManagedUser) {
-  limitTarget.value = user
-  limitDraft.value = user.projectLimit
-  limitError.value = null
-  notice.value = null
-  conflict.value = null
-}
-
-function onLimitDialogOpen(open: boolean) {
-  if (!open && !saving.value) limitTarget.value = null
-}
-
-async function saveLimit() {
-  const user = limitTarget.value
-  if (!user || saving.value || !limitValid.value || limitValue.value === user.projectLimit) return
-  saving.value = true
-  limitError.value = null
-  try {
-    await changeUserProjectLimit(user.userId, limitValue.value)
-    notice.value = `${user.name}님의 프로젝트 상한을 ${limitValue.value}개로 변경했습니다. 다음 프로젝트 등록부터 적용됩니다.`
-    limitTarget.value = null
-    await loadList()
-  } catch (error) {
-    limitError.value =
-      error instanceof ApiError && error.status === NETWORK_ERROR_STATUS
-        ? '변경 결과를 확인하지 못했습니다. 창을 닫고 검색을 눌러 현재 상한을 확인해 주세요.'
-        : errorMessage(error, '사용자를 찾을 수 없습니다. 검색을 눌러 목록을 다시 불러와 주세요.')
+    changeError.value = `${limitSaved ? '프로젝트 상한은 변경했습니다. ' : ''}${changeErrorText(error)}`
+    if (limitSaved) void loadList()
   } finally {
     saving.value = false
   }
@@ -417,25 +406,16 @@ async function saveLimit() {
         <template #cell-createdAt="{ row }">
           <span class="x-fc--secondary">{{ formatDate(row.createdAt) }}</span>
         </template>
+        <template #header-actions><span class="sr-only">작업</span></template>
         <template #cell-actions="{ row }">
-          <div class="user-table__actions">
-            <x-button
-              size="small"
-              :icon="isSelf(row) ? 'lock-keyhole-circle' : undefined"
-              :text="isSelf(row) ? '본인 계정' : '역할 변경'"
-              :disabled="isSelf(row) || loading || saving"
-              :aria-label="`${row.name} 역할 변경`"
-              :title="isSelf(row) ? '자신의 역할은 변경할 수 없습니다.' : undefined"
-              @click="openChange(row)"
-            />
-            <x-button
-              size="small"
-              text="상한 변경"
-              :disabled="loading || saving"
-              :aria-label="`${row.name} 프로젝트 상한 변경`"
-              @click="openLimitChange(row)"
-            />
-          </div>
+          <x-icon-button
+            icon="edit-01"
+            shape="borderless"
+            size="small"
+            :label="`${row.name} 수정`"
+            :disabled="loading || saving"
+            @click="openEdit(row)"
+          />
         </template>
         <template #empty>
           {{
@@ -457,73 +437,43 @@ async function saveLimit() {
     </x-box>
   </SectionCard>
 
-  <x-modal
-    :open="target !== null"
-    alert
-    title="사용자 역할 변경"
-    size="medium"
-    :closable="false"
-    @update:open="onDialogOpen"
-  >
-    <x-box contents-gap="medium">
-      <p class="x-fc--secondary">
-        <b class="x-fc--base">{{ target?.name }}</b
-        >님에게 부여할 역할을 선택하세요.
-      </p>
-      <div v-if="target" class="role-change">
-        <p class="role-change__account x-fc--secondary">
-          <span class="hp-break">{{ target.email }}</span>
+  <x-modal :open="target !== null" title="사용자 수정" size="medium" @update:open="onDialogOpen">
+    <x-box v-if="target" contents-gap="medium">
+      <div class="role-change">
+        <p class="role-change__account">
+          <b>{{ target.name }}</b>
           <x-badge
             size="small"
             :color="providerBadge(target).color"
             :text="providerBadge(target).label"
           />
         </p>
-        <p class="role-change__roles">
+        <p class="role-change__email hp-break x-fc--secondary">{{ target.email }}</p>
+      </div>
+
+      <x-form-item label="역할">
+        <x-box contents-gap="xsmall">
+          <x-radio-field
+            :model-value="selectedRole"
+            :items="roleItems"
+            vertical
+            :disabled="saving || isSelf(target)"
+            aria-label="역할"
+            @update:model-value="selectRole"
+          />
+          <p v-if="isSelf(target)" class="x-fc--tertiary">자신의 역할은 변경할 수 없습니다.</p>
+        </x-box>
+      </x-form-item>
+      <p v-if="roleChanged" class="user-notice user-notice--warning">
+        <span>
           {{ ROLE_LABEL[target.role] }}
           <x-icon icon="arrow-right" size="xs" label="변경 후" />
-          <b>{{ ROLE_LABEL[selectedRole] }}</b>
-        </p>
-      </div>
-      <x-radio-field
-        :model-value="selectedRole"
-        :items="roleItems"
-        vertical
-        :disabled="saving"
-        aria-label="새 역할"
-        @update:model-value="selectRole"
-      />
-      <p class="user-notice user-notice--warning">
-        변경하면 대상 사용자의 기존 로그인이 종료됩니다. 새 역할을 사용하려면 다시 로그인해야
-        합니다.
+          <b>{{ ROLE_LABEL[selectedRole] }}</b
+          >(으)로 바꾸면 대상 사용자의 기존 로그인이 종료됩니다. 새 역할을 사용하려면 다시
+          로그인해야 합니다.
+        </span>
       </p>
-      <p v-if="changeError" class="x-fc--error" role="alert">{{ changeError }}</p>
-    </x-box>
-    <template #action>
-      <x-button text="취소" :disabled="saving" @click="onDialogOpen(false)" />
-      <x-button
-        shape="solid"
-        color="primary"
-        :text="saving ? '변경 중…' : '역할 변경 적용'"
-        :disabled="saving || selectedRole === target?.role"
-        @click="save"
-      />
-    </template>
-  </x-modal>
 
-  <x-modal
-    :open="limitTarget !== null"
-    alert
-    title="프로젝트 상한 변경"
-    size="medium"
-    :closable="false"
-    @update:open="onLimitDialogOpen"
-  >
-    <x-box contents-gap="medium">
-      <p class="x-fc--secondary">
-        <b class="x-fc--base">{{ limitTarget?.name }}</b
-        >님이 담당할 수 있는 프로젝트(폐기되지 않은 앱) 개수를 정하세요. 기본은 5개입니다.
-      </p>
       <x-form-item label="프로젝트 상한">
         <x-text-field
           v-model="limitDraft"
@@ -532,27 +482,28 @@ async function saveLimit() {
           :maxlength="3"
           aria-label="프로젝트 상한"
           :disabled="saving"
-          :helper-text="`${PROJECT_LIMIT_MIN}~${PROJECT_LIMIT_MAX}개`"
-          @enter="saveLimit"
+          :helper-text="`담당할 수 있는 프로젝트(폐기되지 않은 앱) 개수입니다. ${PROJECT_LIMIT_MIN}~${PROJECT_LIMIT_MAX}개, 기본은 5개입니다.`"
+          @enter="save"
         />
       </x-form-item>
-      <p class="user-notice user-notice--warning">
-        이미 담당한 프로젝트는 그대로 두고, 다음 프로젝트 등록부터 적용됩니다. 상한보다 많이
-        담당하고 있으면 상한 아래로 정리해야 새로 만들 수 있습니다.
-      </p>
       <p v-if="limitDraft !== '' && !limitValid" class="x-fc--error" role="alert">
         {{ PROJECT_LIMIT_MIN }}~{{ PROJECT_LIMIT_MAX }} 사이의 숫자를 입력하세요.
       </p>
-      <p v-if="limitError" class="x-fc--error" role="alert">{{ limitError }}</p>
+      <p v-else-if="limitChanged" class="user-notice user-notice--warning">
+        이미 담당한 프로젝트는 그대로 두고, 다음 프로젝트 등록부터 적용됩니다. 상한보다 많이
+        담당하고 있으면 상한 아래로 정리해야 새로 만들 수 있습니다.
+      </p>
+
+      <p v-if="changeError" class="x-fc--error" role="alert">{{ changeError }}</p>
     </x-box>
     <template #action>
-      <x-button text="취소" :disabled="saving" @click="onLimitDialogOpen(false)" />
+      <x-button text="취소" :disabled="saving" @click="onDialogOpen(false)" />
       <x-button
         shape="solid"
         color="primary"
-        :text="saving ? '변경 중…' : '상한 변경 적용'"
-        :disabled="saving || !limitValid || limitValue === limitTarget?.projectLimit"
-        @click="saveLimit"
+        :text="saving ? '저장 중…' : '저장'"
+        :disabled="!canSave"
+        @click="save"
       />
     </template>
   </x-modal>
@@ -611,23 +562,17 @@ async function saveLimit() {
   gap: var(--x-spacing-sm);
   font-weight: 600;
 }
-.user-table__actions {
-  display: flex;
-  justify-content: center;
-  gap: var(--x-spacing-sm);
-}
 .role-change {
   padding: var(--x-spacing-md) var(--x-spacing-lg);
   border-radius: var(--x-radius-lg);
   background: var(--x-color-bg-secondary);
 }
-.role-change__account,
-.role-change__roles {
+.role-change__account {
   display: flex;
   align-items: center;
   gap: var(--x-spacing-sm);
 }
-.role-change__roles {
+.role-change__email {
   margin-top: var(--x-spacing-xs);
 }
 

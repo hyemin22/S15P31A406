@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { useMediaQuery } from '@vueuse/core'
 import {
   accountUrl,
   loadProfile,
@@ -28,7 +29,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'activity',
     routeNames: ['service-list', 'service-detail'],
   },
-  { label: '앱 관리', to: '/apps', icon: 'layout-grid-01', routeNames: ['app-management'] },
   {
     label: '데이터 소스',
     to: '/data-sources',
@@ -48,14 +48,29 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'notification-text',
     routeNames: ['rules'],
   },
-  // 헤더 알림 버튼과 같은 화면입니다. 읽지 않은 수는 헤더 배지에만 보여 줍니다.
-  { label: '알림', to: '/notifications', icon: 'bell-01', routeNames: ['notifications'] },
+  // 관리자 알림 보내기(NOTI-05). 내 알림은 배포 포털에 있고 헤더 알림 버튼으로 갑니다.
+  {
+    label: '알림 보내기',
+    to: '/notifications/send',
+    icon: 'send-01',
+    routeNames: ['notification-send'],
+  },
 ]
 
 const route = useRoute()
 
 function isActive(item: NavItem): boolean {
   return typeof route.name === 'string' && item.routeNames.includes(route.name)
+}
+
+// 메뉴 글자가 숨는 폭(1280px 미만)에서는 마우스를 올리거나 포커스하면 메뉴 이름을 팝오버로 보여 줍니다(S15P31A406-497).
+// 아이콘 세로 메뉴(768px 이상)는 오른쪽, 가로 메뉴(768px 미만)는 아래로 띄웁니다. 값은 아래 CSS 미디어 쿼리와 같습니다.
+const iconOnly = useMediaQuery('(max-width: 1279px)')
+const vertical = useMediaQuery('(min-width: 768px)')
+const popoverDirection = computed(() => (vertical.value ? 'right' : 'bottom'))
+/** 팝오버(x-tooltip)를 붙일 메뉴 항목의 id */
+function itemId(item: NavItem): string {
+  return `app-lnb${item.to.replace(/\//g, '-')}`
 }
 
 // 헤더 알림 배지. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 화면의 갱신 주기와 같음).
@@ -74,9 +89,16 @@ const bellLabel = computed(() => {
   return unreadCount.value ? `알림, 읽지 않은 알림 ${unreadCount.value}개` : '알림'
 })
 
-// 사용자 메뉴. 배포 포털 헤더와 같이 이름·역할(누르면 포털의 내 정보)과 로그아웃을 둡니다.
+// 사용자 메뉴. 배포 포털 헤더와 같이 내 정보(누르면 포털의 내 정보)와 로그아웃을 둡니다.
+// 오른쪽 버튼은 화면 폭과 관계없이 아이콘만 두고, 이름·역할은 팝오버와 화면 읽기용 이름으로 알려 줍니다(S15P31A406-497).
 const profile = ref<Profile | null>(null)
+const who = computed(() =>
+  profile.value ? `${profile.value.name} · ${roleName(profile.value.role)}` : '',
+)
 const account = accountUrl()
+// 내 알림은 배포 포털 화면입니다. 포털 주소가 없으면(로컬 npm run dev) 링크 없이 읽지 않은 수만 보여 줍니다.
+const portalNotifications = portalPageUrl('/notifications')
+const accountLabel = computed(() => (account ? `내 정보(${who.value})` : who.value))
 // 포털 전환(S15P31A406-388). 관리자는 헤더 오른쪽 버튼으로 배포 포털의 앱 스토어로 옮겨 갑니다(포털 주소가 있을 때만).
 const portalHome = computed(() => (profile.value?.role === 'ADMIN' ? portalPageUrl('/apps') : null))
 const loggingOut = ref(false)
@@ -115,73 +137,83 @@ watch(
         <span class="app-gnb__service">운영 관리</span>
       </RouterLink>
       <div class="app-gnb__end">
-        <a
-          v-if="portalHome"
-          :href="portalHome"
-          class="app-gnb__item app-gnb__switch"
-          aria-label="배포 포털로 전환"
-          title="배포 포털로 전환"
-          data-testid="switch-portal"
-        >
-          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
-            >배포 포털</span
+        <!-- 버튼 이름은 aria-label과, 마우스를 올리거나 포커스하면 아래에 뜨는 팝오버(x-tooltip)로 알립니다(S15P31A406-497).
+             오른쪽 끝에 몰린 버튼이라 팝오버 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다. -->
+        <template v-if="portalHome">
+          <a
+            id="app-gnb-switch"
+            :href="portalHome"
+            class="app-gnb__item app-gnb__switch"
+            aria-label="배포 포털로 전환"
+            data-testid="switch-portal"
           >
-        </a>
-        <RouterLink
-          :to="{ name: 'notifications' }"
+            <x-icon icon="switch-horizontal" size="sm-md" />
+          </a>
+          <x-tooltip target-id="app-gnb-switch" content="배포 포털로 전환" direction="bottom-end" />
+        </template>
+        <component
+          :is="portalNotifications ? 'a' : 'span'"
+          id="app-gnb-bell"
+          :href="portalNotifications ?? undefined"
+          :role="portalNotifications ? undefined : 'img'"
           :aria-label="bellLabel"
-          :title="bellLabel"
-          :aria-current="route.name === 'notifications' ? 'page' : undefined"
           class="app-gnb__item app-gnb__bell"
-          :class="{ 'app-gnb__item--current': route.name === 'notifications' }"
         >
           <x-icon icon="bell-01" size="sm-md" />
           <span v-if="unreadBadge" class="app-gnb__badge" aria-hidden="true">
             {{ unreadBadge }}
           </span>
-        </RouterLink>
+        </component>
+        <x-tooltip target-id="app-gnb-bell" :content="bellLabel" direction="bottom-end" />
         <template v-if="profile">
           <component
             :is="account ? 'a' : 'span'"
+            id="app-gnb-account"
             :href="account ?? undefined"
             class="app-gnb__item app-gnb__account"
-            :aria-label="account ? '내 정보' : undefined"
+            :role="account ? undefined : 'img'"
+            :aria-label="accountLabel"
           >
-            <x-icon icon="user-01" size="sm-md" />
-            <span class="app-gnb__profile"
-              ><span class="app-gnb__name">{{ profile.name }}</span
-              ><span class="app-gnb__role">{{ roleName(profile.role) }}</span></span
-            >
+            <x-icon icon="user-02" size="sm-md" />
           </component>
+          <x-tooltip target-id="app-gnb-account" :content="accountLabel" direction="bottom-end" />
           <button
+            id="app-gnb-logout"
             type="button"
             class="app-gnb__item app-gnb__logout"
             aria-label="로그아웃"
             :disabled="loggingOut"
             @click="signOut"
           >
-            <x-icon icon="log-out-01" size="sm" /><span class="app-gnb__logout-text">로그아웃</span>
+            <x-icon icon="log-out-01" size="sm-md" />
           </button>
+          <x-tooltip target-id="app-gnb-logout" content="로그아웃" direction="bottom-end" />
         </template>
       </div>
     </header>
 
     <nav aria-label="주 메뉴" class="app-lnb">
       <div class="app-lnb__group">운영</div>
-      <RouterLink
-        v-for="item in NAV_ITEMS"
-        :key="item.to"
-        :to="item.to"
-        :aria-current="isActive(item) ? 'page' : undefined"
-        :title="item.label"
-        class="app-lnb__item"
-        :class="{ 'app-lnb__item--current': isActive(item) }"
-      >
-        <x-icon :icon="item.icon" size="sm-md" />
-        <!-- 가로 메뉴(768px 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
-             앱 관리 · 데이터 소스가 더해져(S15P31A406-306) 글자를 다 보이려면 약 800px이 필요하므로 배포 포털처럼 768px을 기준으로 합니다. -->
-        <span class="app-lnb__label">{{ item.label }}</span>
-      </RouterLink>
+      <template v-for="item in NAV_ITEMS" :key="item.to">
+        <RouterLink
+          :id="itemId(item)"
+          :to="item.to"
+          :aria-current="isActive(item) ? 'page' : undefined"
+          class="app-lnb__item"
+          :class="{ 'app-lnb__item--current': isActive(item) }"
+        >
+          <x-icon :icon="item.icon" size="sm-md" />
+          <!-- 가로 메뉴(768px 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
+               앱 관리 · 데이터 소스가 더해져(S15P31A406-306) 글자를 다 보이려면 약 800px이 필요하므로 배포 포털처럼 768px을 기준으로 합니다. -->
+          <span class="app-lnb__label">{{ item.label }}</span>
+        </RouterLink>
+        <x-tooltip
+          v-if="iconOnly"
+          :target-id="itemId(item)"
+          :content="item.label"
+          :direction="popoverDirection"
+        />
+      </template>
     </nav>
 
     <main class="app-main">
@@ -250,13 +282,15 @@ watch(
   min-width: 0;
   margin-left: auto;
 }
+/* 오른쪽 아이콘 버튼(전환 · 알림 · 내 정보 · 로그아웃): 32px 정사각형 · 20px 아이콘 · 4px 간격으로 맞춥니다(배포 포털 헤더와 같음). */
 .app-gnb__item {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--x-spacing-sm);
-  height: var(--x-size-base-lg);
-  padding: 0 var(--x-spacing-sm);
+  justify-content: center;
+  width: var(--x-size-base-md);
+  height: var(--x-size-base-md);
+  padding: 0;
   border: 0;
   border-radius: var(--x-radius-sm);
   background: transparent;
@@ -274,14 +308,11 @@ watch(
 }
 .app-gnb__bell {
   position: relative;
-  justify-content: center;
-  width: var(--x-size-base-lg);
-  padding: 0;
 }
 .app-gnb__badge {
   position: absolute;
-  top: 2px;
-  right: 0;
+  top: calc(-1 * var(--x-spacing-2xs));
+  right: calc(-1 * var(--x-spacing-xs));
   display: grid;
   place-items: center;
   min-width: 18px;
@@ -294,40 +325,9 @@ watch(
   font-weight: 700;
   line-height: 1;
 }
-.app-gnb__account {
-  min-width: 0;
-  cursor: pointer;
-}
-span.app-gnb__account {
+span.app-gnb__account,
+span.app-gnb__bell {
   cursor: default;
-}
-.app-gnb__profile {
-  display: none;
-  min-width: 0;
-  flex-direction: column;
-}
-.app-gnb__name {
-  overflow: hidden;
-  color: var(--x-color-fg-on-dark);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.app-gnb__role {
-  color: var(--x-color-fg-on-dark-secondary);
-  font-size: 12px;
-  line-height: 16px;
-}
-.app-gnb__logout,
-.app-gnb__switch {
-  font-size: 13px;
-  font-weight: 500;
-}
-.app-gnb__logout-text,
-.app-gnb__switch-text {
-  display: none;
 }
 
 /* ── LNB: 768px 미만은 가로 한 줄 아이콘 메뉴 ── */
@@ -399,17 +399,7 @@ span.app-gnb__account {
   color: var(--x-color-fg-error);
 }
 
-@media (min-width: 640px) {
-  .app-gnb__profile {
-    display: flex;
-  }
-  .app-gnb__logout-text,
-  .app-gnb__switch-text {
-    display: inline;
-  }
-}
-
-/* 768~1279px는 왼쪽 메뉴를 아이콘만 있는 세로 줄로 접어 본문 폭을 넓힙니다. 메뉴 이름은 title과 화면 읽기용 글자로 남습니다.
+/* 768~1279px는 왼쪽 메뉴를 아이콘만 있는 세로 줄로 접어 본문 폭을 넓힙니다. 메뉴 이름은 팝오버(x-tooltip)와 화면 읽기용 글자로 남습니다.
    1280px부터 메뉴 이름을 함께 보입니다. */
 @media (min-width: 768px) {
   .app-shell {

@@ -4,7 +4,7 @@ import kr.co.gscode.rag.review.FeatureEvidence
 import kr.co.gscode.rag.review.SecurityTopic
 
 /**
- * 기획서 보안 검토의 추출·판정 프롬프트입니다(ADR 0044 결정 3·4, ADR 0046).
+ * 기획서 보안 검토의 추출·판정 프롬프트입니다(ADR 0044 결정 3·4, ADR 0048).
  * 기획서와 정책 조각은 자료로만 넘기고, 그 안의 지시를 따르지 않게 시스템 지시에 적습니다. 출력은 JSON 객체 하나입니다.
  */
 internal object PlanSecurityPrompts {
@@ -34,7 +34,7 @@ internal object PlanSecurityPrompts {
     val JUDGE_SYSTEM =
         """
         너는 사내 보안 정책 문서 조각만 근거로 업무 앱 기획의 보안 위험을 검토하는 보조자다.
-        결과는 공개를 막지 않는 참고 의견이며, 승인자와 개발자가 읽는다.
+        결과는 공개를 자동으로 막지 않으며, 승인자와 개발자가 읽고 판단한다.
 
         규칙:
         1. 기능마다 주어진 사실과 정책 조각만 본다. 조각에 없는 기준이나 일반 상식으로 의견을 내지 않는다.

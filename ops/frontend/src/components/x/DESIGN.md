@@ -150,7 +150,7 @@ components:
     typography: "{typography.button-md}"
     rounded: "{rounded.sm}"              # 실측 4px
     height: 28px                         # 실측 (medium·small 공통)
-    padding: 0 12px                      # 실측 medium. small은 0 8px, 왼쪽 아이콘이 있으면 0 12px 0 8px
+    padding: 0 12px                      # 실측 medium. small은 0 8px. 아이콘이 있어도 좌우가 같다 (S15P31A406-497)
   button-border-hover:
     backgroundColor: "{colors.button-hover-bg}"
   button-border-primary:
@@ -523,7 +523,8 @@ CSS 변수는 3단계다. 화면 코드에서는 **시맨틱 변수만** 쓴다.
 
 - 기본 border 버튼의 테두리는 검정 30% 투명(`#0000004d`), 누르면 70%, hover 배경은 `#f1f1f1`.
 - color를 준 border 버튼은 글자와 테두리가 같은 색이다. disabled는 글자·테두리 `#dadada`, solid disabled는 배경 `#e8e8e8` + 글자 `#9a9a9a` (실측).
-- 좌우 padding (실측): border 12px(primary는 15px), solid 20px, small 8px, 왼쪽 아이콘이 있으면 왼쪽 8px.
+- 좌우 padding (실측): border 12px(primary는 15px), solid 20px, small 8px(solid small은 12px).
+- 아이콘이 있어도(앞쪽 `icon`·뒤쪽 `trailing-icon` 모두) 좌우 padding이 같다 (사용자 결정, S15P31A406-497). 실측 화면은 왼쪽 아이콘이 있으면 왼쪽만 8px로 줄였지만 따르지 않는다.
 - hyperlink는 `#4482ff` 14px/400 (실측).
 - 한 영역의 주요 행동 1개만 `shape="solid" color="primary"`로 쓰고, 나머지는 기본 `border`. (샘플 화면 6개 모두 이 패턴)
 
@@ -541,7 +542,7 @@ CSS 변수는 3단계다. 화면 코드에서는 **시맨틱 변수만** 쓴다.
 | `x-auto-multi-dropdown` | 자동완성 다중 선택 | `select-all`, `apply-btn`, `ignore-case` |
 | `x-auto-complete` | 텍스트 입력 + 목록 제안 | `items`, `no-select` (TODO: 가이드 미수령) |
 | `x-tree-dropdown` | 트리 선택 | `items`(트리 데이터), `mode="multi"` (TODO: 가이드 미수령) |
-| `x-drop-holder` | 임의 트리거 + 메뉴 목록 | `items`, `@click-menu`, `show-selected`, default 슬롯 `{opened}` |
+| `x-drop-holder` | 임의 트리거 + 메뉴 목록 | `items`, `@click-menu`, `show-selected`, `align`, `side`(이 저장소 추가, 펼칠 쪽), default 슬롯 `{opened}` |
 | `x-checkbox` | 체크 하나 | `text`, `shape`(`basic` · `circle`), `indeterminate`, `true-value` / `false-value` |
 | `x-checkbox-field` | 체크박스 그룹 (다중) | `items`, `vertical`, `essential` |
 | `x-radio` | 라디오 하나 | `text`, `toggle`(다시 클릭 시 해제) |

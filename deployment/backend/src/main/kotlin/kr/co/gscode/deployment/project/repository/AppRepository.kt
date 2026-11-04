@@ -79,7 +79,6 @@ interface AppRepository : JpaRepository<App, Long> {
         SELECT a FROM App a
         WHERE a.status IN :statuses
           AND a.category IN :categories
-          AND (:dataSourceId IS NULL OR EXISTS (SELECT d FROM AppDataSource d WHERE d.app = a AND d.dataSource.id = :dataSourceId))
           AND (LOWER(a.name) LIKE :pattern ESCAPE '!'
                OR a.domain LIKE :pattern ESCAPE '!'
                OR LOWER(COALESCE(a.description, '')) LIKE :pattern ESCAPE '!')
@@ -92,8 +91,50 @@ interface AppRepository : JpaRepository<App, Long> {
         categories: Collection<AppCategory>,
         pattern: String,
         pageable: Pageable,
-        dataSourceId: Long? = null,
     ): Page<App>
+
+    /**
+     * PROJ-07 비슷한 앱 검색. [memberId]가 지금 열 수 있는 앱만 이름·ID순으로 [limit]개까지 고릅니다(S15P31A406-510).
+     * 담당 앱은 상태와 상관없이(폐기 제외) 보고, 남의 앱은 운영 주소가 열린 앱(운영 중이고 공개 이미지가 있음) 가운데
+     * 유효 공개 범위(`app_access_publish_request`)가 사내 전체이거나 회원의 부서·회원 ID가 범위에 있을 때만 봅니다.
+     * 인증 서버가 운영 주소를 여는 기준(AppAccessPolicy.authorize)과 같고, 승인자·관리자 권한으로 넓히지 않습니다.
+     * 그래서 개발 중·중지된 남의 앱과 범위 밖 일부 공개 앱은 기획 참고 자료로 나오지 않습니다.
+     * [pattern]은 [search]와 같고, [category]·[dataSourceId]가 null이면 거르지 않습니다.
+     */
+    @Query(
+        value = """
+        SELECT a.app_id FROM app a
+        LEFT JOIN publish_request r ON r.publish_request_id = app_access_publish_request(a.app_id)
+        WHERE a.status <> 'DISPOSED'
+          AND (CAST(:category AS text) IS NULL OR a.category::text = CAST(:category AS text))
+          AND (CAST(:dataSourceId AS bigint) IS NULL OR EXISTS (
+               SELECT 1 FROM app_data_source d WHERE d.app_id = a.app_id AND d.data_source_id = CAST(:dataSourceId AS bigint)))
+          AND (LOWER(a.name) LIKE :pattern ESCAPE '!'
+               OR a.domain LIKE :pattern ESCAPE '!'
+               OR LOWER(COALESCE(a.description, '')) LIKE :pattern ESCAPE '!')
+          AND (a.owner_id = :memberId
+               OR (a.status = 'OPERATING' AND a.deploy_image_name IS NOT NULL
+                   AND (COALESCE(r.access_company_wide, true)
+                        OR EXISTS (SELECT 1 FROM publish_request_access_department ad JOIN member m ON m.member_id = :memberId
+                                   WHERE ad.publish_request_id = r.publish_request_id AND ad.department = m.department)
+                        OR EXISTS (SELECT 1 FROM publish_request_access_member am
+                                   WHERE am.publish_request_id = r.publish_request_id AND am.member_id = :memberId))))
+        ORDER BY a.name, a.app_id
+        LIMIT :limit
+        """,
+        nativeQuery = true,
+    )
+    fun findSimilarIds(
+        memberId: Long,
+        category: String?,
+        dataSourceId: Long?,
+        pattern: String,
+        limit: Int,
+    ): List<Long>
+
+    /** 고른 앱을 담당 현업자와 함께 읽습니다. 순서는 정하지 않습니다. */
+    @EntityGraph(attributePaths = ["owner"])
+    fun findAllWithOwnerByIdIn(ids: Collection<Long>): List<App>
 
     /**
      * PROJ-11 관리자 전체 앱 목록. [pattern]은 이름·도메인·담당 현업자 이름을 소문자로 바꿔 LIKE로 비교합니다([search]와 같은 이스케이프).
