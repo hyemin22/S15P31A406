@@ -839,12 +839,13 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 > 운영 상태(2026-11-04): 차트에 설정 통로만 만들었고 운영에서는 꺼져 있습니다(`rag.enabled: false`, `secrets.deployment.ragLlmApiKey: false`). 아래 1~5를 하지 않았습니다.
 
-배포 플랫폼이 공개 요청의 기획서를 정책 문서와 비교해 보안 검토 의견을 남기게 합니다([ADR 0044](../02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md), [ADR 0046](../02-architecture/adr/0046-governance-rag-advisory-review-openai-compatible-llm.md)). 검토는 참고 의견이라 공개 요청을 막지 않습니다. 끄면 공개 요청은 검토 없이 받고, 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
+배포 플랫폼이 공개 요청을 저장하기 전에 기획서를 정책 문서와 비교해 보안 검사하고, 결과를 공개 요청에 남기게 합니다([ADR 0044](../02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md), [ADR 0047](../02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md), [ADR 0048](../02-architecture/adr/0048-governance-rag-openai-compatible-llm.md)). FAIL이어도 공개 요청은 받고 승인자가 판단합니다. 끄면 공개 요청은 검사 없이 받고, 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
 
-- **외부 전송**: 기본 판정 LLM 주소(`https://ollama.com/v1`, Ollama 클라우드)를 쓰면 기획서 내용과 정책 문서 조각이 외부 서비스로 나갑니다. 회사 데이터 반출 기준을 멘토·보안 담당과 확인하기 전에는 운영에서 켜지 않습니다(ADR 0046 「영향」).
+- **외부 전송**: 기본 판정 LLM 주소(`https://ollama.com/v1`, Ollama 클라우드)를 쓰면 기획서 내용과 정책 문서 조각이 외부 서비스로 나갑니다. 회사 데이터 반출 기준을 멘토·보안 담당과 확인하기 전에는 운영에서 켜지 않습니다(ADR 0048 「영향」).
+- **판정 LLM 장애**: 켜 둔 동안 판정 LLM이 멈추거나 key가 만료되면 공개 요청이 모두 ERR-RAG-06으로 거절됩니다(ADR 0047 결정 3). 장애가 길어지면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다.
 - **메모리**: 켜면 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 더 씁니다. 그래서 차트는 배포 백엔드에만 힙을 768MB(`-Xmx`, 끌 때와 같은 크기)로 고정하고, 메모리 요청량을 640Mi에서 1200Mi로, 한도를 1Gi에서 1600Mi로 늘립니다(값 `rag.heap`·`rag.resources`, ADR 0044 결정 9). platform 노드에 자리가 없으면 Cluster Autoscaler가 노드를 늘리므로 비용이 늘 수 있습니다.
 
-1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-request-security-review.md)(`publish_request.rag_result`)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
+1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-review-results.md)(`publish_request.trivy_result`·`rag_result`, S15P31A406-76)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
 2. **key 등록**: 판정 LLM의 API key를 10-5 「2) 나머지 값 등록」처럼 화면·셸 기록에 남지 않게 넣습니다. 값이 없는 채로 켜면 ExternalSecret `deployment-env`가 실패해 배포 백엔드가 뜨지 못합니다.
 
    ```sh

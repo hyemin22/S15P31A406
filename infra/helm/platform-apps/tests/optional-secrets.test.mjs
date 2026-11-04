@@ -46,7 +46,7 @@ const deploymentKeys = {
   argocdWebhookToken: ['ARGOCD_WEBHOOK_TOKEN', 'deployment/argocd-webhook-token'],
   // 썸네일 자동 촬영 토큰(ADR 0029) 서명 키. 인증 서버와 같은 SSM 값입니다.
   thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
-  // 거버넌스 RAG 판정 LLM key(ADR 0046).
+  // 거버넌스 RAG 판정 LLM key(ADR 0048).
   ragLlmApiKey: ['RAG_LLM_API_KEY', 'deployment/rag-llm-api-key'],
 }
 // SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.

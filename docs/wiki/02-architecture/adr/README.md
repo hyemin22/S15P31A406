@@ -62,3 +62,4 @@
 | [0045](0045-tray-host-and-pglite-local-runtime.md) | Windows 로컬 실행은 단일 Tray 본체가 관리하고 앱 개발 DB는 PGlite를 사용한다 | 💬 제안 (S15P31A406-460 설계·격리 검증) |
 | [0046](0046-launcher-download-ticket-cache.md) | 설치기는 단기 티켓으로 직접 다운로드하고 검증한 불변 릴리스를 캐시한다 | 💬 제안 (S15P31A406-500 구현·격리 검증) |
 | [0047](0047-app-build-lint-trivy-and-publish-review-results.md) | 확인용 배포 빌드에서 Lint·Trivy로 확실한 위반을 막고, 공개 요청 때 Trivy를 다시 돌려 거버넌스 RAG 결과와 함께 공개 요청에 남겨 승인자가 판단한다 | 💬 제안 (S15P31A406-505 설계, 0044 결정 1·2 일부 변경) |
+| [0048](0048-governance-rag-openai-compatible-llm.md) | 거버넌스 RAG의 판정 LLM은 OpenAI 호환 API로 연결하고, 당분간 Ollama 클라우드 모델을 쓴다 | 💬 제안 (S15P31A406-447, 0044 결정 4의 LLM 구현) |

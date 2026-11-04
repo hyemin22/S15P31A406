@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// 배포 플랫폼의 거버넌스 RAG 설정(ADR 0044·0046). rag.enabled로 켜고, 판정 LLM key는 Secret deployment-env로 따로 넣습니다.
+// 배포 플랫폼의 거버넌스 RAG 설정(ADR 0044·0048). rag.enabled로 켜고, 판정 LLM key는 Secret deployment-env로 따로 넣습니다.
 const chart = fileURLToPath(new URL('../', import.meta.url))
 const helm = process.env.HELM_BINARY || 'helm'
 const base = ['--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',

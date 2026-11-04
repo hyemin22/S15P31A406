@@ -145,8 +145,8 @@ livenessProbe:
 {{- end }}
 {{- end -}}
 
-{{/* 배포 플랫폼의 거버넌스 RAG(gscode.rag.*, ADR 0044·0046). rag.enabled가 기능 플래그이고, 켜면 판정 LLM 주소와 모델 이름을 넣습니다.
-     모델 이름이 비어 있으면 넣지 않아 검토는 모두 「검토하지 못함」으로 남습니다. 판정 LLM key는 비밀값이라 여기 넣지 않고
+{{/* 배포 플랫폼의 거버넌스 RAG(gscode.rag.*, ADR 0044·0047·0048). rag.enabled가 기능 플래그이고, 켜면 판정 LLM 주소와 모델 이름을 넣습니다.
+     모델 이름이 비어 있으면 넣지 않아, RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됩니다. 판정 LLM key는 비밀값이라 여기 넣지 않고
      Secret deployment-env(secrets.deployment.ragLlmApiKey)로 넣습니다. */}}
 {{- define "platform-apps.ragEnv" -}}
 {{- $r := .Values.rag -}}
