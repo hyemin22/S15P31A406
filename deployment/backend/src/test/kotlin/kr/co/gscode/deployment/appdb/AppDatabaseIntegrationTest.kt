@@ -91,6 +91,35 @@ class AppDatabaseIntegrationTest(
     }
 
     @Test
+    fun `공개 DB가 없는 중지된 앱의 테스트 DB는 중단 백업으로 만든다`() {
+        requirePgTools()
+        val service = service()
+        val appId = insertApp()
+        service.prepareApp(appId)
+        val dev = service.createTestDatabase(appId, "$appId-before-stop")
+        connect(dev.name, appId, AppDbEnv.DEV, AppDbAccount.ADMIN).use {
+            it.execute("CREATE TABLE items(id int PRIMARY KEY)")
+            it.execute("INSERT INTO items VALUES (1), (2)")
+        }
+        service.activate(dev.id)
+        val key = "stopped/$appId/998.dump"
+        val file = Files.createTempFile("stopped-dev-only-", ".dump")
+        try {
+            runtime().tools.dump(runtime().connector.endpoint(dev.name, AppDbNames.role(appId, AppDbEnv.DEV, AppDbAccount.ADMIN)), file)
+            backups.put(key, file)
+        } finally {
+            Files.deleteIfExists(file)
+        }
+        service.deleteApp(appId)
+        service.prepareApp(appId)
+
+        assertFailsWith<IllegalArgumentException> { service.createTestDatabase(appId, "$appId-other", "stopped/${appId + 1}/1.dump") }
+        val restored = service.createTestDatabase(appId, "$appId-after-stop", key)
+        assertEquals(AppDatabaseStatus.CREATING, repository().get(restored.id).status)
+        connect(restored.name, appId, AppDbEnv.DEV, AppDbAccount.RW).use { assertEquals(2, it.count("SELECT count(*) FROM items")) }
+    }
+
+    @Test
     fun `중단 DB 재예약도 용량 한도를 검사하고 실패하면 DROPPED 상태를 유지한다`() {
         val service = service()
         val appId = insertApp()
