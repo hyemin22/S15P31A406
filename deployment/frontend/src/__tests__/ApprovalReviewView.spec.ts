@@ -48,6 +48,19 @@ const PENDING: ApprovalDetail = {
   closedAt: null,
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
+  trivyResult: {
+    status: 'PASS',
+    scanId: null,
+    scannedAt: '2026-10-20T09:05:00+09:00',
+    trivyVersion: '0.58.0',
+    dbUpdatedAt: null,
+    summary: {},
+    findings: [],
+    buildUrl: null,
+    error: null,
+  },
+  ragResult: null,
+  approvalBlock: null,
 }
 
 function result(overrides: Partial<ReviewResult>): ReviewResult {

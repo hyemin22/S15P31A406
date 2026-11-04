@@ -58,7 +58,32 @@ interface JenkinsClient {
         job: String,
         request: ThumbnailCaptureTrigger,
     )
+
+    /** 공개 요청 보안 검사 Job([job])을 실행 대기열에 넣습니다(ADR 0047 결정 2). Job이 검사 결과를 HOOK-05로 보냅니다. */
+    fun triggerSecurityScan(
+        job: String,
+        request: SecurityScanTrigger,
+    )
 }
+
+/**
+ * 공개 요청 보안 검사 Job(`gscode-security-scan`)의 파라미터입니다(ADR 0047 결정 2). 이름은 infra/jenkins의 Job 정의와 맞춥니다.
+ * Job은 공개할 산출물과 그 커밋의 의존성 잠금 파일을 Trivy로 검사해 결과를 HOOK-05로 보냅니다.
+ */
+data class SecurityScanTrigger(
+    val publishRequestId: Long,
+    val projectId: Long,
+    /** 이 검사 실행의 ID(소문자 16진수 32자리)입니다. HOOK-05로 그대로 돌아옵니다. */
+    val scanId: String,
+    /** 공개할 산출물(`publish_request.image_name`, digest 고정)입니다. 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트입니다. */
+    val imageName: String,
+    /** `container` 또는 `static`입니다. */
+    val appKind: String,
+    /** GitLab 저장소 Clone 주소입니다. */
+    val repoUrl: String,
+    /** 공개할 산출물을 빌드한 커밋 SHA입니다. */
+    val gitRef: String,
+)
 
 /** 썸네일 촬영 Job의 파라미터입니다. 이름은 infra/jenkins/jobs/apps.groovy의 gscode-thumbnail과 맞춥니다. */
 class ThumbnailCaptureTrigger(

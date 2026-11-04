@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.AfterEach
@@ -243,8 +244,8 @@ class DeployManifestFlowTest(
     private fun insertPublishRequest(imageName: String): Long =
         queryForId(
             """
-            INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-            VALUES ($projectId, $ownerId, '$imageName', '첫 공개 배포') RETURNING publish_request_id
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+            VALUES ($projectId, $ownerId, '$imageName', '첫 공개 배포', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id
             """.trimIndent(),
         )
 
