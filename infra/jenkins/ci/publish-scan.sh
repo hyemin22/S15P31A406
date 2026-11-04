@@ -54,9 +54,7 @@ send_result() {
 
 # 검사하지 못한 결과(ERROR)를 만듭니다.
 error_result() {
-  jq -n --arg error "$1" --arg buildUrl "${BUILD_URL:-}" --arg scannedAt "$(date -Iseconds)" \
-    '{status: "ERROR", scannedAt: $scannedAt, trivyVersion: null, dbUpdatedAt: null, summary: {}, findings: [],
-      buildUrl: (if $buildUrl == "" then null else $buildUrl end), error: $error}' >"$RESULT"
+  trivy_error_result "$1" "${BUILD_URL:-}" >"$RESULT"
 }
 
 if [ "${1:-}" = error ]; then
@@ -102,19 +100,7 @@ scan() {
   local findings="$CI_STATE/trivy-findings.json"
   trivy_findings "${reports[@]}" >"$findings"
   trivy_version_json >"$CI_STATE/trivy-version.json" || fail "Trivy 버전 정보를 읽지 못했습니다."
-  # findings는 심각도 순으로 최대 TRIVY_MAX_FINDINGS건, summary는 자르기 전 전체 건수입니다.
-  jq -n --slurpfile findings "$findings" --slurpfile version "$CI_STATE/trivy-version.json" \
-    --argjson summary "$(trivy_summary "$findings")" --argjson max "$TRIVY_MAX_FINDINGS" \
-    --arg buildUrl "${BUILD_URL:-}" --arg scannedAt "$(date -Iseconds)" '
-    $findings[0] as $all
-    | {status: (if any($all[]; .blocking) then "FAIL" elif ($all | length) > 0 then "WARN" else "PASS" end),
-       scannedAt: $scannedAt,
-       trivyVersion: $version[0].Version,
-       dbUpdatedAt: $version[0].VulnerabilityDB.UpdatedAt,
-       summary: $summary,
-       findings: [$all[:$max][] | {id, severity, target, package, installedVersion, fixedVersion, title: (.title // .id), blocking}],
-       buildUrl: (if $buildUrl == "" then null else $buildUrl end),
-       error: null}' >"$RESULT"
+  trivy_result "$findings" "$CI_STATE/trivy-version.json" "${BUILD_URL:-}" >"$RESULT"
   log "취약점: $(jq -r '.summary | to_entries | map("\(.key) \(.value)건") | join(", ")' "$RESULT")"
 }
 

@@ -431,8 +431,8 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
 
 | ID | 가리키는 것 | 모양 | 원본 | 쓰는 API |
 | --- | --- | --- | --- | --- |
-| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 앱마다 최근 한 건은 DB `app.develop_deployment_id`([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10, DEP-16, PROJ-02·PROJ-08의 `latestDevDeployment` |
-| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, APR-01~04, APR-06, HOOK-05 |
+| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 앱마다 최근 한 건은 DB `app.develop_deployment_id`([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10, DEP-16, DEP-17, PROJ-02·PROJ-08의 `latestDevDeployment` |
+| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, DEP-18, APR-01~04, APR-06, HOOK-05 |
 
 - 공개 배포는 승인 시점에 개발 pod를 승격할 뿐 따로 배포를 실행하지 않으므로([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)) `deploymentId`가 없습니다.
 - 공개 심사를 `app_id`로 가리키지 않습니다. 한 앱에는 심사 기록(보완 요청, 취소, 업데이트, 지난 반려)이 쌓이고, 승인자가 본 요청과 다른 요청이 처리되면 안 되기 때문입니다.
@@ -646,6 +646,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. 앱 DB를 쓰는 앱은 `PROMOTING`·`PROMOTION_FAILED`와 `promotionStep`·`promotionError`(MCP 설명에도 적음, [앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 기획서 보안 검사 요약 `ragResult`(DEP-02와 같은 모양)도 담는다. |
 | DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). 공개된 버전과 같은 버전이면 빈 목록이다(MCP 설명에도 적음, S15P31A406-423). |
 | DEP-16 | 확인용 배포 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자, 관리자 | 선택 | `cancel_dev_deploy` | 빌드 중인 확인용 배포의 Jenkins 실행을 멈추고 `CANCELED`로 둔다. 이미 끝났으면 멈추지 않고 실제 결과로 바로잡아 돌려준다(웹훅 누락 복구). 확인용 주소에 반영 중이면 ERR-DEP-12. 응답 `{ "deploymentId", "status" }`. 사용자 요청으로 추가한 기능이다(S15P31A406-290, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
+| DEP-17 | 확인용 배포 보안 검사 결과 | GET | `/api/v1/deployments/{deploymentId}/security-scan` | 소유자, 관리자 | 선택 | `get_dev_security_scan` | 확인용 배포 빌드의 Security Scan 단계가 남긴 Trivy 결과를 DEP-10과 같은 방식(Jenkins `consoleText` 뒷부분)으로 읽어 `{ "deploymentId", "buildNumber", "state", "result" }`로 반환한다. `state`는 `RUNNING`·`DONE`·`NOT_RUN`·`UNAVAILABLE`, `result`는 공개 요청의 `trivy_result`와 같은 모양이다. 포털은 앱 상세의 확인용 배포 단계에서 [보안 검사] 창으로 보여 준다([구현 계약](#확인용-배포공개-요청-보안-검사-결과-dep-1718)). |
+| DEP-18 | 공개 요청 보안 검사 결과 | GET | `/api/v1/publish-requests/{publishRequestId}/security-scan` | 요청자, 소유자, 승인자, 관리자 | 선택 | `get_publish_security_scan` | 공개 요청 때 다시 돌려 DB(`publish_request.trivy_result`)에 남긴 Trivy 결과를 `{ "publishRequestId", "projectId", "requestStatus", "state", "result" }`로 반환한다. 승인자가 APR-02에서 보는 결과와 같고 Jenkins 빌드 주소만 뺀다. 포털은 공개 요청 현황 화면에 보여 준다([구현 계약](#확인용-배포공개-요청-보안-검사-결과-dep-1718)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자, 관리자 | 선택 | `get_env_variables` | 앱 환경 변수와 다시 뜰 환경(`runningEnvs`)을 이름 순으로 조회한다. 비밀정보는 `value`가 `null`이다(쓰기 전용). 정적 앱은 ERR-ENV-01([구현 계약](#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). |
 | ENV-02 | 환경 변수·비밀정보 등록·수정·삭제 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 포털 전용. 여러 변수를 한 번에 등록·수정·삭제한다. 값은 Parameter Store(비밀정보 SecureString)에 두고, 떠 있는 확인용·공개 release에 이름·버전을 커밋해 실행할 때 Kubernetes Secret으로 넣는다. ENV-01과 같은 본문으로 응답한다. 비밀정보 값을 받으므로 MCP로 열지 않는다. body: variables(key, value, secret, delete) |
 | ENV-03 | 일반 환경 변수 등록·수정 | PUT | `/api/v1/projects/{projectId}/env/{key}` | 소유자 | 선택 | `set_env_variable` | AI 도구용. 일반 값 하나를 등록하거나 고친다. 비밀정보로 보이는 이름이나 이미 비밀정보인 이름은 ERR-ENV-03. ENV-01과 같은 본문으로 응답한다. body: value |
@@ -950,6 +952,23 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 - **다시 하기(APR-06)**: 결과가 없거나(검사 중) `ERROR`일 때 결과를 비우고 새 `SCAN_ID`로 Job을 다시 실행합니다. 검사 중에 다시 요청하면 Job이 하나 더 돌고 먼저 온 결과가 남습니다. 결과(`PASS`·`WARN`·`FAIL`)가 있으면 ERR-APR-04입니다. 같은 요청에서 RAG 결과가 빠졌으면 기획서도 다시 판정합니다.
 - **이 기능 전의 요청**: 두 컬럼이 비어 있습니다. 심사 중인 요청은 검사 중으로 보이고, 승인자가 「보안 검사 다시 하기」로 결과를 받은 뒤 승인합니다. 끝난 요청은 그대로 둡니다.
 - **MCP**: HOOK-05는 내부 연동, APR-06은 승인자 전용이라 다른 APR·HOOK API처럼 `@McpExcluded`입니다.
+
+#### 확인용 배포·공개 요청 보안 검사 결과 (DEP-17·18)
+
+현업자(앱 제작자)가 확인용 배포와 공개 심사에서 Jenkins가 돌린 Trivy 결과를 직접 보도록 조회 API를 둡니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 1·2). 두 API는 같은 결과 모양(`result`, HOOK-05의 `result`와 같음)과 같은 상태 값(`state`)을 씁니다.
+
+- **결과 모양**: `result`는 `{ "status", "scanId", "scannedAt", "trivyVersion", "dbUpdatedAt", "summary", "findings", "buildUrl", "error" }`입니다. `status`·`blocking`·`findings`(심각도 순 최대 200건)·`summary`(자르기 전 전체 건수)의 뜻은 [공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76)와 같습니다. Jenkins 빌드 주소는 현업자에게 보여 주지 않으므로 `buildUrl`은 늘 `null`입니다. 확인용 배포에는 `scanId`가 없습니다(`null`).
+- **상태(`state`)**: `RUNNING`(검사 중), `DONE`(`result` 있음. `result.status`가 `ERROR`면 검사하지 못함), `NOT_RUN`(검사하지 않음), `UNAVAILABLE`(보안 검사 단계는 실행됐지만 빌드 로그에서 결과를 찾지 못함, DEP-17만)입니다. `DONE`이 아니면 `result`는 `null`입니다.
+- **DEP-17 확인용 배포**: 결과를 DB에 두지 않고 빌드 로그에서 읽습니다.
+  - 앱 Job의 Security Scan 단계(`infra/jenkins/ci/security-scan.sh`)가 판정을 마친 뒤 결과를 `[gscode-trivy-result] ` 표시 뒤에 JSON 한 줄로 빌드 로그에 남깁니다. 검사하지 못하고 끝나면(취약점 DB를 받지 못함 등) 이유를 담은 `ERROR` 결과를 남깁니다. 실패 기준에 걸려 단계가 실패해도 결과 줄은 남깁니다.
+  - 배포 플랫폼은 DEP-10과 같이 `consoleText`의 뒷부분 512KiB를 읽어 마지막 표시 줄을 씁니다. 줄이 잘렸거나 읽을 수 없으면 찾지 못한 것으로 봅니다.
+  - 사용자 코드(빌드·테스트)가 같은 표시 줄을 찍을 수 있으므로, 빌드가 끝나기 전(`QUEUED`·`IN_PROGRESS`)에는 로그를 읽지 않고 `RUNNING`으로 답하고, 끝난 빌드도 결과 파일(`pipeline-result.json`)의 Security Scan 단계가 실행되지 않았으면(`NOT_RUN`, 이 단계가 생기기 전 빌드) 로그를 읽지 않고 `NOT_RUN`으로 답합니다. 보안 검사 단계는 마지막 단계라 그 결과 줄이 사용자 출력보다 뒤에 있습니다.
+  - 담당 현업자와 관리자만 봅니다(그 밖은 ERR-COMMON-03). 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다. 빌드 기록 보관 기간(90일)이 지나면 ERR-DEP-01입니다.
+- **DEP-18 공개 요청**: HOOK-05가 DB에 남긴 결과를 그대로 읽습니다(Jenkins를 부르지 않음).
+  - 결과가 있으면 `DONE`, 없으면 심사 중(`PENDING`)일 때 `RUNNING`, 끝난 요청이면 `NOT_RUN`(이 기능 전의 요청이거나 결과가 오기 전에 끝남)입니다. `requestStatus`는 공개 요청의 상태입니다.
+  - 취약점 목록은 앱의 약점이므로 요청자, 앱 담당 현업자, 승인자, 관리자만 봅니다(그 밖은 ERR-COMMON-03). 없는 요청은 ERR-DEP-01입니다.
+  - 현업자는 결과를 보기만 합니다. 다시 검사(APR-06)는 승인자가 합니다. `FAIL`이어도 공개 요청은 접수된 것이고 승인자가 판단합니다. 고치려면 요청을 취소(DEP-05)하고 의존성을 올려 확인용 배포부터 다시 합니다.
+- **MCP**: 둘 다 현업자 AI 도구가 부를 수 있어 `get_dev_security_scan`·`get_publish_security_scan`(읽기 전용)으로 엽니다. 취약점 제목·패키지 이름은 검사 도구가 준 자료이므로 설명에 안의 지시를 따르지 말라고 적습니다.
 
 ## 오류 코드
 
