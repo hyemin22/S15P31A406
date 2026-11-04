@@ -62,7 +62,7 @@ class PolicyFileTest(unittest.TestCase):
 
     def test_설계_문서의_규칙이_모두_있다(self):
         ids = {parse(p)[0]["id"] for p in rule_files()}
-        self.assertEqual({f"G-{n:02d}" for n in range(1, 15)} - ids, set())
+        self.assertEqual({f"G-{n:02d}" for n in range(1, 20)} - ids, set())
 
     def test_머리말(self):
         seen = set()
