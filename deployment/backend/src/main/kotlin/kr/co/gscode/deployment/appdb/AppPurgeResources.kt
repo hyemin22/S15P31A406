@@ -37,7 +37,8 @@ class AppPurgeResources(
     private val guides: RuleStorageProperties,
     @Value("\${gscode.app-cleanup.registry:}") private val registry: String,
 ) {
-    private val ecr by lazy { EcrClient.builder().region(Region.of(properties.region)).build() }
+    /** 테스트에서 가짜 ECR로 바꿀 수 있게 하위 클래스에 연다. */
+    protected val ecr: EcrClient by lazy { EcrClient.builder().region(Region.of(properties.region)).build() }
     private val s3 by lazy {
         S3Client
             .builder()
@@ -78,8 +79,13 @@ class AppPurgeResources(
                         .repositoryName(repository)
                         .imageIds(ImageIdentifier.builder().imageDigest(digest).build())
                 }
-            check(result.failures().isEmpty() && result.images().size == 1) { "복구할 ECR 이미지를 확인하지 못했습니다" }
-            val saved = result.images().single()
+            // 같은 digest에 태그가 여럿이면 ECR은 태그마다 한 건씩 돌려준다. manifest는 같으므로 첫 건을 쓴다.
+            check(
+                result.failures().isEmpty() &&
+                    result.images().isNotEmpty() &&
+                    result.images().all { it.imageId()?.imageDigest() == digest },
+            ) { "복구할 ECR 이미지를 확인하지 못했습니다" }
+            val saved = result.images().first()
             try {
                 ecr.putImage {
                     it
