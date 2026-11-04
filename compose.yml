@@ -12,11 +12,14 @@ include:
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # 거버넌스 RAG의 vector 확장(schema.sql)이 들어 있는 PostgreSQL 16 이미지입니다(ADR 0044).
+    image: pgvector/pgvector:0.8.1-pg16
     environment:
       POSTGRES_DB: gscode
       POSTGRES_USER: gscode
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
+      # Debian(glibc) 이미지의 en_US 정렬은 한글을 가나다순으로 놓지 않으므로, 이전 alpine 이미지처럼 코드 순서(C.UTF-8)로 초기화합니다.
+      POSTGRES_INITDB_ARGS: --locale=C.UTF-8
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-15432}:5432'
     # 운영처럼 한 DB를 함께 씁니다. 처음 만들 때 공통 스키마 원본(인증·배포·운영 관리 전체, ADR 0026) → 시드 순서로 실행합니다.

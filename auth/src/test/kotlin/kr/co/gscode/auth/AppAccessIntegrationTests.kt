@@ -35,6 +35,7 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
 import org.testcontainers.utility.MountableFile
 import java.net.URI
 import java.sql.Date
@@ -1283,7 +1284,9 @@ class AppAccessTestConfiguration {
     @Bean
     @ServiceConnection
     fun postgresContainer() =
-        PostgreSQLContainer("postgres:16-alpine")
+        PostgreSQLContainer(DockerImageName.parse("pgvector/pgvector:0.8.1-pg16").asCompatibleSubstituteFor("postgres"))
+            // glibc의 en_US 정렬은 한글을 가나다순으로 놓지 않아, compose와 같이 코드 순서(C.UTF-8)로 초기화합니다.
+            .withEnv("POSTGRES_INITDB_ARGS", "--locale=C.UTF-8")
             .withCopyFileToContainer(
                 MountableFile.forClasspathResource("db/schema.sql"),
                 "/docker-entrypoint-initdb.d/01-schema.sql",

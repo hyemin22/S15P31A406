@@ -15,7 +15,7 @@
 
 ```text
 compose.yml (저장소 루트)
-  ├ postgres:16   127.0.0.1:15432   DB gscode 하나를 인증·배포·운영이 함께 씀
+  ├ postgres:16   127.0.0.1:15432   DB gscode 하나를 인증·배포·운영이 함께 씀 (pgvector/pgvector:0.8.1-pg16, 거버넌스 RAG의 vector 확장 포함, 한글 정렬을 위해 C.UTF-8로 초기화)
   ├ redis:7.4     127.0.0.1:16379   인증 로그인 세션 (영속화하지 않음)
   ├ jenkins       localhost:8090     infra/jenkins (표준 파이프라인, 호스트 Docker 소켓 사용)
   └ seaweedfs     127.0.0.1:18333    S3 대신. 정적 앱 버킷 gscode-static (쓰기는 키, 읽기는 익명)
