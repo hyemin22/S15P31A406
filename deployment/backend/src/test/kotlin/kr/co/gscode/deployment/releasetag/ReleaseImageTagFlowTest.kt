@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.releasetag
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -174,8 +175,8 @@ class ReleaseImageTagFlowTest(
     private fun insertPending(image: String): Long =
         queryForId(
             """
-            INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-            VALUES ($projectId, $requesterId, '$image', '공개 요청') RETURNING publish_request_id
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+            VALUES ($projectId, $requesterId, '$image', '공개 요청', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id
             """.trimIndent(),
         )
 

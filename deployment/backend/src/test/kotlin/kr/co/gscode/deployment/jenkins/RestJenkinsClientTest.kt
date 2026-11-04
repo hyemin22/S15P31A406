@@ -190,6 +190,43 @@ class RestJenkinsClientTest {
     }
 
     @Test
+    fun `보안 검사 Job을 공개 요청·검사 ID·산출물·커밋 파라미터로 실행하고 실패 응답은 ERR-COMMON-07이다`() {
+        val trigger =
+            SecurityScanTrigger(
+                publishRequestId = 12,
+                projectId = 3,
+                scanId = "0123456789abcdef0123456789abcdef",
+                imageName = "registry/oil-stock@sha256:abc",
+                appKind = "static",
+                repoUrl = "https://gitlab.example.com/gscode-apps/oil-stock.git",
+                gitRef = "head000",
+            )
+        server
+            .expect(path("/job/gscode-security-scan/buildWithParameters"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            .andExpect(
+                content().formDataContains(
+                    mapOf(
+                        "PUBLISH_REQUEST_ID" to "12",
+                        "PROJECT_ID" to "3",
+                        "SCAN_ID" to "0123456789abcdef0123456789abcdef",
+                        "IMAGE_NAME" to "registry/oil-stock@sha256:abc",
+                        "APP_KIND" to "static",
+                        "REPO_URL" to "https://gitlab.example.com/gscode-apps/oil-stock.git",
+                        "GIT_REF" to "head000",
+                    ),
+                ),
+            ).andRespond(withStatus(HttpStatus.CREATED))
+        server.expect(path("/job/gscode-security-scan/buildWithParameters")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        client.triggerSecurityScan("gscode-security-scan", trigger)
+        val error = assertFailsWith<BusinessException> { client.triggerSecurityScan("gscode-security-scan", trigger) }
+        assertEquals(ErrorCode.EXTERNAL_SYSTEM_ERROR, error.errorCode)
+        server.verify()
+    }
+
+    @Test
     fun `대기열 주소가 없어도 배포 ID는 돌려준다`() {
         server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.CREATED))
 

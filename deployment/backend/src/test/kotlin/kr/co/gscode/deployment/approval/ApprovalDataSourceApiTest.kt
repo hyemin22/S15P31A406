@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.approval
 import jakarta.persistence.EntityManager
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -335,8 +336,9 @@ class ApprovalDataSourceApiTest(
         val id =
             queryForId(
                 """
-                INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-                VALUES ($appId, $requesterId, 'gscode/$domain:$version', '변경 $version') RETURNING publish_request_id
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($appId, $requesterId, 'gscode/$domain:$version', '변경 $version', '${SecurityScanTestData.PASS_JSON}')
+                RETURNING publish_request_id
                 """.trimIndent(),
             )
         dataSourceIds.forEach {

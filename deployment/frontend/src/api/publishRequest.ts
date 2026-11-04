@@ -27,6 +27,33 @@ export interface RequestedDataSource extends PublishRequestDataSource {
   isNew: boolean
 }
 
+/** 기획서 보안 검사(거버넌스 RAG) 판정. FAIL이어도 공개 요청은 접수되고 승인자가 판단합니다. */
+export type RagStatus = 'PASS' | 'FAIL'
+
+/** 기능 하나의 판정. citations는 근거 문서(`문서 제목 - 섹션 (출처)`)입니다. */
+export interface RagFeature {
+  name: string
+  verdict: RagStatus
+  description: string
+  suggestion: string | null
+  citations: string[]
+}
+
+/** 기획서 보안 검사 결과 전체(APR-02) */
+export interface RagResult {
+  status: RagStatus
+  checkedAt: string
+  /** PLAN.md를 읽은 커밋 */
+  commitSha: string
+  features: RagFeature[]
+}
+
+/** 요청자에게 주는 기획서 보안 검사 요약(DEP-02·DEP-14). failedFeatures는 승인자가 함께 볼 항목입니다. */
+export interface RagResultSummary {
+  status: RagStatus
+  failedFeatures: RagFeature[]
+}
+
 /** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */
 export interface PublishRequestDetail {
   publishRequestId: number
@@ -56,6 +83,8 @@ export interface PublishRequestDetail {
   promotionStep?: PromotionStep | null
   /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
   promotionError?: string | null
+  /** 기획서 보안 검사 요약. 꺼져 있었거나 이 기능 전의 요청은 null */
+  ragResult?: RagResultSummary | null
 }
 
 /** DEP-02 본문. 공개 범위는 요청마다 새로 고르고, 인증 설정은 받지 않습니다(회사 계정 로그인). */
@@ -78,6 +107,8 @@ export interface ReleaseRequested {
   dataSourceIds: number[]
   accessScope?: AccessScope | null
   requestedAt: string
+  /** 기획서 보안 검사 요약. FAIL이어도 요청은 접수되었습니다. 꺼져 있으면 null */
+  ragResult?: RagResultSummary | null
 }
 
 /** DEP-02 공개 배포 요청. 업데이트도 항상 승인을 거칩니다. */

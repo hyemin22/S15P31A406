@@ -21,8 +21,8 @@
 | `list_release_commits` | DEP-15 | `projectId` | `imageName`(= 확인용 주소의 버전), `previousImageName`(지금 공개된 버전, 첫 공개면 `null`), `firstRelease`, `commits[]`(`sha`, `shortSha`, `title`, `authorName`, `committedAt`), `truncated` | 아니요 |
 | `list_departments` | SCOPE-01 | 없음 | `department`(공개 범위에 넣을 부서 이름 그대로). 이름순, 인원 수 없음 | 아니요 |
 | `find_member` | SCOPE-02 | `name`(이름), `employeeNo`(사번). 둘 다 필수, 앞뒤 공백은 지우고 둘 다 정확히 맞아야 한다(사번의 영문 대소문자는 무시) | `found`, `member`(`memberId`, `name`, `department`(없으면 `null`)). 활동 중인 회원 한 명만, 못 찾으면 `found: false`·`member: null`. 이메일·사번은 주지 않는다. 같은 사용자는 1분에 10번까지 | 아니요 |
-| `request_release_deploy` | DEP-02 | `projectId`, `imageName`(= `get_project`의 `developImageName`), `changeLog`(필수, 2000자 이하), `dataSourceIds`(배열, 비워도 됨), `accessScope`(필수: `companyWide` 참·거짓, `departments` 부서 이름 배열 최대 50개, `memberIds` 회원 번호 배열 최대 200명. 셋 중 하나 이상) | `publishRequestId`, `status`(`PENDING`), `accessScope` | **예** (동의 뒤) |
-| `get_publish_request` | DEP-14 | `publishRequestId` | `status`, `sameVersion`(공개된 버전과 같은 버전의 요청), `changeLog`, `dataSources`, `accessScope`(`companyWide`, `departments`, `members[]`(`memberId`, `name`, `department`)), `reviewer`, `reviewerComment`, `serviceUrl`, `devServiceUrl` | 아니요 |
+| `request_release_deploy` | DEP-02 | `projectId`, `imageName`(= `get_project`의 `developImageName`), `changeLog`(필수, 2000자 이하), `dataSourceIds`(배열, 비워도 됨), `accessScope`(필수: `companyWide` 참·거짓, `departments` 부서 이름 배열 최대 50개, `memberIds` 회원 번호 배열 최대 200명. 셋 중 하나 이상) | `publishRequestId`, `status`(`PENDING`), `accessScope`, `ragResult`(`status` `PASS`·`FAIL`, `failedFeatures[]`(`name`, `description`, `suggestion`, `citations`). 보안 검사가 꺼져 있으면 `null`) | **예** (동의 뒤) |
+| `get_publish_request` | DEP-14 | `publishRequestId` | `status`, `sameVersion`(공개된 버전과 같은 버전의 요청), `changeLog`, `dataSources`, `accessScope`(`companyWide`, `departments`, `members[]`(`memberId`, `name`, `department`)), `reviewer`, `reviewerComment`, `serviceUrl`, `devServiceUrl`, `ragResult`(위와 같은 모양) | 아니요 |
 | `cancel_publish_request` | DEP-05 | `publishRequestId` | 취소된 요청 | **예** (동의 뒤) |
 | `capture_thumbnail` | PROJ-15 | `projectId` | `requestId`(로그 추적용, 보여 주지 않음) | **예** (동의 뒤) |
 | `get_app_logs` | LOG-01 | `projectId`, `env`(`DEV` 확인용·`PROD` 공개), 선택 `range`(`1h`·`24h`·`7d`, 기본 `24h`), `level`(`ERROR`·`WARN`·`INFO`·`ALL`, 고른 중요도 이상, 기본 `ERROR`), `limit`(읽을 줄 1~200, 기본 100) | `imageName`(지금 그 환경의 버전), `counts`(`ERROR`·`WARN`·`INFO`·`DEBUG`·`TRACE` 건수), `entries[]`(`level`, `source` `BE`·`FE`, `logger`, `message`, `stackTrace`, `count`, `firstAt`, `lastAt`), `truncated` | 아니요 |
@@ -108,7 +108,6 @@ API 명세에는 있지만 지금 플랫폼에 구현되지 않은 도구다. **
 | `ERR-DEP-09` | 확인용 주소의 버전이 바뀜 | `get_project`를 다시 읽고 바뀐 버전으로 다시 동의를 받는다 |
 | `ERR-DEP-11` | 변경 커밋을 찾을 수 없음(`list_release_commits`, 404). 배포 기록에서 버전을 빌드한 커밋을 찾지 못했거나 저장소에서 비교할 수 없다 | 다시 부르지 않는다. 커밋 목록을 지어내지 않고 commit 기록으로 변경 내용과 사용 데이터를 정리한다([공개 요청 준비](../SKILL.md#51-준비-질문-없음)). 공개 요청은 이어 간다. `request_release_deploy`가 이 오류를 돌려주면 보안 검사할 버전을 찾지 못한 것이므로 확인용 배포를 다시 할지 묻는다 |
 | `ERR-RAG-04` | 공개할 버전에 `PLAN.md`가 없어 보안 검사를 못 함(`request_release_deploy`) | 다시 부르지 않는다. 기획서가 있어야 공개 요청을 낼 수 있다고 알리고, 사용자와 기획 내용을 정리해 `PLAN.md`로 커밋한 뒤 확인용 배포부터 다시 할지 묻는다 |
-| `ERR-RAG-05` | 보안 검사 `FAIL`. 공개 요청은 저장되지 않음 | 같은 버전으로 다시 부르지 않는다. `fields`의 기능 이름·설명·수정 제안·근거 문서를 쉬운 말로 그대로 보여 주고, 고칠 범위를 확인받아 기획(`PLAN.md`)과 코드를 고친 뒤 확인용 배포부터 다시 한다. 판정을 지어내거나 줄여 말하지 않는다 |
 | `ERR-RAG-06` | 보안 검사를 하지 못함(판정 LLM 미연결·실패). 공개 요청은 저장되지 않음 | 통과했다고 말하지 않는다. 잠시 뒤 사용자 동의를 받아 한 번만 다시 요청하고, 또 실패하면 관리자에게 문의하라고 알린다 |
 
 - 사용자에게 오류 코드, 필드 이름, 검증 방식을 말하지 않는다. 행동할 수 있는 한두 줄로만 알린다.

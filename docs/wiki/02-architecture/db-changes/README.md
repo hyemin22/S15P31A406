@@ -36,6 +36,7 @@
 | [0022](0022-2026-11-03-member-project-limit.md) | 2026-11-03 | 회원별 프로젝트 상한(`member.project_limit`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 0021 다음) |
 | [0023](0023-2026-11-03-governance-rag.md) | 2026-11-03 | 거버넌스 RAG: pgvector 확장, 정책 문서 청크(`rag_chunk`) | 강민수 (minsu42) | 📅 계획(RAG를 켠 배포 플랫폼 릴리스 전, 0022 다음) |
 | [0024](0024-2026-11-04-inquiry-attachment.md) | 2026-11-04 | 문의 첨부(`inquiry_attachment`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-04 `db-init.sh --seed`, 정예준, 0022 다음 · 0023 미적용) |
+| [0025](0025-2026-11-04-publish-review-results.md) | 2026-11-04 | 공개 요청 보안 검사 결과(`publish_request.trivy_result`, `publish_request.rag_result`) | 정예준 (yejun614) | 📅 계획(이 컬럼을 쓰는 배포 플랫폼 릴리스 전, 0024 다음) |
 
 ## 작성 규칙
 

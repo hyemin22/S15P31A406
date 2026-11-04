@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.approval
 
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -44,8 +45,9 @@ class ApprovalConcurrencyTest(
         publishRequestId =
             queryForId(
                 """
-                INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-                VALUES ($appId, $requesterId, 'gscode/concurrent-approval:1.0.0', '첫 공개 배포') RETURNING publish_request_id
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($appId, $requesterId, 'gscode/concurrent-approval:1.0.0', '첫 공개 배포', '${SecurityScanTestData.PASS_JSON}')
+                RETURNING publish_request_id
                 """.trimIndent(),
             )
     }
