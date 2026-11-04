@@ -113,6 +113,8 @@ aws sts get-caller-identity             # 계정 ID와 내 IAM ARN 확인
 
 `aws sts get-caller-identity`의 `Account`는 3·4단계의 버킷 이름에, `Arn`은 4단계의 `cluster_admin_principal_arns`에 씁니다. SSO나 역할 전환을 쓰면 `aws configure sso`로 프로필을 만들고 같은 `AWS_PROFILE`을 씁니다.
 
+새 팀원 PC에 프로필을 세팅하는 순서(전용 IAM 사용자 발급, 설치, 확인, EKS 연결)는 [팀원 AWS CLI 세팅 매뉴얼](aws-cli-setup.md)에 있습니다.
+
 ## 3. Terraform state 버킷 (bootstrap)
 
 계정마다 처음 한 번만 합니다. 이 스택의 state는 로컬에만 있고, 버킷은 `prevent_destroy`로 지워지지 않습니다.
