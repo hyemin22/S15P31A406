@@ -902,6 +902,8 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 
 #### 공개 요청 보안 검사 (DEP-02, S15P31A406-489)
 
+> **변경 예정** ([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md), S15P31A406-505): `FAIL`이어도 공개 요청을 저장하고 결과를 `publish_request.rag_result`에 남겨 승인자가 판단합니다. ERR-RAG-05로 거절하지 않습니다. 공개 요청을 저장한 뒤에는 Trivy를 다시 돌려 `publish_request.trivy_result`에 남깁니다. 구현 전까지는 아래가 지금 동작입니다.
+
 공개 요청(DEP-02)을 저장하기 전에 플랫폼이 직접 검사합니다. 별도 API·MCP 도구는 없고, AI 도구와 포털은 `request_release_deploy`(DEP-02)만 부릅니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
 
 - **입력**: 공개할 이미지(`imageName`)를 빌드한 커밋을 배포 기록(DEP-15와 같은 방법)으로 찾아 그 커밋의 `PLAN.md`를 GitLab에서 읽습니다. 커밋을 찾지 못하면 ERR-DEP-11, `PLAN.md`가 없으면 ERR-RAG-04, UTF-8 64KB를 넘으면 ERR-COMMON-01(`fields`: `PLAN.md`)입니다. 템플릿 종류는 앱 타입으로 정합니다(`STATIC_WEBSITE` → `frontend`, 나머지 → `fullstack`).
