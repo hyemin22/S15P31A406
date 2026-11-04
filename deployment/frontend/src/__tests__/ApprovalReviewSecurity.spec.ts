@@ -163,6 +163,9 @@ describe('ApprovalReviewView 보안 검사', () => {
     expect(rows[0]!.text()).toContain('실패 기준')
     expect(rows[0]!.text()).toContain('1.2.0 → 1.2.1')
     expect(rows[1]!.text()).toContain('고칠 버전 없음')
+    // Jenkins는 플랫폼 개발자만 접속할 수 있으므로 승인자에게 빌드 기록 링크를 보여 주지 않습니다(S15P31A406-514).
+    expect(trivy.text()).not.toContain('Jenkins')
+    expect(trivy.find('a[href*="jenkins"]').exists()).toBe(false)
 
     const rag = wrapper.find('[data-testid="rag-result"]')
     expect(rag.find('[data-testid="rag-fail-notice"]').text()).toContain(

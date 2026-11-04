@@ -6,7 +6,6 @@ import type { StatusTone } from '@/components/common/StatusBadge.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
-import ExternalLink from '@/components/common/ExternalLink.vue'
 
 const props = defineProps<{
   /** 검사 중이면 null */
@@ -192,10 +191,6 @@ function severityTone(severity: string): StatusTone {
       <template v-if="result.trivyVersion">
         <dt>Trivy</dt>
         <dd>{{ result.trivyVersion }}</dd>
-      </template>
-      <template v-if="result.buildUrl">
-        <dt>빌드 기록</dt>
-        <dd><ExternalLink :href="result.buildUrl">Jenkins에서 보기</ExternalLink></dd>
       </template>
     </dl>
   </SectionCard>
