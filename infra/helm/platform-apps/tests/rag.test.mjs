@@ -19,9 +19,18 @@ const env = (part, key) => part.match(new RegExp('- \\{name: ' + key + ', value:
 const memoryLimit = (part) => part.match(/limits:\n\s+memory: (\S+)/)?.[1]
 const memoryRequest = (part) => part.match(/requests:\n\s+cpu: \S+\n\s+memory: (\S+)/)?.[1]
 const enabled = ['--set', 'rag.enabled=true']
+const disabled = ['--set', 'rag.enabled=false']
 
-test('운영 기본값은 RAG를 끄고, 판정 LLM 설정과 RAG 메모리를 넣지 않는다', () => {
+test('운영 기본값은 RAG를 켜고, 판정 LLM은 Ollama 클라우드 gemma4:31b다', () => {
   const part = deployment(render(), 'deployment-backend')
+  assert.equal(env(part, 'RAG_ENABLED'), 'true')
+  assert.equal(env(part, 'RAG_LLM_BASE_URL'), 'https://ollama.com/v1')
+  assert.equal(env(part, 'RAG_LLM_MODEL'), 'gemma4:31b')
+  assert.equal(memoryRequest(part), '1200Mi')
+})
+
+test('끄면 판정 LLM 설정과 RAG 메모리를 넣지 않는다', () => {
+  const part = deployment(render(...disabled), 'deployment-backend')
   assert.equal(env(part, 'RAG_ENABLED'), 'false')
   for (const key of ['RAG_LLM_BASE_URL', 'RAG_LLM_MODEL', 'RAG_LLM_API_KEY', 'RAG_MODEL_DIR']) {
     assert.doesNotMatch(part, new RegExp('name: ' + key + '\\b'))
@@ -54,7 +63,7 @@ test('켜도 다른 백엔드의 힙·메모리와 환경 변수는 그대로다
 })
 
 test('모델 이름을 비운 채 켜면 모델을 넣지 않고, 주소는 바꿀 수 있다', () => {
-  const part = deployment(render(...enabled, '--set-string', 'rag.llm.baseUrl=http://ollama.gscode:11434/v1'), 'deployment-backend')
+  const part = deployment(render(...enabled, '--set-string', 'rag.llm.model=', '--set-string', 'rag.llm.baseUrl=http://ollama.gscode:11434/v1'), 'deployment-backend')
   assert.equal(env(part, 'RAG_ENABLED'), 'true')
   assert.equal(env(part, 'RAG_LLM_BASE_URL'), 'http://ollama.gscode:11434/v1')
   assert.doesNotMatch(part, /name: RAG_LLM_MODEL\b/)
