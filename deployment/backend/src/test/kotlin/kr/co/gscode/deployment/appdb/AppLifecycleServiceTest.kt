@@ -166,6 +166,36 @@ class AppLifecycleServiceTest(
         assertNotNull(databases.findActive(app, AppDbEnv.PROD))
     }
 
+    @Test
+    fun `공개 DB가 없는 중지된 앱의 확인용 배포는 테스트 DB를 만들 중단 백업을 받는다`() {
+        val app = app("stopped-dev-only")
+        val key = "stopped/$app/${operation(app, "STOP_STARTED")}.dump"
+        stopped(app, key)
+        assertEquals(StoppedDataRestore(key), service().restoreStoppedForDevDeploy(app))
+    }
+
+    @Test
+    fun `중단 백업이 없거나 그 뒤 복구했거나 중지된 앱이 아니면 테스트 DB를 백업으로 만들지 않는다`() {
+        val noBackup = app("stopped-no-backup")
+        operation(noBackup, "STOPPED")
+        val restored = app("stopped-restored")
+        stopped(restored, "stopped/$restored/1.dump")
+        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'RESTORED','backup/$restored/1.dump')", restored)
+        val running = app("running")
+        stopped(running, "stopped/$running/1.dump")
+        jdbc.update("UPDATE app SET status = 'DEVELOPING' WHERE app_id = ?", running)
+        for (app in listOf(noBackup, restored, running)) {
+            assertEquals(StoppedDataRestore(null), service().restoreStoppedForDevDeploy(app), "appId=$app")
+        }
+    }
+
+    private fun stopped(
+        appId: Long,
+        key: String,
+    ) {
+        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'STOPPED',?)", appId, key)
+    }
+
     private fun app(
         domain: String,
         repo: String = "apps/$domain",

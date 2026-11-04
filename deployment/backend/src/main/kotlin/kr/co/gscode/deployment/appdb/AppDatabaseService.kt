@@ -92,15 +92,22 @@ class AppDatabaseService(
 
     /**
      * 확인용 배포의 테스트 DB를 만듭니다(6절): 예약 → 만들기 → 공개 DB가 있으면 잠그지 않고 복제(첫 공개 전이면 빈 DB).
+     * 공개 DB가 없는 중지된 앱은 [stoppedBackupKey](중단 백업)를 복원해 중지 전 데이터로 만듭니다(S15P31A406-504).
      * 실패하면 만든 것을 지우고 예약을 돌려준 뒤 예외를 다시 던집니다. 성공하면 `CREATING` 행을 돌려줍니다.
      */
     fun createTestDatabase(
         appId: Long,
         deploymentId: String,
+        stoppedBackupKey: String? = null,
     ): AppDatabase {
+        require(stoppedBackupKey == null || stoppedBackupKey.startsWith("stopped/$appId/")) { "다른 앱의 백업입니다" }
         val reserved = reserve(appId, AppDbEnv.DEV, deploymentId = deploymentId)
         return try {
-            build(reserved.id, repository.findActive(appId, AppDbEnv.PROD)?.id)
+            if (stoppedBackupKey != null) {
+                restoreBackup(reserved.id, stoppedBackupKey)
+            } else {
+                build(reserved.id, repository.findActive(appId, AppDbEnv.PROD)?.id)
+            }
         } catch (e: Exception) {
             discardQuietly(reserved.id)
             throw e
