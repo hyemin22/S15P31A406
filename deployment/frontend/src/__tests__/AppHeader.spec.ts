@@ -88,16 +88,15 @@ function bell(wrapper: VueWrapper) {
 }
 
 describe('헤더', () => {
-  it('GS 심벌 로고와 이름·역할, 내 정보 버튼, 로그아웃을 보여 준다', async () => {
+  it('GS 심벌 로고와 이름·역할을 담은 내 정보 버튼, 로그아웃을 보여 준다', async () => {
     stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
     const wrapper = await mountAt('/apps')
     const header = wrapper.get('header')
 
     expect(header.get('img[alt=""]').attributes('src')).toContain('gs-symbol')
-    const account = header.get('button[aria-label="내 정보"]')
+    const account = header.get('button[aria-label="내 정보(홍길동 · 현업자)"]')
     expect(account.attributes('aria-haspopup')).toBe('dialog')
-    expect(account.text()).toContain('홍길동')
-    expect(account.text()).toContain('현업자')
+    expect(account.attributes('title')).toBe('내 정보(홍길동 · 현업자)')
 
     await header.get('button[aria-label="로그아웃"]').trigger('click')
     expect(getSession().logout).toHaveBeenCalled()
@@ -118,7 +117,7 @@ describe('헤더', () => {
     }
     const wrapper = await mountAt('/apps')
 
-    await wrapper.get('header button[aria-label="내 정보"]').trigger('click')
+    await wrapper.get('header button.app-gnb__account').trigger('click')
     await flushPromises()
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
     expect(dialog?.textContent).toContain('사용자 정보')
@@ -159,7 +158,29 @@ describe('헤더', () => {
 
     expect(button.attributes('href')).toBe('https://ops.example.invalid/services')
     expect(button.attributes('aria-label')).toBe('운영 관리로 전환')
-    expect(button.text()).toBe('운영 관리')
+    expect(button.attributes('title')).toBe('운영 관리로 전환')
+  })
+
+  // S15P31A406-497: 오른쪽 버튼은 넓은 화면에서도 모바일과 같이 아이콘만 두고, 이름은 aria-label · title로 알려 준다
+  it('헤더 오른쪽 버튼은 글자 없이 아이콘만 두고 aria-label과 툴팁을 단다', async () => {
+    vi.stubEnv('VITE_OPS_URL', 'https://ops.example.invalid')
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    signInAs(['ADMIN'])
+    const wrapper = await mountAt('/apps')
+    const buttons = wrapper.get('header .app-gnb__end').findAll(':scope > a, :scope > button')
+
+    expect(
+      buttons.map((button) => [button.attributes('aria-label'), button.attributes('title')]),
+    ).toEqual([
+      ['운영 관리로 전환', '운영 관리로 전환'],
+      ['알림', '알림'],
+      ['내 정보(홍길동 · 관리자)', '내 정보(홍길동 · 관리자)'],
+      ['로그아웃', '로그아웃'],
+    ])
+    for (const button of buttons) {
+      expect(button.text()).toBe('')
+      expect(button.find('.x-icon').exists()).toBe(true)
+    }
   })
 
   it.each([
@@ -228,7 +249,7 @@ describe('헤더', () => {
     const wrapper = await mountAt('/apps')
 
     expect(bell(wrapper).exists()).toBe(false)
-    expect(wrapper.find('header button[aria-label="내 정보"]').exists()).toBe(true)
+    expect(wrapper.find('header button.app-gnb__account').exists()).toBe(true)
     expect(getSession().invalidate).not.toHaveBeenCalled()
   })
 

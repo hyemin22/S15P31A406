@@ -33,10 +33,10 @@ interface NavGroup {
 const ALL_ROLES = ['DEVELOPER', 'REVIEWER', 'ADMIN']
 
 // 화면을 만들면서 메뉴를 하나씩 더합니다(앱 스토어 · 앱 만들기 · 배포관리 · 가이드 · 설정).
-// 앱 스토어를 맨 위에 둡니다(S15P31A406-363). 첫 그룹도 운영 · 설정처럼 그룹 이름 「앱」을 보입니다(S15P31A406-497).
+// 앱 스토어를 맨 위에 둡니다(S15P31A406-363). 첫 그룹도 운영 · 설정처럼 그룹 이름 「포털」을 보입니다(S15P31A406-497).
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: '앱',
+    label: '포털',
     items: [
       {
         label: '앱 스토어',
@@ -126,6 +126,10 @@ const opsHome = computed(() =>
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
 )
+// 오른쪽 버튼은 화면 폭과 관계없이 아이콘만 두고, 이름·역할은 툴팁과 화면 읽기용 이름으로 알려 줍니다(S15P31A406-497).
+const accountLabel = computed(() =>
+  info.value ? `내 정보(${info.value.name} · ${roleName.value})` : '내 정보',
+)
 // 헤더 알림 버튼. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 관리 헤더와 같음).
 // 알림 API가 실패하면 버튼을 숨기고, 숨긴 동안은 30초 갱신을 건너뛰어 화면을 옮길 때만 다시 확인합니다.
 const UNREAD_REFRESH_MS = 30_000
@@ -187,9 +191,7 @@ function isActive(item: NavItem): boolean {
           title="운영 관리로 전환"
           data-testid="switch-portal"
         >
-          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
-            >운영 관리</span
-          >
+          <x-icon icon="switch-horizontal" size="sm" />
         </a>
         <RouterLink
           v-if="available"
@@ -208,25 +210,22 @@ function isActive(item: NavItem): boolean {
         <button
           type="button"
           class="app-gnb__item app-gnb__account"
-          aria-label="내 정보"
+          :aria-label="accountLabel"
+          :title="accountLabel"
           aria-haspopup="dialog"
           @click="userInfoOpen = true"
         >
           <span class="app-gnb__avatar"><x-icon icon="user-01" /></span>
-          <span class="app-gnb__who"
-            ><span class="app-gnb__member">{{ info?.name }}</span
-            ><span class="app-gnb__role">{{ roleName }}</span></span
-          >
         </button>
         <x-button
           shape="borderless"
           icon="log-out-01"
           class="app-gnb__logout"
           aria-label="로그아웃"
+          title="로그아웃"
           :disabled="loggingOut"
           @click="logout"
-          ><span class="app-gnb__logout-text">로그아웃</span></x-button
-        >
+        />
       </div>
     </header>
 
@@ -335,12 +334,6 @@ function isActive(item: NavItem): boolean {
 }
 .app-gnb__switch {
   padding: 0 var(--x-spacing-sm);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.app-gnb__switch-text {
-  display: none;
 }
 .app-gnb__bell {
   position: relative;
@@ -382,25 +375,6 @@ function isActive(item: NavItem): boolean {
   border-radius: var(--x-radius-full);
   background: var(--x-color-bg-on-dark-selected);
 }
-.app-gnb__who {
-  display: none;
-  flex-direction: column;
-  min-width: 0;
-}
-.app-gnb__member {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.app-gnb__role {
-  color: var(--x-color-fg-on-dark-secondary);
-  font-size: 12px;
-  line-height: 14px;
-  white-space: nowrap;
-}
 /* 로그아웃: x-button borderless의 글자·hover 색만 GNB 위 흰 글자로 바꿉니다. */
 .app-gnb__logout:not(.x-button--disabled) {
   --x-button-fg: var(--x-color-fg-on-dark);
@@ -410,9 +384,6 @@ function isActive(item: NavItem): boolean {
 }
 .app-gnb__logout.x-button--disabled {
   --x-button-fg: var(--x-color-fg-on-dark-tertiary);
-}
-.app-gnb__logout-text {
-  display: none;
 }
 
 /* LNB */
@@ -494,16 +465,6 @@ function isActive(item: NavItem): boolean {
   border-radius: var(--x-radius-lg);
   background: var(--x-color-bg-error-tint);
   color: var(--x-color-fg-error);
-}
-
-@media (min-width: 640px) {
-  .app-gnb__who {
-    display: flex;
-  }
-  .app-gnb__logout-text,
-  .app-gnb__switch-text {
-    display: inline;
-  }
 }
 
 @media (min-width: 768px) {

@@ -107,15 +107,15 @@ describe('운영 관리 헤더', () => {
     expect(subtitle.classes()).toEqual(['app-gnb__subtitle'])
   })
 
-  it('이름·역할을 보여 주고, 누르면 포털의 내 정보로 간다', async () => {
+  it('내 정보 버튼의 이름과 툴팁에 이름·역할을 담고, 누르면 포털의 내 정보로 간다', async () => {
     const fetch = stubAuth()
     const wrapper = await mountLayout()
     const header = wrapper.get('header')
 
-    const account = header.get('a[aria-label="내 정보"]')
+    const account = header.get('a.app-gnb__account')
     expect(account.attributes('href')).toBe(`${PORTAL}/account`)
-    expect(account.text()).toContain('김관리')
-    expect(account.text()).toContain('관리자')
+    expect(account.attributes('aria-label')).toBe('내 정보(김관리 · 관리자)')
+    expect(account.attributes('title')).toBe('내 정보(김관리 · 관리자)')
     expect(fetch).toHaveBeenCalledWith(
       `${AUTH}/api/v1/users/me`,
       expect.objectContaining({ headers: { Authorization: 'Bearer test-access-token' } }),
@@ -129,7 +129,7 @@ describe('운영 관리 헤더', () => {
 
     expect(button.attributes('href')).toBe(`${PORTAL}/apps`)
     expect(button.attributes('aria-label')).toBe('배포 포털로 전환')
-    expect(button.text()).toBe('배포 포털')
+    expect(button.attributes('title')).toBe('배포 포털로 전환')
   })
 
   it.each([
@@ -143,6 +143,37 @@ describe('운영 관리 헤더', () => {
     const wrapper = await mountLayout()
 
     expect(wrapper.find('header [data-testid="switch-portal"]').exists()).toBe(false)
+  })
+
+  // S15P31A406-497: 오른쪽 버튼은 넓은 화면에서도 모바일과 같이 아이콘만 두고, 이름은 aria-label · title로 알려 준다
+  it('헤더 오른쪽 버튼은 글자 없이 아이콘만 두고 aria-label과 툴팁을 단다', async () => {
+    stubAuth()
+    getNotifications.mockResolvedValue(page(0))
+    const wrapper = await mountLayout()
+    const items = wrapper.get('header .app-gnb__end').findAll('.app-gnb__item')
+
+    expect(items.map((item) => [item.attributes('aria-label'), item.attributes('title')])).toEqual([
+      ['배포 포털로 전환', '배포 포털로 전환'],
+      ['알림', '알림'],
+      ['내 정보(김관리 · 관리자)', '내 정보(김관리 · 관리자)'],
+      ['로그아웃', '로그아웃'],
+    ])
+    for (const item of items) {
+      expect(item.text()).toBe('')
+      expect(item.find('.x-icon').exists()).toBe(true)
+    }
+  })
+
+  it('포털 주소가 없으면 내 정보는 링크 없이 툴팁으로 이름·역할을 알려 준다', async () => {
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    stubAuth()
+    const wrapper = await mountLayout()
+    const account = wrapper.get('header span.app-gnb__account')
+
+    expect(account.attributes('role')).toBe('img')
+    expect(account.attributes('aria-label')).toBe('김관리 · 관리자')
+    expect(account.attributes('title')).toBe('김관리 · 관리자')
+    expect(account.text()).toBe('')
   })
 
   it('로그아웃하면 인증 서버 세션을 끝내고 포털 로그인으로 보낸다', async () => {
@@ -176,7 +207,7 @@ describe('운영 관리 헤더', () => {
     stubAuth({ profile: new Response(null, { status: 503 }) })
     const wrapper = await mountLayout()
 
-    expect(wrapper.find('a[aria-label="내 정보"]').exists()).toBe(false)
+    expect(wrapper.find('header .app-gnb__account').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="로그아웃"]').exists()).toBe(false)
     expect(wrapper.find('header a[href="/notifications"]').exists()).toBe(true)
   })
@@ -186,7 +217,7 @@ describe('운영 관리 헤더', () => {
     const fetch = stubAuth()
     const wrapper = await mountLayout()
 
-    expect(wrapper.find('a[aria-label="내 정보"]').exists()).toBe(false)
+    expect(wrapper.find('header .app-gnb__account').exists()).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
   })
 

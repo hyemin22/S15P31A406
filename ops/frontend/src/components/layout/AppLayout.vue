@@ -73,8 +73,12 @@ const bellLabel = computed(() => {
   return unreadCount.value ? `알림, 읽지 않은 알림 ${unreadCount.value}개` : '알림'
 })
 
-// 사용자 메뉴. 배포 포털 헤더와 같이 이름·역할(누르면 포털의 내 정보)과 로그아웃을 둡니다.
+// 사용자 메뉴. 배포 포털 헤더와 같이 내 정보(누르면 포털의 내 정보)와 로그아웃을 둡니다.
+// 오른쪽 버튼은 화면 폭과 관계없이 아이콘만 두고, 이름·역할은 툴팁과 화면 읽기용 이름으로 알려 줍니다(S15P31A406-497).
 const profile = ref<Profile | null>(null)
+const who = computed(() =>
+  profile.value ? `${profile.value.name} · ${roleName(profile.value.role)}` : '',
+)
 const account = accountUrl()
 // 포털 전환(S15P31A406-388). 관리자는 헤더 오른쪽 버튼으로 배포 포털의 앱 스토어로 옮겨 갑니다(포털 주소가 있을 때만).
 const portalHome = computed(() => (profile.value?.role === 'ADMIN' ? portalPageUrl('/apps') : null))
@@ -122,9 +126,7 @@ watch(
           title="배포 포털로 전환"
           data-testid="switch-portal"
         >
-          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
-            >배포 포털</span
-          >
+          <x-icon icon="switch-horizontal" size="sm" />
         </a>
         <RouterLink
           :to="{ name: 'notifications' }"
@@ -144,22 +146,21 @@ watch(
             :is="account ? 'a' : 'span'"
             :href="account ?? undefined"
             class="app-gnb__item app-gnb__account"
-            :aria-label="account ? '내 정보' : undefined"
+            :role="account ? undefined : 'img'"
+            :aria-label="account ? `내 정보(${who})` : who"
+            :title="account ? `내 정보(${who})` : who"
           >
             <x-icon icon="user-01" size="sm-md" />
-            <span class="app-gnb__profile"
-              ><span class="app-gnb__name">{{ profile.name }}</span
-              ><span class="app-gnb__role">{{ roleName(profile.role) }}</span></span
-            >
           </component>
           <button
             type="button"
             class="app-gnb__item app-gnb__logout"
             aria-label="로그아웃"
+            title="로그아웃"
             :disabled="loggingOut"
             @click="signOut"
           >
-            <x-icon icon="log-out-01" size="sm" /><span class="app-gnb__logout-text">로그아웃</span>
+            <x-icon icon="log-out-01" size="sm" />
           </button>
         </template>
       </div>
@@ -300,34 +301,6 @@ watch(
 span.app-gnb__account {
   cursor: default;
 }
-.app-gnb__profile {
-  display: none;
-  min-width: 0;
-  flex-direction: column;
-}
-.app-gnb__name {
-  overflow: hidden;
-  color: var(--x-color-fg-on-dark);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.app-gnb__role {
-  color: var(--x-color-fg-on-dark-secondary);
-  font-size: 12px;
-  line-height: 16px;
-}
-.app-gnb__logout,
-.app-gnb__switch {
-  font-size: 13px;
-  font-weight: 500;
-}
-.app-gnb__logout-text,
-.app-gnb__switch-text {
-  display: none;
-}
 
 /* ── LNB: 768px 미만은 가로 한 줄 아이콘 메뉴 ── */
 .app-lnb {
@@ -396,16 +369,6 @@ span.app-gnb__account {
   border-radius: var(--x-radius-lg);
   background: var(--x-color-bg-error-tint);
   color: var(--x-color-fg-error);
-}
-
-@media (min-width: 640px) {
-  .app-gnb__profile {
-    display: flex;
-  }
-  .app-gnb__logout-text,
-  .app-gnb__switch-text {
-    display: inline;
-  }
 }
 
 /* 768~1279px는 왼쪽 메뉴를 아이콘만 있는 세로 줄로 접어 본문 폭을 넓힙니다. 메뉴 이름은 title과 화면 읽기용 글자로 남습니다.

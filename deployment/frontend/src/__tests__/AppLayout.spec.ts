@@ -193,7 +193,10 @@ describe('AppLayout 주 메뉴', () => {
     expect(current.text()).toBe('앱 스토어')
     expect(current.classes()).toContain('app-lnb__item--active')
     // 첫 그룹도 그룹 이름을 둡니다(S15P31A406-497). 현업자에게는 운영 그룹 메뉴가 없어 그룹 이름도 없습니다.
-    expect(wrapper.findAll('.app-lnb__group').map((group) => group.text())).toEqual(['앱', '설정'])
+    expect(wrapper.findAll('.app-lnb__group').map((group) => group.text())).toEqual([
+      '포털',
+      '설정',
+    ])
   })
 
   // 앱 관리 · 데이터 소스는 운영 관리로 옮겼습니다(S15P31A406-306). 사용자 · 역할은 S15P31A406-267에서 옮겼습니다.
