@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component
  *
  * - 새 문의: 활성 관리자 모두에게 플랫폼 알림, Teams 채널에 한 건
  * - 관리자 답 · 상태 변경: 작성자에게 플랫폼 알림과 Outlook 메일
- * - 작성자 답: 활성 관리자 모두에게 플랫폼 알림
+ * - 작성자 답 · 글 고치기: 활성 관리자 모두에게 플랫폼 알림
  *
  * 자기가 한 일은 자기에게 알리지 않습니다(관리자가 쓴 문의 등). 알림 제목은 「[문의 #123] 제목」, 링크는 포털 `/inquiries/{inquiryId}`입니다.
  */
@@ -59,6 +59,11 @@ class InquiryNotifier(
     ) {
         val admins = activeAdmins(except = inquiry.authorId)
         send(admins, inquiry, "${inquiry.authorName}님이 답을 달았습니다: ${preview(reply)}", channel = null)
+    }
+
+    fun edited(inquiry: InquiryRow) {
+        val admins = activeAdmins(except = inquiry.authorId)
+        send(admins, inquiry, "${inquiry.authorName}님이 글을 고쳤습니다.", channel = null)
     }
 
     private fun activeAdmins(except: Long): List<Member> =
