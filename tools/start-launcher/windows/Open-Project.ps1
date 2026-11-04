@@ -2,18 +2,20 @@
   [Parameter(Mandatory = $true)][string]$ProjectId,
   [Parameter(Mandatory = $true)][string]$CloneUrl,
   [string]$PlanPath,
-  [ValidateSet('codex', 'claude')][string]$Client = 'codex'
+  [ValidateSet('codex', 'claude')][string]$Client = 'codex',
+  [string]$ProjectName
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1') -Force
 $root = Assert-GSCodeDirectory (Split-Path -Parent $PSScriptRoot)
 if ($ProjectId -notmatch '^[1-9][0-9]{0,14}$') { throw '프로젝트 번호가 올바르지 않습니다.' }
 $handoffFile = Join-Path $root ('handoffs/project-' + $ProjectId + '.json')
-if (-not $PlanPath -and (Test-Path -LiteralPath $handoffFile -PathType Leaf)) {
+if ((-not $PlanPath -or -not $ProjectName) -and (Test-Path -LiteralPath $handoffFile -PathType Leaf)) {
   $handoff = Get-Content -LiteralPath $handoffFile -Raw -Encoding UTF8 | ConvertFrom-Json
-  $PlanPath = [string]$handoff.planPath
+  if (-not $PlanPath) { $PlanPath = [string]$handoff.planPath }
+  if (-not $ProjectName -and $handoff.PSObject.Properties['projectName']) { $ProjectName = [string]$handoff.projectName }
 }
-$repository = Initialize-GSCodeRepository $root $ProjectId $CloneUrl $PlanPath
+$repository = Initialize-GSCodeRepository $root $ProjectId $CloneUrl $PlanPath $ProjectName
 $planInfo = if ($repository.planPath) { '기획서는 ' + [IO.Path]::GetFileName($repository.planPath) + '에 있어.' } else { '기획서가 있으면 읽고, 없으면 현재 앱과 요청 범위를 먼저 확인해줘.' }
 $session = [pscustomobject]@{
   client = $Client

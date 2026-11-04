@@ -24,6 +24,27 @@ Check 'Claude URI와 기존 Codex URI를 분리하고 외부 도구 값은 거�
   Reject { Start-GSCodeSession $fixture $b '' }
 }
 
+Check 'Claude 기획·재실행·기존 UUID 폴더의 이름과 PLAN 보존' {
+  $idea='월별 매출 대시보드'
+  $request=Read-GSCodeRequest ('gscode://plan?requestId='+[Guid]::NewGuid().ToString('D')+'&idea='+[Uri]::EscapeDataString($idea)+'&client=claude')
+  $session=Get-GSCodeSession $fixture $request
+  Equal ([IO.Path]::GetFileName($session.workspace)) $idea
+  Equal ([IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($session.workspace))) (Join-Path $fixture 'workspaces/claude')
+  [IO.File]::WriteAllText((Join-Path $session.workspace 'PLAN.md'),'claude plan')
+  Equal (Get-GSCodeSession $fixture $request).workspace $session.workspace
+  Equal ([IO.File]::ReadAllText((Join-Path $session.workspace 'PLAN.md'))) 'claude plan'
+  Import-Module $modulePath -Force
+  $uri=[Uri](Get-GSCodeClaudeDesktopUri $session.workspace $session.prompt $fixture)
+  $folder=($uri.Query.TrimStart('?').Split('&') | Where-Object { $_.StartsWith('folder=') }) -split '=',2
+  Equal ([Uri]::UnescapeDataString($folder[1])) $session.workspace
+  $legacyRequest=Read-GSCodeRequest ('gscode://plan?requestId='+[Guid]::NewGuid().ToString('D')+'&idea=legacy&client=claude')
+  $legacy=Assert-GSCodeDirectory (Join-Path $fixture ('workspaces/claude/'+$legacyRequest.requestId))
+  Write-GSCodeJson (Join-Path $legacy 'GSCode.request.json') $legacyRequest
+  [IO.File]::WriteAllText((Join-Path $legacy 'PLAN.md'),'legacy claude plan')
+  Equal (Get-GSCodeSession $fixture $legacyRequest).workspace $legacy
+  Equal ([IO.File]::ReadAllText((Join-Path $legacy 'PLAN.md'))) 'legacy claude plan'
+}
+
 foreach ($status in @('Connected', '✓ Connected', '√ Connected', 'Not Connected', 'Failed to connect', 'Needs authentication', 'Pending approval')) {
   Check ('Claude 상태를 정확히 판정: ' + $status) {
     $module = Import-Module $modulePath -Force -PassThru

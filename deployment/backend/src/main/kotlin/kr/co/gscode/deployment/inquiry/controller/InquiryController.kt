@@ -34,8 +34,8 @@ import org.springframework.web.bind.annotation.RestController
 import java.net.URI
 
 /**
- * 배포 포털 문의 게시판(INQ-01~05, S15P31A406-434)입니다. 로그인한 사용자는 모두 문의를 보고(보안 사고 문의는 작성자 · 관리자만),
- * 답은 작성자와 관리자, 닫기는 작성자만 합니다. 관리자 처리(INQ-06)는 [AdminInquiryController]에 있습니다.
+ * 배포 포털 문의 게시판(INQ-01~05 · 07, S15P31A406-434 · 490)입니다. 로그인한 사용자는 모두 문의를 보고(보안 사고 문의는 작성자 · 관리자만),
+ * 답은 작성자와 관리자, 닫기 · 고치기는 작성자만 합니다. 관리자 처리(INQ-06)는 [AdminInquiryController]에 있습니다.
  */
 @RestController
 @RequestMapping("/api/v1/inquiries")
@@ -115,6 +115,22 @@ class InquiryController(
         @Valid @RequestBody request: CreateInquiryReplyRequest,
     ): ApiResponse<InquiryDetailResponse> =
         ApiResponse(inquiryService.reply(currentMemberProvider.currentMemberId(), inquiryId, checkNotNull(request.content)))
+
+    /** INQ-07 문의 고치기(S15P31A406-490) */
+    @McpApi(
+        name = "update_inquiry",
+        apiId = "INQ-07",
+        description =
+            "내가 올린 종료 전 문의의 글을 고칩니다. 접수(create_inquiry)와 같은 항목을 모두 보내고, 빠진 선택 항목(projectId·errorCode·errorMessage)은 비웁니다. " +
+                "먼저 get_inquiry로 지금 글을 읽고, 고친 초안을 사용자에게 보여 동의를 받은 뒤에만 부릅니다. " +
+                "비밀값·회사 데이터·로그 원문은 넣지 않습니다. 상태는 그대로이고 고친 기록이 남으며 관리자에게 알립니다. 남의 문의는 고칠 수 없습니다.",
+        requiresUserInteraction = true,
+    )
+    @PatchMapping("/{inquiryId}")
+    fun edit(
+        @PathVariable inquiryId: Long,
+        @Valid @RequestBody request: CreateInquiryRequest,
+    ): ApiResponse<InquiryDetailResponse> = ApiResponse(inquiryService.edit(currentMemberProvider.currentMemberId(), inquiryId, request))
 
     /** INQ-05 문의 닫기 */
     @McpExcluded(reason = "종료하면 다시 열 수 없으므로 포털에서만 닫습니다.")

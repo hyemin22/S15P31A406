@@ -35,13 +35,26 @@ try {
   $planPath = Join-Path $planDir 'PLAN.md'
   [IO.File]::WriteAllText($planPath, 'sample planning')
   $repoUrl = $origin + '/apps/sample.git'
-  $first = Initialize-GSCodeRepository $installRoot '7' $repoUrl $planPath
+  $projectName = '월별 매출 대시보드'
+  $first = Initialize-GSCodeRepository $installRoot '7' $repoUrl $planPath $projectName
+  if ([IO.Path]::GetFileName($first.workspace) -ne $projectName) { throw 'Planned project name was not used' }
   if (-not (Test-Path -LiteralPath (Join-Path $first.workspace '.git/config'))) { throw 'Clone did not complete' }
   if ([IO.File]::ReadAllText((Join-Path $first.workspace 'PLAN.md')) -ne 'sample planning') { throw 'Plan was not transferred' }
   [IO.File]::WriteAllText((Join-Path $first.workspace 'README.md'), 'user edit')
-  $second = Initialize-GSCodeRepository $installRoot '7' $repoUrl $planPath
+  $second = Initialize-GSCodeRepository $installRoot '7' $repoUrl $planPath '바뀐 이름'
   if ($second.workspace -ne $first.workspace -or [IO.File]::ReadAllText((Join-Path $first.workspace 'README.md')) -ne 'user edit') { throw 'User edits were not preserved' }
   Write-Host 'PASS 실제 Git 다운로드·한글 공백 경로·기획서 전달·재실행 수정 보존'
+  $sameName = Initialize-GSCodeRepository $installRoot '9' $repoUrl '' $projectName
+  if ($sameName.workspace -eq $first.workspace -or [IO.Path]::GetFileName($sameName.workspace) -ne $projectName) { throw 'Same-name projects collided' }
+  $fallback = Initialize-GSCodeRepository $installRoot '10' $repoUrl ''
+  if ([IO.Path]::GetFileName($fallback.workspace) -ne 'sample') { throw 'Repository name fallback failed' }
+  $legacy = Join-Path $installRoot 'projects/project-11'
+  & git -c core.hooksPath=NUL clone --quiet -- $repoUrl $legacy
+  if ($LASTEXITCODE -ne 0) { throw 'Legacy clone failed' }
+  [IO.File]::WriteAllText((Join-Path $legacy 'README.md'), 'legacy edit')
+  $legacyResult = Initialize-GSCodeRepository $installRoot '11' $repoUrl '' $projectName
+  if ($legacyResult.workspace -ne $legacy -or [IO.File]::ReadAllText((Join-Path $legacy 'README.md')) -ne 'legacy edit') { throw 'Legacy repository moved or changed' }
+  Write-Host 'PASS 같은 이름의 앱 분리·저장소명 호환·기존 개발 폴더 보존'
   $blocked = $false
   try { Initialize-GSCodeRepository $installRoot '8' ($origin + '/apps/missing.git') '' | Out-Null } catch { $blocked = $true }
   if (-not $blocked -or (Test-Path -LiteralPath (Join-Path $installRoot 'projects/project-8'))) { throw 'Inaccessible repository was not blocked' }
@@ -57,14 +70,31 @@ try {
     [IO.File]::Copy((Join-Path $PSScriptRoot ('../windows/' + $name)), (Join-Path $runtime $name), $false)
   }
   # 테스트에서는 대화형 창 생성만 대체한다. 실제 인계 파일·스크립트·Git 작업은 그대로 실행한다.
-  [IO.File]::AppendAllText((Join-Path $runtime 'GSCode.Launcher.psm1'), [Environment]::NewLine + 'function Start-GSCodeSession { return $true }; Export-ModuleMember -Function Start-GSCodeSession')
-  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Save-PlanHandoff.ps1') -ProjectId 7 -PlanPath $planPath | Out-Null
+  [IO.File]::AppendAllText((Join-Path $runtime 'GSCode.Launcher.psm1'), [Environment]::NewLine + 'function Start-GSCodeSession($Root, $Session, $SessionKey) { Write-GSCodeJson (Join-Path $Root ''captured-client.json'') $Session; return $true }; Export-ModuleMember -Function Start-GSCodeSession')
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Save-PlanHandoff.ps1') -ProjectId 12 -PlanPath $planPath -ProjectName $projectName | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Save-PlanHandoff entrypoint failed' }
+  $namedHandoff = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Open-Project.ps1') -ProjectId 12 -CloneUrl $repoUrl | Out-String | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFileName($namedHandoff.path) -ne $projectName -or [IO.File]::ReadAllText($namedHandoff.planPath) -ne 'sample planning') { throw 'Handoff lost the project name or plan' }
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Save-PlanHandoff.ps1') -ProjectId 7 -PlanPath $planPath | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Legacy Save-PlanHandoff entrypoint failed' }
   $handoffResult = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Open-Project.ps1') -ProjectId 7 -CloneUrl $repoUrl | Out-String | ConvertFrom-Json
   if ($LASTEXITCODE -ne 0 -or $handoffResult.path -ne $first.workspace -or $handoffResult.planPath -ne (Join-Path $first.workspace 'PLAN.md')) { throw 'Open-Project entrypoint failed' }
   if ([IO.File]::ReadAllText((Join-Path $first.workspace 'README.md')) -ne 'user edit') { throw 'Handoff changed user files' }
   Write-Host 'PASS 기획서 인계 저장과 실제 개발 전환 진입점 실행'
-  Write-Host "4 repository scenarios passed; fixtures: $fixtureRoot"
+  $claudeRequest=Read-GSCodeRequest ('gscode://plan?requestId='+[Guid]::NewGuid().ToString('D')+'&idea='+[Uri]::EscapeDataString($projectName)+'&client=claude')
+  $claudeSession=Get-GSCodeSession $installRoot $claudeRequest
+  $claudePlan=Join-Path $claudeSession.workspace 'PLAN.md'
+  [IO.File]::WriteAllText($claudePlan,'claude plan preserve')
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Save-PlanHandoff.ps1') -ProjectId 13 -PlanPath $claudePlan -ProjectName $projectName | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Claude Save-PlanHandoff failed' }
+  $claudeResult=& (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runtime 'Open-Project.ps1') -ProjectId 13 -CloneUrl $repoUrl -Client claude | Out-String | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFileName($claudeResult.path) -ne $projectName -or [IO.File]::ReadAllText($claudeResult.planPath) -ne 'claude plan preserve') { throw 'Claude project name or PLAN lost' }
+  $captured=Get-Content -Raw -Encoding UTF8 (Join-Path $installRoot 'captured-client.json') | ConvertFrom-Json
+  if ($captured.client -ne 'claude' -or $captured.workspace -ne $claudeResult.path) { throw 'Claude request routed to wrong client or workspace' }
+  if ([IO.File]::ReadAllText($claudePlan) -ne 'claude plan preserve') { throw 'Original Claude PLAN changed' }
+  Write-Host 'PASS Claude 기획 폴더에서 실제 개발 전환까지 프로젝트명·PLAN·클라이언트 보존'
+
+  Write-Host "6 repository scenarios passed; fixtures: $fixtureRoot"
 } finally {
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
 }

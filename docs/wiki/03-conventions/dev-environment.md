@@ -2,6 +2,10 @@
 
 팀원 모두가 같은 버전으로 개발하기 위한 기준입니다. 버전을 바꾸면 이 문서와 [기술 스택](../02-architecture/tech-stack.md#버전-확정-시-기입)을 함께 갱신합니다.
 
+## Windows Tray 개발 도구
+
+`tools/tray-host/`는 Windows x64, .NET SDK 10.0.4xx를 사용합니다(`global.json`, 현재 검증 10.0.403). 루트 Gradle과 독립적인 C# 솔루션이며 [Tray README](../../../tools/tray-host/README.md)의 빌드·Windows 검증 명령을 사용합니다. 최종 사용자 SDK 설치·설치기 배포는 별도 단계입니다.
+
 ## Frontend (운영 관리 `ops/frontend`)
 
 ### 꼭 맞춰야 하는 것

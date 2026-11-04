@@ -10,6 +10,7 @@ import kr.co.gscode.deployment.mcp.McpToolExecutor
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.endsWith
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,7 +28,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
 
-/** INQ-01~06 배포 포털 문의 게시판 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
+/** INQ-01~07 배포 포털 문의 게시판 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
 @IntegrationTest
 @Transactional
 @RecordApplicationEvents
@@ -263,6 +264,96 @@ class InquiryApiTest(
         assertEquals(emptyList<Long>(), recipients())
     }
 
+    @Test
+    fun `작성자는 보낸 값으로 글을 모두 바꾸고, 상태는 그대로 두며 고친 기록을 남긴다`(
+        @Autowired events: ApplicationEvents,
+    ) {
+        val app = insertApp("유류 재고", "oil-stock", meId)
+        val id = idOf(create(body(projectId = app, errorMessage = "환경 변수 목록을 읽지 못했습니다")))
+        process(id, """{"status":"NEED_INFO","reply":"배포 시각을 알려 주세요."}""")
+        detail(id, meId).andExpect { jsonPath("$.data.editedAt") { value(nullValue()) } }
+        clearNotifications()
+        val sentBefore = events.stream(NotificationSentEvent::class.java).count()
+
+        edit(id, body(title = "  확인용 배포가 처리 단계에서 실패  ", type = "APP_RUNTIME", content = "고친 내용")).andExpect {
+            status { isOk() }
+            jsonPath("$.data.title") { value("확인용 배포가 처리 단계에서 실패") }
+            jsonPath("$.data.inquiryType") { value("APP_RUNTIME") }
+            jsonPath("$.data.content") { value("고친 내용") }
+            jsonPath("$.data.project") { value(nullValue()) }
+            jsonPath("$.data.errorMessage") { value(nullValue()) }
+            jsonPath("$.data.status") { value("NEED_INFO") }
+            jsonPath("$.data.source") { value("PORTAL") }
+            jsonPath("$.data.replyCount") { value(1) }
+            jsonPath("$.data.editedAt") { exists() }
+            jsonPath("$.data.replies[-1:].system") { value(contains(true)) }
+            jsonPath("$.data.replies[-1:].author.memberId") { value(contains(meId.toInt())) }
+            jsonPath("$.data.replies[-1:].content") { value(contains("작성자가 글을 고쳤습니다.")) }
+        }
+        assertEquals(listOf(adminId), recipients())
+        assertEquals("[문의 #$id] 확인용 배포가 처리 단계에서 실패", lastNotificationTitle())
+        assertEquals(sentBefore, events.stream(NotificationSentEvent::class.java).count())
+    }
+
+    @Test
+    fun `작성자만 종료 전에 고치고, 관련 앱 · 입력 규칙은 접수와 같다`() {
+        val id = idOf(create(body()))
+        val theirs = insertApp("출장 신청", "trip-form", otherId)
+
+        edit(id, body(), memberId = otherId).andExpect { status { isForbidden() } }
+        edit(id, body(), memberId = adminId, roles = ADMIN).andExpect { status { isForbidden() } }
+        edit(id, body(projectId = theirs)).andExpect { jsonPath("$.error.code") { value("ERR-INQ-04") } }
+        edit(id, body(title = " ")).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error.fields[0].field") { value("title") }
+        }
+        edit(999_999, body()).andExpect { jsonPath("$.error.code") { value("ERR-INQ-01") } }
+
+        val restricted = idOf(create(body(type = "SECURITY_INCIDENT"), memberId = otherId))
+        edit(restricted, body()).andExpect { jsonPath("$.error.code") { value("ERR-INQ-01") } }
+
+        close(id)
+        edit(id, body(title = "닫은 뒤 고치기")).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-INQ-02") }
+        }
+    }
+
+    @Test
+    fun `고친 글이 내 다른 열린 문의와 같으면 그 번호를 알리고 막는다`() {
+        val first = idOf(create(body(title = "첫 문의")))
+        val second = idOf(create(body(title = "둘째 문의")))
+
+        edit(second, body(title = "첫 문의")).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-INQ-05") }
+            jsonPath("$.error.fields[0].field") { value("title") }
+            jsonPath("$.error.fields[0].reason") { value(containsString("#$first")) }
+        }
+        edit(second, body(title = "둘째 문의", content = "제목은 그대로, 내용만 고침")).andExpect { status { isOk() } }
+        close(first)
+        edit(second, body(title = "첫 문의")).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `작성자와 답한 사람의 사번 · 부서를 함께 주고, 없으면 null이다`() {
+        jdbcTemplate.update("UPDATE member SET employee_no = '1546285', department = '회계팀' WHERE member_id = ?", meId)
+        val id = idOf(create(body()))
+        reply(id, "관리자 답", memberId = adminId, roles = ADMIN)
+
+        list("").andExpect {
+            jsonPath("$.data[0].author.employeeNo") { value("1546285") }
+            jsonPath("$.data[0].author.department") { value("회계팀") }
+        }
+        detail(id, otherId).andExpect {
+            jsonPath("$.data.author.employeeNo") { value("1546285") }
+            jsonPath("$.data.author.department") { value("회계팀") }
+            jsonPath("$.data.replies[0].author.memberId") { value(adminId) }
+            jsonPath("$.data.replies[0].author.employeeNo") { value(nullValue()) }
+            jsonPath("$.data.replies[0].author.department") { value(nullValue()) }
+        }
+    }
+
     private fun body(
         title: String = "확인용 배포가 반복 실패",
         type: String = "DEV_DEPLOY",
@@ -332,6 +423,18 @@ class InquiryApiTest(
         roles: Set<PlatformRole> = DEVELOPER,
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/inquiries/$id/close") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId, roles)) }
+
+    private fun edit(
+        id: Long,
+        json: String,
+        memberId: Long = meId,
+        roles: Set<PlatformRole> = DEVELOPER,
+    ): ResultActionsDsl =
+        mockMvc.patch("/api/v1/inquiries/$id") {
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId, roles))
+            contentType = MediaType.APPLICATION_JSON
+            content = json
+        }
 
     private fun process(
         id: Long,
