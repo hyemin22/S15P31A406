@@ -36,8 +36,35 @@ class AppLifecycleService(
         operationId: Long,
     ) = locked(appId, operationId, setOf("STOP")) { app ->
         jenkins.stopAppPipelines(app.pipelineJobName)
-        checkPending(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
+        // 시작 전 대기열 취소에는 웹훅이 없다. 실행 중 빌드가 없다는 Jenkins 확인 뒤 BUILDING만 취소한다.
+        jdbc.update("UPDATE app SET develop_deploy_status = 'CANCELED' WHERE app_id = ? AND develop_deploy_status = 'BUILDING'", appId)
+        if (app.developDeployStatus == kr.co.gscode.deployment.project.domain.DevelopDeployStatus.BUILDING) {
+            app.developDeploymentId?.let {
+                app.advanceDevelopDeploy(
+                    it,
+                    kr.co.gscode.deployment.project.domain.DevelopDeployStatus.CANCELED,
+                )
+            }
+        }
+        checkPending(
+            jdbc.queryForObject(
+                "SELECT develop_deploy_status IN ('BUILDING','DEPLOYING') FROM app WHERE app_id = ?",
+                Boolean::class.java,
+                appId,
+            ) !=
+                true,
+        ) { "확인용 배포 종료를 기다립니다" }
         checkPending(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
+        val publicDatabase =
+            manifests
+                .restartReleases(app)[RouteEnv.PROD]
+                ?.manifest
+                ?.database
+                ?.name
+        val expectedBackup = databases.findActive(appId, AppDbEnv.PROD)?.name
+        check(publicDatabase == null || expectedBackup == null || publicDatabase == expectedBackup) {
+            "공개 release가 이전 공개 DB와 다른 DB를 사용합니다. 실제 사용 데이터와 앱 DB 설정을 확인하기 전에는 삭제하지 않습니다"
+        }
         purgeResources.protect(appId, listOfNotNull(app.developImageName, app.deployImageName))
         provider.quiesce(appId)
     }
@@ -58,7 +85,7 @@ class AppLifecycleService(
             require(backup == "stopped/$appId/$operationId.dump") { "이번 중단 작업의 백업이 아닙니다" }
             provider.verifyBackup(appId, backup)
         }
-        if (provider.isEnabled) provider.deleteApp(appId) else check(live.isEmpty()) { "앱 DB 기능이 꺼져 있습니다" }
+        if (provider.isEnabled) provider.deleteApp(appId, preserveRetired = true) else check(live.isEmpty()) { "앱 DB 기능이 꺼져 있습니다" }
     }
 
     /** 배포 정의의 DB 이름을 보존해 같은 이미지가 다시 연결되게 한다. */
@@ -112,7 +139,13 @@ class AppLifecycleService(
     fun purge(
         appId: Long,
         operationId: Long,
-    ) = locked(appId, operationId, setOf("DISPOSE")) { app ->
+    ) = locked(appId, operationId, setOf("DISPOSE")) { app -> purgeResources(app) }
+
+    fun purgeForProjectDeletion(app: App) = withLock(checkNotNull(app.id)) { purgeResources(app) }
+
+    private fun purgeResources(app: App) {
+        val appId = checkNotNull(app.id)
+        jdbc.update("UPDATE publish_request SET status = 'CANCELED', closed_at = now() WHERE app_id = ? AND status = 'PENDING'", appId)
         jenkins.deleteAppJob(app.pipelineJobName)
         resources.removeResources(app)
         purgeResources.removeNamespace(appId)
@@ -151,7 +184,14 @@ class AppLifecycleService(
                         appId,
                     ).singleOrNull()
             if (operation !in operations || current != operationId) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
-            action(app)
+            try {
+                action(app)
+            } catch (_: org.springframework.dao.TransientDataAccessException) {
+                throw AppLifecyclePendingException("DB 잠금 충돌이 끝나기를 기다립니다")
+            } catch (e: java.sql.SQLException) {
+                if (e.sqlState in setOf("55P03", "40P01", "40001")) throw AppLifecyclePendingException("DB 잠금 충돌이 끝나기를 기다립니다")
+                throw e
+            }
         }
 
     /** 앱별 세션 잠금을 잡고 [action]을 실행한다. 운영 관리 작업의 내부 계약과 중지된 앱의 확인용 배포가 같은 잠금으로 직렬화된다. */
@@ -161,7 +201,7 @@ class AppLifecycleService(
     ): T {
         val dataSource = checkNotNull(jdbc.dataSource)
         return dataSource.connection.use { connection ->
-            if (!connection.lock(appId, acquire = true)) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+            if (!connection.lock(appId, acquire = true)) throw AppLifecyclePendingException("같은 앱의 작업이 진행 중입니다")
             try {
                 action(apps.findById(appId).orElseThrow { BusinessException(ErrorCode.PROJECT_NOT_FOUND) })
             } finally {

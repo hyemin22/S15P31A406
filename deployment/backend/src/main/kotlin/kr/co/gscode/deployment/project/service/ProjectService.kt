@@ -76,6 +76,8 @@ class ProjectService(
     private val deployManifestService: DeployManifestService,
     private val accessScopes: AppAccessScopeRepository,
     private val rollbackGuard: RollbackGuard,
+    private val lifecycle: kr.co.gscode.deployment.appdb.AppLifecycleService,
+    private val jdbc: org.springframework.jdbc.core.JdbcTemplate,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -330,7 +332,7 @@ class ProjectService(
      * 썸네일은 커밋한 뒤 지웁니다([ThumbnailService.discard]).
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
-     * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
+     * 승인 대기 요청은 앱 잠금 안에서 취소하고, 공개 DB 전환 중(PROMOTING)이면 ERR-PROJ-07(409)로 거절합니다.
      * 운영 관리 정리 작업이 진행 중이면 ERR-SVC-01(409)로 거절합니다([AppCleanupGuard.requireNoRunningOperation]).
      */
     @Transactional
@@ -340,14 +342,14 @@ class ProjectService(
     ) {
         val app = lockForOwnerOrAdmin(memberId, projectId)
         appCleanupGuard.requireNoRunningOperation(app)
-        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
         rollbackGuard.requireNotRollingBack(projectId)
-        appResourceService.removeResources(app)
-        app.repoUrl?.let(gitLabClient::deleteProject)
+        lifecycle.purgeForProjectDeletion(app)
         thumbnailService.discard(app)
         app.dispose()
+        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,actor_id,detail) VALUES (?,'PURGED',?,'프로젝트 삭제')", projectId, memberId)
         accessCache.appsChanged()
     }
 

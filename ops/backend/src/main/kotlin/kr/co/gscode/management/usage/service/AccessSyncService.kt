@@ -14,7 +14,7 @@ import java.time.LocalDate
 
 /**
  * 접속 반영과 수집 공백일, 오래된 접속 기록 삭제(기능 명세서 9.2.1). 정리(B)의 00:30 배치가 첫 단계로 [sync]를, 마지막 단계로 [deleteExpired]를 부르고,
- * 운영 현황 요약(OPS-09)이 [gapDates]로 자동 정리 중단 여부를 보여 줍니다. 일별 결과는 저장하지 않고 매번 접속 기록 테이블에서 최근 30일을 다시 봅니다.
+ * 운영 현황 요약(OPS-09)이 [gapDates]로 자동 정리 중단 여부를 보여 줍니다. 접속량 대신 인증 수집기의 분 단위 점검 증거를 조회합니다.
  */
 @Service
 class AccessSyncService(
@@ -46,18 +46,12 @@ class AccessSyncService(
         }
 
     /**
-     * 최근 30일 중 플랫폼 전체 접속이 0인 날(수집 공백일)을 구한다.
+     * 수집기 점검 실패 또는 5분 넘게 점검이 누락된 날을 구한다. 접속 0건은 정상이다.
      *
      * @param today KST 기준 오늘. 그 전날까지 30일을 본다.
      * @return 오래된 날부터 정렬한 공백일
      */
-    fun gapDates(today: LocalDate): List<LocalDate> {
-        val accessDates = appDailyAccessRepository.findAccessDates(firstDay(today), lastDay(today))
-        return generateSequence(firstDay(today)) { it.plusDays(1) }
-            .takeWhile { !it.isAfter(lastDay(today)) }
-            .filter { it !in accessDates }
-            .toList()
-    }
+    fun gapDates(today: LocalDate): List<LocalDate> = appDailyAccessRepository.findCollectionGapDates(today)
 
     /**
      * 접속 날짜가 오늘보다 100일 넘게 이전인 접속 기록을 지운다.
@@ -68,6 +62,7 @@ class AccessSyncService(
     fun deleteExpired(today: LocalDate) {
         try {
             val deleted = appDailyAccessRepository.deleteBefore(today.minusDays(RETENTION_DAYS))
+            appDailyAccessRepository.deleteCollectionSamplesBefore(today.minusDays(RETENTION_DAYS))
             log.info("100일 지난 접속 기록을 지웠습니다. today={}, deleted={}", today, deleted)
         } catch (e: Exception) {
             log.error("100일 지난 접속 기록을 지우지 못했습니다. 다음 날 다시 지웁니다. today={}", today, e)

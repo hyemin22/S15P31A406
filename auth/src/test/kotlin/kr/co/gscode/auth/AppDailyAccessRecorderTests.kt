@@ -42,6 +42,14 @@ class AppDailyAccessRecorderTests {
     private fun eventArg(value: AppAccessRecord = event): AppAccessRecord = eq(value) ?: value
 
     @Test
+    fun `수집 큐가 포화되면 접속 결과는 유지하고 수집 실패를 기록한다`() {
+        val health = mock(kr.co.gscode.auth.appaccess.service.AccessCollectionHealth::class.java)
+        AppDailyAccessRecorder(records, gate, Executor { throw RejectedExecutionException() }, clock, health).record(access)
+        verify(health).failed()
+        verifyNoInteractions(records)
+    }
+
+    @Test
     fun capturesRequestTimeAndKstDateBeforeSubmittingWork() {
         var pending: Runnable? = null
         val deferred = AppDailyAccessRecorder(records, gate, Executor { pending = it }, clock)

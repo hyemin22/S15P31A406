@@ -623,3 +623,12 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 ### 2026-10-30 Lifecycle 변경(0015)
 
 새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다. 중단 중 확인용 배포를 하면 삭제 기준일이 중지일과 그 배포일(`app.last_accessed_at`) 중 늦은 날이 됩니다([DB 변경 0016](db-changes/0016-2026-11-02-stopped-app-redeploy-dispose-date.md), S15P31A406-399).
+
+## 2026-11-04 Lifecycle 안전성(DB 변경 0025)
+
+| 테이블 | 키·열 | 의미 |
+| --- | --- | --- |
+| `access_collection_sample` | `checked_at` PK(timestamptz), `healthy` boolean | 인증 수집기의 분 단위 점검 증거. 트래픽·개인정보를 넣지 않음 |
+| `app_db_recovery` | `app_id` PK/FK → app, `unlock_needed`, `notified_at`, `created_at` | 실패한 쓰기 잠금 해제·이전 DB 백업 재시도와 중복 알림 방지 |
+
+`ops_access_collection_gaps(timestamptz)`는 실제 점검 실패·5분 초과 공백을 반환합니다. `ops_app_lifecycle(date)`는 접속 일시·심사 시작 일시로 예고를 무효화합니다. 운영 적용은 DB 변경 0025의 up/down SQL을 따릅니다.

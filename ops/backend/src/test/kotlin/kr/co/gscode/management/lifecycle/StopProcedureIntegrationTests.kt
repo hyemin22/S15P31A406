@@ -420,10 +420,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             insertPendingReview(appId)
             jdbcTemplate.update(
                 "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, created_at) " +
-                    "VALUES (?, ?, 'img', '변경', 'APPROVED', now(), now() + interval '1 second')",
+                    "VALUES (?, ?, 'img', '변경', 'APPROVED', '2026-10-12 12:00+09', '2026-10-12 12:00+09')",
                 appId,
                 ownerId,
             )
+            jdbcTemplate.update("UPDATE publish_request SET created_at='2026-10-11 12:00+09' WHERE app_id=? AND status='PENDING'", appId)
             failing += "cancel"
 
             stop(appId, actorId = null)

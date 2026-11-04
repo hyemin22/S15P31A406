@@ -44,6 +44,8 @@ class InternalProjectService(
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabaseRepository: AppDatabaseRepository,
     private val rollbackGuard: RollbackGuard,
+    private val sharedData: kr.co.gscode.deployment.shareddata.SharedDataService,
+    private val dataLake: kr.co.gscode.deployment.datalake.DataLakeService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -125,6 +127,11 @@ class InternalProjectService(
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (!appRepository.matchesLifecycleOperation(projectId, operationId)) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
         rollbackGuard.requireNotRollingBack(projectId)
+        if (running && env == RouteEnv.PROD) {
+            val granted = app.dataSources.filter { it.grantedAt != null }.map { it.dataSource }
+            sharedData.prepare(app, granted)
+            dataLake.prepare(app, granted)
+        }
         deployManifestService.setRunning(app, env, running)?.reference?.let {
             app.developImageName = it
             accessCache.appsChanged()

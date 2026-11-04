@@ -201,7 +201,7 @@ describe('ServiceListView', () => {
     expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('자동 정리가 멈춰도 화면에는 따로 안내하지 않는다', async () => {
+  it('수집 점검 실패로 자동 중단을 보류하면 화면에 원인을 보여준다', async () => {
     vi.mocked(getOverviewSummary).mockResolvedValue({
       ...SUMMARY,
       lifecycleHalted: { halted: true, gapDates: ['2026-10-01'] },
@@ -209,7 +209,8 @@ describe('ServiceListView', () => {
 
     const { wrapper } = await mountView()
 
-    expect(wrapper.text()).not.toContain('자동 정리')
+    expect(wrapper.text()).toContain('자동 중단을 보류')
+    expect(wrapper.text()).toContain('2026-10-01')
   })
 
   it('목록 행에 상태 배지와 환경별 헬스·CPU·메모리, 담당자를 보여준다', async () => {

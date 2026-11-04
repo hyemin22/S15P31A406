@@ -86,6 +86,9 @@ class AppDatabasePromoter(
     private val sharedDataService: SharedDataService,
     private val dataLakeService: DataLakeService,
 ) {
+    private val active =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<Long>()
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
         Executors.newFixedThreadPool(WORKERS) { Thread(it, "publish-promotion").apply { isDaemon = true } }
@@ -98,11 +101,29 @@ class AppDatabasePromoter(
     /** 작업을 별도 스레드에서 돌립니다. 테스트는 작업을 모았다가 직접 실행하도록 바꿉니다. */
     var dispatch: (Runnable) -> Unit = { executor.execute(it) }
 
-    /**
-     * 이 요청의 승인이 비동기 전환인지입니다. 기능 플래그가 켜져 있고, 백엔드가 있는 앱이 「앱 전용 DB」를 요청했을 때입니다.
-     * 다만 지금 공개된 버전과 같은 버전의 요청은 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 쓰므로 전환하지 않습니다(S15P31A406-423, 데이터 유실 방지).
-     * 쓰고 있는 공개 DB가 없으면(같은 버전으로 앱 DB를 처음 요청) 공개 DB를 만들어야 하므로 전환합니다.
-     */
+    /** DB 선택을 제거해 테스트 DB를 그대로 공개하는 우회 경로를 막는다. */
+    fun validateSelection(request: PublishRequest) {
+        if (!appDatabaseService.isEnabled ||
+            request.app.type != AppType.FE_BE ||
+            request.requestedDataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)
+        ) {
+            return
+        }
+        val appId = checkNotNull(request.app.id)
+        val usesDatabase =
+            appDatabaseRepository.findActive(appId, AppDbEnv.PROD) != null ||
+                appDatabaseRepository.findActive(appId, AppDbEnv.DEV) != null
+        if (usesDatabase) {
+            throw BusinessException(
+                ErrorCode.INVALID_REQUEST,
+                listOf(
+                    kr.co.gscode.deployment.global.error.ErrorResponse
+                        .FieldError("dataSourceIds", "기존 앱 DB 데이터를 보존하려면 앱 전용 DB 선택을 유지해야 합니다."),
+                ),
+            )
+        }
+    }
+
     fun applies(request: PublishRequest): Boolean =
         appDatabaseService.isEnabled &&
             request.app.type == AppType.FE_BE &&
@@ -213,7 +234,7 @@ class AppDatabasePromoter(
                 true
             }
         if (unlocked == null) {
-            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 배포 플랫폼을 다시 띄우면 다시 풉니다. publishRequestId={}", publishRequestId)
+            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도합니다. publishRequestId={}", publishRequestId)
             return
         }
         val testDatabase =
@@ -246,7 +267,13 @@ class AppDatabasePromoter(
         }
     }
 
-    /** 멈춘 전환 하나를 이어 가거나 실패로 끝냅니다. 테스트가 직접 부릅니다. */
+    /** 주소 전환 뒤 잠금 해제가 실패한 작업은 서버 재시작 없이도 이어서 마무리한다. */
+    fun retryPendingUnlocks() {
+        publishRequestRepository.findIdsByStatus(PublishRequestStatus.PROMOTING).forEach { id ->
+            if (load(id)?.step == PromotionStep.UNLOCK_WRITES) dispatch { runSafely(id) { switchRoute(id) } }
+        }
+    }
+
     fun resume(publishRequestId: Long) {
         val target = load(publishRequestId) ?: return
         log.warn("멈춘 공개 승인 전환을 정리합니다. publishRequestId={} step={}", publishRequestId, target.step)
@@ -347,7 +374,7 @@ class AppDatabasePromoter(
             ?.let { quietly("새 공개 DB 지우기", publishRequestId) { appDatabaseService.discard(it.id) } }
         if (appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD) != null) {
             val unlocked = retry("쓰기 잠금 해제", publishRequestId) { appDatabaseService.unlockWrites(target.appId) }
-            if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 관리자가 직접 풀어야 합니다. projectId={}", target.appId)
+            if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도하며 관리자에게 알립니다. projectId={}", target.appId)
         }
         transactionTemplate.executeWithoutResult {
             appRepository.findByIdForUpdate(target.appId)
@@ -475,11 +502,14 @@ class AppDatabasePromoter(
         publishRequestId: Long,
         block: () -> Unit,
     ) {
+        if (!active.add(publishRequestId)) return
         try {
             block()
         } catch (e: Exception) {
             log.error("공개 승인 전환이 예기치 않게 실패했습니다. publishRequestId={}", publishRequestId, e)
             runCatching { fail(publishRequestId, MESSAGE_UNEXPECTED) }
+        } finally {
+            active.remove(publishRequestId)
         }
     }
 

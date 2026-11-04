@@ -36,6 +36,7 @@ class AppEnvService(
     private val deployManifestService: DeployManifestService,
     private val publishRequestRepository: PublishRequestRepository,
     private val rollbackGuard: RollbackGuard,
+    private val cleanupGuard: kr.co.gscode.deployment.project.service.AppCleanupGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -171,6 +172,7 @@ class AppEnvService(
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (app.owner.id != activeMember(memberId).id) throw BusinessException(ErrorCode.FORBIDDEN)
         checkSupported(app)
+        cleanupGuard.requireNoRunningOperation(app)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
             throw BusinessException(ErrorCode.APP_DB_PROMOTION_IN_PROGRESS)
         }

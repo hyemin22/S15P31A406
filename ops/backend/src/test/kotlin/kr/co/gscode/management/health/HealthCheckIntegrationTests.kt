@@ -126,6 +126,7 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         fun `처음 검사한 환경이 정상이면 정상으로 남긴다`() {
             val appId = insertApp("sales", AppStatus.OPERATING, prod = true)
             up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
 
             scheduler().checkAll()
 
@@ -216,6 +217,7 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
             insertEvent(appId, "RESTART_STARTED")
             appHealthService.markStarting(appId, AppEnv.PROD)
             up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
 
             scheduler().checkAll()
 

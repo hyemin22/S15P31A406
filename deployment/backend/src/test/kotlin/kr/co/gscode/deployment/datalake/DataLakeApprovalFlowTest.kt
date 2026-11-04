@@ -48,6 +48,7 @@ class DataLakeApprovalFlowTest(
     @Autowired private val dataLakeService: DataLakeService,
     @Autowired private val access: RecordingDataLakeAccess,
     @Autowired private val workgroups: FakeAthenaWorkgroups,
+    @Autowired private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
     private var ownerId = 0L
     private var reviewerId = 0L
@@ -343,6 +344,7 @@ class DataLakeApprovalFlowTest(
             eventPublisher: ApplicationEventPublisher,
             access: RecordingDataLakeAccess,
             workgroups: FakeAthenaWorkgroups,
+            coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
         ) = DataLakeService(
             appDatabaseService,
             deployManifestService,
@@ -355,6 +357,7 @@ class DataLakeApprovalFlowTest(
                 access,
                 workgroups,
             ),
+            coordinator,
         )
     }
 

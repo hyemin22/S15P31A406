@@ -78,7 +78,8 @@ class ProjectDeleteApiTest(
         argoCd.reset()
         staticFiles.reset()
         gitLab.reset()
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        jdbcTemplate.execute("TRUNCATE lifecycle_event")
+        listOf("app_db_recovery", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test
@@ -137,18 +138,28 @@ class ProjectDeleteApiTest(
     }
 
     @Test
-    fun `승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07로 거절하고 아무것도 지우지 않는다`() {
+    fun `승인 대기 요청은 취소하고 전용 리소스를 삭제하며 감사 이력을 보존한다`() {
         jdbcTemplate.update(
             "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) VALUES (?, ?, 'registry/apps/x@sha256:1', '변경')",
             projectId,
             ownerId,
         )
 
-        delete(ownerId).andExpect { error(409, "ERR-PROJ-07") }
+        delete(ownerId).andExpect { status { isNoContent() } }
 
-        assertEquals("OPERATING", appStatus())
-        assertEquals(0, manifests.commits.size)
-        assertEquals(emptyList(), staticFiles.deleted)
+        assertEquals("DISPOSED", appStatus())
+        assertEquals(
+            "CANCELED",
+            jdbcTemplate.queryForObject("SELECT status::text FROM publish_request WHERE app_id=?", String::class.java, projectId),
+        )
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM lifecycle_event WHERE app_id=? AND event_type='PURGED'",
+                Int::class.java,
+                projectId,
+            ),
+        )
     }
 
     @Test

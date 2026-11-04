@@ -28,6 +28,7 @@ class DataLakeConfiguration {
         deployManifestService: DeployManifestService,
         jdbcTemplate: JdbcTemplate,
         eventPublisher: ApplicationEventPublisher,
+        coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
         jsonMapper: JsonMapper,
     ): DataLakeService {
         val runtime =
@@ -50,7 +51,7 @@ class DataLakeConfiguration {
                 properties.dailyQuota,
             )
         }
-        return DataLakeService(appDatabaseService, deployManifestService, jdbcTemplate, eventPublisher, runtime)
+        return DataLakeService(appDatabaseService, deployManifestService, jdbcTemplate, eventPublisher, runtime, coordinator)
     }
 
     private fun runtime(

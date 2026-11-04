@@ -14,6 +14,21 @@ import java.time.OffsetDateTime
 class AppDailyAccessRepository(
     private val jdbcClient: JdbcClient,
 ) {
+    fun deleteCollectionSamplesBefore(before: LocalDate): Int =
+        jdbcClient
+            .sql(
+                "DELETE FROM access_collection_sample WHERE checked_at < (:before::date::timestamp AT TIME ZONE 'Asia/Seoul')",
+            ).param("before", before)
+            .update()
+
+    fun findCollectionGapDates(today: LocalDate): List<LocalDate> =
+        jdbcClient
+            .sql(
+                "SELECT gap_date FROM ops_access_collection_gaps(LEAST(CURRENT_TIMESTAMP, ((:today::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul') - interval '1 microsecond'))",
+            ).param("today", today)
+            .query { rs, _ -> rs.getObject(1, LocalDate::class.java) }
+            .list()
+
     /**
      * 기간 안의 앱별 마지막 접속 시각을 조회한다.
      *

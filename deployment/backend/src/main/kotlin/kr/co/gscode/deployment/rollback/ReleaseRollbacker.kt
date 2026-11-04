@@ -56,6 +56,9 @@ class ReleaseRollbacker(
     private val accessCache: AccessCacheNotifications,
     private val transactionTemplate: TransactionTemplate,
 ) {
+    private val active =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<Long>()
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
         Executors.newFixedThreadPool(WORKERS) { Thread(it, "release-rollback").apply { isDaemon = true } }
@@ -145,7 +148,7 @@ class ReleaseRollbacker(
                 true
             }
         if (unlocked == null) {
-            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 배포 플랫폼을 다시 띄우면 다시 풉니다. rollbackId={}", rollbackId)
+            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도합니다. rollbackId={}", rollbackId)
             return
         }
         transactionTemplate.executeWithoutResult { rollbackRepository.succeed(rollbackId) }
@@ -162,7 +165,13 @@ class ReleaseRollbacker(
         rollbackRepository.findIdsInProgress().forEach { id -> dispatch { runSafely(id) { resume(id) } } }
     }
 
-    /** 멈춘 롤백 하나를 이어 가거나 실패로 끝냅니다. 테스트가 직접 부릅니다. */
+    /** 주소 전환 뒤 잠금 해제가 실패한 작업은 서버 재시작 없이도 이어서 마무리한다. */
+    fun retryPendingUnlocks() {
+        rollbackRepository.findIdsInProgress().forEach { id ->
+            if (load(id)?.step == RollbackStep.UNLOCK_WRITES) dispatch { runSafely(id) { switchRoute(id) } }
+        }
+    }
+
     fun resume(rollbackId: Long) {
         val target = load(rollbackId) ?: return
         log.warn("멈춘 롤백을 정리합니다. rollbackId={} step={}", rollbackId, target.step)
@@ -250,7 +259,7 @@ class ReleaseRollbacker(
                 ?.let { quietly("복원 DB 지우기", rollbackId) { appDatabaseService.discard(it.id) } }
             if (appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD) != null) {
                 val unlocked = retry("쓰기 잠금 해제", rollbackId) { appDatabaseService.unlockWrites(target.appId) }
-                if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 관리자가 직접 풀어야 합니다. projectId={}", target.appId)
+                if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도하며 관리자에게 알립니다. projectId={}", target.appId)
             }
         }
         transactionTemplate.executeWithoutResult { rollbackRepository.fail(rollbackId, error.take(MAX_ERROR_LENGTH)) }
@@ -324,11 +333,14 @@ class ReleaseRollbacker(
         rollbackId: Long,
         block: () -> Unit,
     ) {
+        if (!active.add(rollbackId)) return
         try {
             block()
         } catch (e: Exception) {
             log.error("롤백이 예기치 않게 실패했습니다. rollbackId={}", rollbackId, e)
             runCatching { fail(rollbackId, MESSAGE_UNEXPECTED) }
+        } finally {
+            active.remove(rollbackId)
         }
     }
 

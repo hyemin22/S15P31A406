@@ -137,6 +137,7 @@ class ApprovalService(
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
         if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)
 
+        if (decision == ReviewDecision.APPROVE) appDatabasePromoter.validateSelection(request)
         val decidedAt = OffsetDateTime.now()
         if (decision == ReviewDecision.APPROVE && appDatabasePromoter.applies(request)) {
             appDatabasePromoter.start(request, reviewer, comment, decidedAt)

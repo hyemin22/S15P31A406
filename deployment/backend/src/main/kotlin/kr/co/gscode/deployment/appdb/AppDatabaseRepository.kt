@@ -93,6 +93,24 @@ class AppDatabaseRepository(
                 env.name,
             ).singleOrNull()
 
+    fun requestUnlock(appId: Long) {
+        jdbc.update(
+            "INSERT INTO app_db_recovery(app_id,unlock_needed) VALUES (?,true) ON CONFLICT(app_id) DO UPDATE SET unlock_needed = true",
+            appId,
+        )
+    }
+
+    fun completeUnlock(appId: Long) {
+        jdbc.update("DELETE FROM app_db_recovery WHERE app_id = ?", appId)
+    }
+
+    fun recoveryAppIds(): List<Long> =
+        jdbc
+            .queryForList(
+                "SELECT app_id FROM app_db_recovery UNION SELECT app_id FROM app_database WHERE status = 'RETIRED'",
+                Long::class.java,
+            ).filterNotNull()
+
     /** 지우지 않은 앱 DB입니다(공개·테스트·만드는 중·백업 대기). */
     fun findLive(appId: Long): List<AppDatabase> =
         jdbc.query("SELECT * FROM app_database WHERE app_id = ? AND status <> 'DROPPED' ORDER BY app_database_id", MAPPER, appId)

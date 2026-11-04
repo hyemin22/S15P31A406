@@ -85,4 +85,4 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 - ALB 헬스체크가 Envoy 프록시의 `19003` 포트로 들어오는지(Load Balancer Controller가 보안 그룹 규칙을 함께 여는지)
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`)
 - 정적 게이트웨이의 NetworkPolicy가 동작하려면 VPC CNI의 네트워크 정책 기능을 켜야 합니다(`enableNetworkPolicy`). 켜지 않으면 정책이 무시됩니다.
-- 승인한 이미지에 ECR `release-` 태그를 붙이는 기능은 아직 없습니다. 수명 주기 규칙(최신 30개 보관)은 그 전까지 운영 이미지를 보호하지 못합니다.
+- 승인한 이미지는 `release-{공개요청 ID}`, 중단 이미지는 `release-stopped-{digest}` 태그로 보호합니다. 일반 개발 이미지의 최신 30개 보관 규칙과 보호 태그 규칙을 구분합니다. 승인 태그는 ReleaseImageTagService가 재시도하며, 중단은 태그 보호 확인 후 DB를 회수합니다.

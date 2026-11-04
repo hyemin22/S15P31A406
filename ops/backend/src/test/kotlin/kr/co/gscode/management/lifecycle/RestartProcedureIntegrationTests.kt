@@ -92,7 +92,13 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 appId: Long,
                 key: String,
                 target: BackupTarget,
-            ) = record("restore DB")
+            ) {
+                if ("restore pending" in failing) {
+                    throw kr.co.gscode.management.lifecycle.client
+                        .DeploymentPendingException("잠금 대기")
+                }
+                record("restore DB")
+            }
 
             override fun deleteRestored(
                 appId: Long,
@@ -134,11 +140,54 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                         clock,
                         backup,
                         progress,
+                        appHealthService,
                     ),
                 ),
                 { it.run() },
                 clock,
             )
+    }
+
+    @Test
+    fun `일시적인 DB 복원 잠금 충돌은 작업을 닫거나 실행을 재개하지 않는다`() {
+        val id = stoppedDatabaseApp()
+        failing += "restore pending"
+        restart(id)
+        assertTrue(lifecycleStateRepository.findRunningOperation(id) != null)
+        assertTrue(calls.none { it.startsWith("execution") })
+        failing.clear()
+        pollAfter(Duration.ofMinutes(2))
+        assertTrue(calls.any { it.startsWith("execution") })
+    }
+
+    @Test
+    fun `실행을 재개해 기동을 기다리는 동안에도 승인된 데이터 권한은 이미 부여되어 있다`() {
+        val id = insertApp(prod = true)
+        restart(id)
+        assertTrue(hasGrantedAccess(id))
+        assertTrue(lifecycleStateRepository.findRunningOperation(id) != null)
+    }
+
+    @Test
+    fun `공개 승인으로 운영에 복귀한 앱도 성공 뒤 중단 백업을 지운다`() {
+        val id = stoppedDatabaseApp()
+        jdbcTemplate.update("UPDATE app SET status='OPERATING' WHERE app_id=?", id)
+        jdbcTemplate.update(
+            "INSERT INTO publish_request(app_id,requester_id,image_name,change_log,status,closed_at) VALUES (?,?,'image','test','APPROVED',now()+interval '1 second')",
+            id,
+            ownerId,
+        )
+        cleanup().cleanup()
+        cleanup().cleanup()
+        assertEquals(1, calls.count { it == "delete backup" })
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM lifecycle_event WHERE app_id=? AND event_type='BACKUP_DELETED'",
+                Int::class.java,
+                id,
+            ),
+        )
     }
 
     @Nested
@@ -413,6 +462,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
         }
 
         @Test
@@ -431,6 +489,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
             assertFalse(hasGrantedAccess(appId))
         }
 
@@ -444,6 +511,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             pollAfter(Duration.ofSeconds(40))
 
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
         }
 
         @Test
@@ -472,6 +548,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                             clock,
                             backup,
                             progress,
+                            appHealthService,
                         ),
                     ),
                     { it.run() },
@@ -489,6 +566,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
             assertFalse(hasGrantedAccess(appId))
         }
     }
@@ -548,7 +634,10 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             projectId: Long,
             env: AppEnv,
             running: Boolean,
-        ) = record("execution $env $running")
+        ) {
+            if (running && grantedCount(projectId) > 0) assertTrue(hasGrantedAccess(projectId))
+            record("execution $env $running")
+        }
 
         override fun deleteResources(projectId: Long) = record("delete")
 
