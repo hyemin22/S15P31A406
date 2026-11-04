@@ -63,22 +63,22 @@ async function mountView(path = '/users') {
 
 /** 대화상자는 body로 옮겨 그려지므로 document에서 찾습니다. */
 function dialog(): HTMLElement | null {
-  return document.querySelector('[role="alertdialog"]')
+  return document.querySelector('[role="dialog"]')
 }
 
-function buttonIn(root: ParentNode, text: string): HTMLButtonElement {
-  const found = [...root.querySelectorAll('button')].find((button) =>
-    button.textContent?.includes(text),
+function saveButton(): HTMLButtonElement {
+  const found = [...dialog()!.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === '저장',
   )
-  if (!found) throw new Error(`${text} 버튼이 없습니다.`)
+  if (!found) throw new Error('저장 버튼이 없습니다.')
   return found
 }
 
 async function openChangeFor(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) {
-  await wrapper.get('[aria-label="테스트 현업자 역할 변경"]').trigger('click')
+  await wrapper.get('[aria-label="테스트 현업자 수정"]').trigger('click')
   await flushPromises()
   // 새 역할은 x-radio-field의 라디오이므로 라벨 글자로 찾아 고릅니다.
-  ;[...document.querySelectorAll<HTMLInputElement>('[role="alertdialog"] input[type="radio"]')]
+  ;[...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')]
     .find((radio) => radio.closest('label')?.textContent?.includes('승인자'))
     ?.click()
   await flushPromises()
@@ -94,7 +94,7 @@ describe('UserManagementView', () => {
     vi.mocked(getUsers).mockResolvedValue({ items: [SELF, OTHER], page: 1, totalCount: 12 })
   })
 
-  it('사용자 목록을 보여 주고 본인 계정의 역할 변경은 막는다', async () => {
+  it('사용자 목록을 보여 주고 본인 계정은 수정 창에서 역할 선택을 막는다', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.find('h2').text()).toBe('사용자 · 역할')
@@ -103,14 +103,14 @@ describe('UserManagementView', () => {
     expect(wrapper.text()).toContain('2026.01.02')
     expect(wrapper.get('button[aria-label="1페이지"]').attributes('aria-current')).toBe('page')
     expect(wrapper.find('button[aria-label="2페이지"]').exists()).toBe(true)
-    expect(
-      wrapper.get('[aria-label="테스트 관리자 역할 변경"]').attributes('disabled'),
-    ).toBeDefined()
-    expect(wrapper.get('[aria-label="테스트 관리자 역할 변경"]').text()).toBe('본인 계정')
-    expect(
-      wrapper.get('[aria-label="테스트 현업자 역할 변경"]').attributes('disabled'),
-    ).toBeUndefined()
     expect(getUsers).toHaveBeenCalledWith({ keyword: '', role: null, page: 1, size: 10 })
+
+    await wrapper.get('[aria-label="테스트 관리자 수정"]').trigger('click')
+    await flushPromises()
+    const radios = [...dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+    expect(radios.length).toBe(3)
+    expect(radios.every((radio) => radio.disabled)).toBe(true)
+    expect(dialog()?.textContent).toContain('자신의 역할은 변경할 수 없습니다.')
   })
 
   it('이름 · 사번 · 부서를 각각의 열에 보여 주고, 없는 값은 —로 둔다', async () => {
@@ -146,7 +146,7 @@ describe('UserManagementView', () => {
     expect(rows[1]?.findAll('td')[3]?.text()).toBe('개발용')
     expect(rows[2]?.findAll('td')[3]?.text()).toBe('알 수 없음')
 
-    // 역할 변경 대화상자에도 대상 회원의 로그인 테넌트를 보여 줍니다.
+    // 수정 대화상자에도 대상 회원의 로그인 테넌트를 보여 줍니다.
     await openChangeFor(wrapper)
     expect(dialog()?.textContent).toContain('개발용')
   })
@@ -197,18 +197,25 @@ describe('UserManagementView', () => {
     })
   })
 
-  it('확인 대화상자에서 고른 역할로 바꾸고 결과를 알린 뒤 목록을 다시 불러온다', async () => {
+  it('수정 대화상자에서 고른 역할로 바꾸고 결과를 알린 뒤 목록을 다시 불러온다', async () => {
     vi.mocked(changeUserRole).mockResolvedValue({ ...OTHER, role: 'REVIEWER' })
     const { wrapper } = await mountView()
 
+    await wrapper.get('[aria-label="테스트 현업자 수정"]').trigger('click')
+    await flushPromises()
+    expect(dialog()?.textContent).toContain('테스트 현업자')
+    // 아무것도 바꾸지 않으면 저장할 수 없고, 로그인 종료 안내도 보이지 않습니다.
+    expect(saveButton().disabled).toBe(true)
+    expect(dialog()?.textContent).not.toContain('기존 로그인이 종료됩니다')
+
     await openChangeFor(wrapper)
-    expect(dialog()?.textContent).toContain('테스트 현업자님에게 부여할 역할을 선택하세요.')
     expect(dialog()?.textContent).toContain('기존 로그인이 종료됩니다')
     const callsBefore = vi.mocked(getUsers).mock.calls.length
-    buttonIn(document, '역할 변경 적용').click()
+    saveButton().click()
     await flushPromises()
 
     expect(changeUserRole).toHaveBeenCalledWith(2, 'REVIEWER')
+    expect(changeUserProjectLimit).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
     expect(wrapper.get('[role="status"]').text()).toContain(
       '테스트 현업자님의 역할을 ‘승인자’로 변경했습니다.',
@@ -223,7 +230,7 @@ describe('UserManagementView', () => {
     const { wrapper } = await mountView()
 
     await openChangeFor(wrapper)
-    buttonIn(document, '역할 변경 적용').click()
+    saveButton().click()
     await flushPromises()
 
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
@@ -239,7 +246,7 @@ describe('UserManagementView', () => {
 
     await openChangeFor(wrapper)
     const callsBefore = vi.mocked(getUsers).mock.calls.length
-    buttonIn(document, '역할 변경 적용').click()
+    saveButton().click()
     await flushPromises()
 
     expect(dialog()).toBeNull()
@@ -261,42 +268,75 @@ describe('UserManagementView', () => {
     const column = headers.indexOf('프로젝트 상한')
     const cells = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td')[column]!.text())
     expect(cells).toEqual(['5개', '8개'])
-    expect(
-      wrapper.get('[aria-label="테스트 관리자 프로젝트 상한 변경"]').attributes('disabled'),
-    ).toBeUndefined()
+
+    await wrapper.get('[aria-label="테스트 관리자 수정"]').trigger('click')
+    await flushPromises()
+    const input = dialog()!.querySelector<HTMLInputElement>('input[aria-label="프로젝트 상한"]')!
+    expect(input.disabled).toBe(false)
   })
 
   it('입력한 프로젝트 상한으로 바꾸고 결과를 알린 뒤 목록을 다시 불러온다', async () => {
     vi.mocked(changeUserProjectLimit).mockResolvedValue({ ...OTHER, projectLimit: 10 })
     const { wrapper } = await mountView()
 
-    await wrapper.get('[aria-label="테스트 현업자 프로젝트 상한 변경"]').trigger('click')
+    await wrapper.get('[aria-label="테스트 현업자 수정"]').trigger('click')
     await flushPromises()
     expect(dialog()?.textContent).toContain('기본은 5개입니다.')
     const input = dialog()!.querySelector<HTMLInputElement>('input[aria-label="프로젝트 상한"]')!
     expect(input.value).toBe('5')
-    // 같은 값이면 적용할 수 없습니다.
-    expect(buttonIn(document, '상한 변경 적용').disabled).toBe(true)
+    // 같은 값이면 저장할 수 없습니다.
+    expect(saveButton().disabled).toBe(true)
 
     input.value = '101'
     input.dispatchEvent(new Event('input'))
     await flushPromises()
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('0~100 사이')
-    expect(buttonIn(document, '상한 변경 적용').disabled).toBe(true)
+    expect(saveButton().disabled).toBe(true)
 
     input.value = '10'
     input.dispatchEvent(new Event('input'))
     await flushPromises()
     const callsBefore = vi.mocked(getUsers).mock.calls.length
-    buttonIn(document, '상한 변경 적용').click()
+    saveButton().click()
     await flushPromises()
 
     expect(changeUserProjectLimit).toHaveBeenCalledWith(2, 10)
+    expect(changeUserRole).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
     expect(wrapper.get('[role="status"]').text()).toContain(
       '테스트 현업자님의 프로젝트 상한을 10개로 변경했습니다.',
     )
     expect(vi.mocked(getUsers).mock.calls.length).toBe(callsBefore + 1)
+  })
+
+  it('역할과 상한을 함께 바꾸면 상한부터 저장하고, 역할만 실패하면 다시 저장할 때 역할만 보낸다', async () => {
+    vi.mocked(changeUserProjectLimit).mockResolvedValue({ ...OTHER, projectLimit: 10 })
+    vi.mocked(changeUserRole)
+      .mockRejectedValueOnce(new ApiError(0, null, '네트워크 오류'))
+      .mockResolvedValueOnce({ ...OTHER, role: 'REVIEWER', projectLimit: 10 })
+    const { wrapper } = await mountView()
+
+    await openChangeFor(wrapper)
+    const input = dialog()!.querySelector<HTMLInputElement>('input[aria-label="프로젝트 상한"]')!
+    input.value = '10'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    saveButton().click()
+    await flushPromises()
+
+    expect(changeUserProjectLimit).toHaveBeenCalledWith(2, 10)
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+      '프로젝트 상한은 변경했습니다.',
+    )
+
+    saveButton().click()
+    await flushPromises()
+    expect(changeUserProjectLimit).toHaveBeenCalledTimes(1)
+    expect(changeUserRole).toHaveBeenCalledTimes(2)
+    expect(dialog()).toBeNull()
+    expect(wrapper.get('[role="status"]').text()).toContain(
+      '테스트 현업자님의 역할을 ‘승인자’로 변경했습니다.',
+    )
   })
 
   it('목록을 불러오지 못하면 오류를 안내한다', async () => {
