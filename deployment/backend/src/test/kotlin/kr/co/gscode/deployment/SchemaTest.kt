@@ -41,7 +41,6 @@ class SchemaTest(
                 "lifecycle_event",
                 "member",
                 "notification",
-                "plan_review",
                 "publish_request",
                 "publish_request_access_department",
                 "publish_request_access_member",

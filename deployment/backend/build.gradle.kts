@@ -99,6 +99,8 @@ tasks.processResources {
 dependencies {
     implementation(project(":auth-token"))
     implementation(project(":rules"))
+    // 거버넌스 RAG: 정책 문서 임베딩·검색과 기획서 보안 검토(ADR 0044)
+    implementation(project(":rag"))
     // 공개 심사 결과를 Teams·Outlook으로 보냅니다(운영 관리와 함께 쓰는 발송 모듈).
     implementation(project(":notification-webhook"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -150,6 +152,7 @@ dependencies {
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation(testFixtures(project(":auth-token")))
+    testImplementation(testFixtures(project(":rag")))
     testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

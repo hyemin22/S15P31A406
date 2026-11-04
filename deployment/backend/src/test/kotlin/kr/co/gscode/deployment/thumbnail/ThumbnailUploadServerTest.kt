@@ -39,6 +39,7 @@ import kotlin.test.assertEquals
     FakeStaticFileConfiguration::class,
     kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
     FakeThumbnailConfiguration::class,
+    kr.co.gscode.deployment.rag.FakeRagConfiguration::class,
 )
 class ThumbnailUploadServerTest(
     @LocalServerPort private val port: Int,

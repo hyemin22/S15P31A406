@@ -618,7 +618,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 개발 규칙은 읽지 않는다(ADR 0040). `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
-| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope |
+| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope 거버넌스 RAG가 켜져 있으면 요청을 저장하기 전에 공개할 이미지를 빌드한 커밋의 `PLAN.md`를 보안 검사한다([공개 요청 보안 검사](#공개-요청-보안-검사-dep-02-s15p31a406-489)). `FAIL`이면 요청을 저장하지 않고 ERR-RAG-05, 판정하지 못하면 ERR-RAG-06이다. |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
@@ -886,19 +886,25 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 공개 심사 결과, 비활성 알림)을 조회한다. 공개 심사 결과 알림은 배포 플랫폼이 같은 `notification` 테이블에 남긴다(APR-03·04). NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
-| RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |
+| RAG-01 | 정책 문서 검색 | POST | `/api/v1/admin/rag/search` | 관리자 | 선택 | | 질의를 임베딩해 정책 문서 조각을 유사도 순으로 돌려준다. 임계값 아래 결과도 `aboveThreshold: false`로 함께 돌려주므로 임계값을 정하고 검색 품질을 평가할 때 쓴다. MCP 제외(평가·디버그용, [ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)). 현업자 질의응답에서 바꿨다. body: query, limit(1~20, 기본 5) |
 | RAG-02 | RAG 문서 목록 | GET | `/api/v1/rag/documents?page={}&size={}` | 관리자 | 선택 | | 등록된 정책·가이드 문서와 임베딩 상태를 조회한다. |
 | RAG-03 | RAG 문서 등록 | POST | `/api/v1/rag/documents` | 관리자 | 선택 | | 문서를 업로드(multipart)해 수집·임베딩을 시작한다. |
 | RAG-04 | RAG 문서 삭제 | DELETE | `/api/v1/rag/documents/{documentId}` | 관리자 | 선택 | | 문서와 임베딩을 삭제한다. |
 
-외부 채널(Teams·Outlook) 알림은 API가 아니라 서버가 보냅니다. 운영 관리와 배포 플랫폼이 공통 모듈 [`common/notification-webhook`](../../../common/notification-webhook/README.md)을 함께 씁니다.
+RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았습니다. 1차 정책 문서는 배포 백엔드에 들어 있는 `governance/*.md`이고, 기동할 때 DB에 맞춥니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
 
-- 플랫폼 알림(`notification` 행)을 남긴 트랜잭션이 커밋된 뒤 비동기로 보내고, 실패하면 1분 간격으로 3회 재시도합니다. 받는 쪽이 거절한 4xx(408·429 제외)는 재시도하지 않습니다. 끝내 실패해도 로그만 남고 플랫폼 알림과 원래 처리(판정 등)는 그대로입니다. 롤백되면 보내지 않습니다.
-- Teams는 채널 하나에 Adaptive Card(「GSCode」 머리말, 결과별 색의 제목, 내용, 받는 사람 이름, 링크 버튼)를 게시하고, Outlook은 받는 사람 모두에게 같은 구성의 HTML 메일 한 통을 보냅니다(S15P31A406-432, 형식은 `common/notification-webhook` README). 링크 글자는 운영 관리 「자세히 보기」(담당자 메일은 「포털에서 열기」), 배포 플랫폼 「포털에서 열기」입니다. 받는 사람이 없으면(모두 비활성 등) 외부 채널로도 보내지 않습니다.
-- 관리자 몫은 Teams 운영 채널에, 담당자·요청자 몫은 Outlook 메일로 나눠 보내고, 받는 사람이 화면에서 결과를 보거나 할 일이 없는 알림은 플랫폼 알림만 남깁니다(S15P31A406-444).
-- 웹훅 URL(`TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`)이 비어 있으면 그 채널은 조용히 건너뜁니다. 운영은 두 백엔드가 같은 SSM 값을 읽습니다([운영 인프라 매뉴얼 10-5](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
-- 운영 관리: 기능 명세서 9.4.1의 표대로 보냅니다(장애·복구, 중단·삭제 예고 등). 링크는 운영 관리 화면 주소(`OPS_WEB_BASE_URL`) 기준이고, 담당자 메일은 포털 주소입니다.
-- 배포 플랫폼: 공개 요청 접수(DEP-02)는 관리자 Teams로, 공개 심사 결과(APR-03·04)는 요청자·담당자 메일로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 승인 상세 `/approvals/{publishRequestId}`·앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다. 문의 알림(S15P31A406-434)은 새 문의를 관리자 Teams로, 관리자 답 · 상태 변경을 작성자 메일로 보내고 작성자 답은 플랫폼 알림만 남깁니다. 링크는 포털 `/inquiries/{inquiryId}`입니다([문의](#문의)).
+#### 공개 요청 보안 검사 (DEP-02, S15P31A406-489)
+
+공개 요청(DEP-02)을 저장하기 전에 플랫폼이 직접 검사합니다. 별도 API·MCP 도구는 없고, AI 도구와 포털은 `request_release_deploy`(DEP-02)만 부릅니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
+
+- **입력**: 공개할 이미지(`imageName`)를 빌드한 커밋을 배포 기록(DEP-15와 같은 방법)으로 찾아 그 커밋의 `PLAN.md`를 GitLab에서 읽습니다. 커밋을 찾지 못하면 ERR-DEP-11, `PLAN.md`가 없으면 ERR-RAG-04, UTF-8 64KB를 넘으면 ERR-COMMON-01(`fields`: `PLAN.md`)입니다. 템플릿 종류는 앱 타입으로 정합니다(`STATIC_WEBSITE` → `frontend`, 나머지 → `fullstack`).
+- **흐름**: 추출(LLM) → 검색(플랫폼, pgvector) → 판정(LLM) → 검증(플랫폼). 판정은 `PASS`·`FAIL` 두 가지이고, `FAIL`인 기능이 하나라도 있으면 전체가 `FAIL`입니다.
+- **플랫폼 검증**: 관심사가 없거나 정책 조각을 찾지 못한 기능은 `PASS`입니다. 넘기지 않은 조각을 인용하면 버리고, 유효한 인용이 없거나 플랫폼이 처리하는 항목(로그인·비밀번호·세션)만 인용한 `FAIL`은 `PASS`로 낮춥니다. 판정에서 빠진 기능도 `PASS`입니다. 공개 요청을 막는 판정은 정책 문서 조각을 근거로 든 `FAIL`뿐입니다.
+- **`FAIL`일 때**: 공개 요청을 저장하지 않고 409 ERR-RAG-05로 응답합니다. `error.fields`에 `FAIL`인 기능마다 `field`(기능 이름)와 `reason`(설명, `수정 제안:`, `근거:` 문서 제목·섹션·출처)을 담습니다. 고친 뒤 확인용 배포부터 다시 합니다.
+- **판정하지 못할 때**: 판정 LLM이 연결되지 않았거나 실패·시간 초과(60초)면 공개 요청을 저장하지 않고 503 ERR-RAG-06으로 응답합니다. 검사 없이 심사로 넘기지 않습니다.
+- **저장하지 않는 것**: 플랫폼은 `PLAN.md` 원문과 검사 결과를 저장하지 않습니다. 원문은 사용자 저장소의 커밋에 있습니다.
+- **검사하지 않는 요청**: 남의 앱, 확인용 버전이 아닌 이미지, 이미 심사 중인 앱의 요청은 검사하지 않고 공개 요청 검증이 원래 오류(403, ERR-DEP-09, ERR-DEP-03)로 거절합니다. RAG가 꺼져 있으면(`RAG_ENABLED`, 기본 꺼짐) 검사하지 않습니다.
+- **트랜잭션**: 검사는 공개 요청 트랜잭션(앱 행 잠금) 밖에서 합니다. 검사 뒤 확인용 배포를 다시 했으면 공개 요청 검증이 ERR-DEP-09로 거절하므로, 검사한 버전과 심사받는 버전은 같습니다.
 
 ## 오류 코드
 
@@ -1000,6 +1006,10 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | ERR-INQ-08 | 404 | 요청한 첨부 파일이나 답을 찾을 수 없습니다. | INQ-08의 `replyId`가 이 문의의 답이 아니거나 변경 기록이고, INQ-09 · 10의 첨부가 없거나 이미 뺐습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
+| ERR-RAG-03 | 503 | 보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요. | 배포 플랫폼에서 거버넌스 RAG가 꺼져 있습니다(`RAG_ENABLED`). RAG-01에 씁니다. |
+| ERR-RAG-04 | 409 | 공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다. | DEP-02 보안 검사에서 공개할 이미지를 빌드한 커밋에 `PLAN.md`가 없습니다. |
+| ERR-RAG-05 | 409 | 보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요. | DEP-02 보안 검사 결과가 `FAIL`입니다. `error.fields`에 기능별 설명·수정 제안·근거가 있습니다. |
+| ERR-RAG-06 | 503 | 보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요. | DEP-02 보안 검사에서 판정 LLM이 연결되지 않았거나 실패·시간 초과했습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
 | ERR-LOG-02 | 409 | 이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요. | LOG-01에서 그 환경(`DEV`·`PROD`)의 배포 이미지가 없습니다. |
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |

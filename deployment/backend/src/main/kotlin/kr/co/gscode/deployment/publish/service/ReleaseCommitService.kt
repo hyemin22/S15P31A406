@@ -82,8 +82,11 @@ class ReleaseCommitService(
         )
     }
 
-    /** 이미지를 빌드한 커밋입니다. 개발·공개 주소의 release 중 이 이미지를 가리키는 것의 Jenkins 빌드 결과에서 읽습니다. */
-    private fun builtCommit(
+    /**
+     * 이미지를 빌드한 커밋입니다. 개발·공개 주소의 release 중 이 이미지를 가리키는 것의 Jenkins 빌드 결과에서 읽습니다.
+     * 공개 요청 보안 검사([kr.co.gscode.deployment.rag.PublishSecurityCheck])도 이 커밋의 기획서를 읽습니다. 찾지 못하면 null입니다.
+     */
+    fun builtCommit(
         app: App,
         imageName: String,
     ): String? {

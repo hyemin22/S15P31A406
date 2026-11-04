@@ -51,6 +51,7 @@ import kotlin.test.assertTrue
     kr.co.gscode.deployment.thumbnail.FakeThumbnailConfiguration::class,
     FakeAppLogConfiguration::class,
     FakeAppEnvConfiguration::class,
+    kr.co.gscode.deployment.rag.FakeRagConfiguration::class,
 )
 class McpApiTest(
     @LocalServerPort private val port: Int,
