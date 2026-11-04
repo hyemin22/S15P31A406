@@ -187,8 +187,13 @@ function movePage(next: number) {
   void router.push({ query: { ...route.query, page: String(next) } })
 }
 
-function detailLink(row: InquirySummary) {
+function detailLink(row: Pick<InquirySummary, 'inquiryId'>) {
   return { name: 'inquiry-detail', params: { inquiryId: row.inquiryId } }
+}
+
+// 행 어디를 눌러도 상세로 갑니다. 제목 링크는 키보드·새 탭 열기용으로 그대로 둡니다.
+function openDetail(row: Pick<InquirySummary, 'inquiryId'>) {
+  void router.push(detailLink(row))
 }
 </script>
 
@@ -250,8 +255,11 @@ function detailLink(row: InquirySummary) {
       row-key="inquiryId"
       :loading="!loaded"
       grid
+      clickable-rows
+      :row-focusable="false"
       caption="문의 목록"
       :class="{ 'inquiries__table--reloading': loading && loaded }"
+      @row-click="openDetail"
     >
       <template #empty>{{ emptyText }}</template>
       <template #cell-inquiryId="{ row }">
