@@ -77,6 +77,8 @@ export interface TrivyFinding {
   installedVersion: string | null
   fixedVersion: string | null
   title: string | null
+  /** 취약점 설명(500자까지). 화면에는 쓰지 않고, 설명을 남기기 전(S15P31A406-521)의 결과에는 없습니다. */
+  description?: string | null
   blocking: boolean
 }
 

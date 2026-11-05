@@ -293,6 +293,59 @@ class SecurityScanFlowTest(
     }
 
     @Test
+    fun `AI 도구용 공개 요청 보안 검사 목록과 세부는 DB 결과를 나눠 주고 같은 권한으로 막는다`() {
+        val publishRequestId = release()
+        val otherId = insertMember("other", "DEVELOPER")
+        publishFindings(publishRequestId, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.requestStatus") { value("PENDING") }
+            jsonPath("$.data.state") { value("RUNNING") }
+            jsonPath("$.data.result") { value(null) }
+        }
+
+        val scanId =
+            jenkins.securityScans
+                .single()
+                .second.scanId
+        webhook(publishRequestId, scanId, "FAIL").andExpect { status { isNoContent() } }
+        publishFindings(publishRequestId, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.publishRequestId") { value(publishRequestId) }
+            jsonPath("$.data.projectId") { value(projectId) }
+            jsonPath("$.data.state") { value("DONE") }
+            jsonPath("$.data.result.status") { value("FAIL") }
+            jsonPath("$.data.result.summary.MEDIUM") { value(3) }
+            jsonPath("$.data.result.blockingCount") { value(1) }
+            jsonPath("$.data.result.items[0].id") { value("CVE-2026-0001") }
+            jsonPath("$.data.result.items[0].package") { value("example-lib") }
+            jsonPath("$.data.result.findings") { doesNotExist() }
+        }
+        publishFinding(publishRequestId, "CVE-2026-0001", reviewerId, PlatformRole.REVIEWER).andExpect {
+            status { isOk() }
+            jsonPath("$.data.finding.title") { value("취약점 제목") }
+            jsonPath("$.data.finding.description") { value("취약점 설명") }
+            jsonPath("$.data.finding.items[0].installedVersion") { value("1.2.0") }
+            jsonPath("$.data.finding.items[0].fixedVersion") { value("1.2.1") }
+        }
+        publishFinding(publishRequestId, "CVE-2026-9999", ownerId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-DEP-20") }
+        }
+        publishFindings(publishRequestId, otherId).andExpect {
+            status { isForbidden() }
+            jsonPath("$.error.code") { value("ERR-COMMON-03") }
+        }
+        publishFinding(publishRequestId, "CVE-2026-0001", otherId).andExpect {
+            status { isForbidden() }
+            jsonPath("$.error.code") { value("ERR-COMMON-03") }
+        }
+        publishFindings(999_999, ownerId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-DEP-01") }
+        }
+    }
+
+    @Test
     fun `결과 없이 끝난 공개 요청은 NOT_RUN이다`() {
         val publishRequestId = release()
         mockMvc.post("/api/v1/publish-requests/$publishRequestId/cancel") { auth(ownerId) }.andExpect { status { isOk() } }
@@ -322,6 +375,20 @@ class SecurityScanFlowTest(
         memberId: Long,
         role: PlatformRole = PlatformRole.DEVELOPER,
     ): ResultActionsDsl = mockMvc.get("/api/v1/publish-requests/$publishRequestId/security-scan") { auth(memberId, role) }
+
+    private fun publishFindings(
+        publishRequestId: Long,
+        memberId: Long,
+        role: PlatformRole = PlatformRole.DEVELOPER,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/publish-requests/$publishRequestId/security-scan/findings") { auth(memberId, role) }
+
+    private fun publishFinding(
+        publishRequestId: Long,
+        vulnerabilityId: String,
+        memberId: Long,
+        role: PlatformRole = PlatformRole.DEVELOPER,
+    ): ResultActionsDsl =
+        mockMvc.get("/api/v1/publish-requests/$publishRequestId/security-scan/findings/$vulnerabilityId") { auth(memberId, role) }
 
     private fun detail(publishRequestId: Long): ResultActionsDsl =
         mockMvc.get("/api/v1/approvals/$publishRequestId") { auth(reviewerId, PlatformRole.REVIEWER) }
@@ -362,7 +429,7 @@ class SecurityScanFlowTest(
                     "findings": [
                       { "id": "CVE-2026-0001", "severity": "HIGH", "target": "frontend/package-lock.json",
                         "package": "example-lib", "installedVersion": "1.2.0", "fixedVersion": "1.2.1",
-                        "title": "취약점 제목", "blocking": true }
+                        "title": "취약점 제목", "description": "취약점 설명", "blocking": true }
                     ],
                     "buildUrl": "https://jenkins.example.com/job/gscode-security-scan/3/",
                     "error": null

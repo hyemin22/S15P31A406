@@ -95,6 +95,11 @@ enum class ErrorCode(
         "ERR-DEP-19",
         "되돌릴 수 없는 버전입니다. 버전 목록(DEP-12)에서 되돌릴 수 있는 버전을 골라 주세요.",
     ),
+    SECURITY_FINDING_NOT_FOUND(
+        HttpStatus.NOT_FOUND,
+        "ERR-DEP-20",
+        "보안 검사 결과에 요청한 취약점이 없습니다. 취약점 목록에서 식별자(id)를 확인해 주세요.",
+    ),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APP_IN_CLEANUP(

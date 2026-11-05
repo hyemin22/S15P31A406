@@ -102,7 +102,9 @@
   "findings": [
     { "id": "CVE-2026-0001", "severity": "HIGH", "target": "frontend/package-lock.json",
       "package": "example-lib", "installedVersion": "1.2.0", "fixedVersion": null,
-      "title": "취약점 제목", "blocking": false }
+      "title": "취약점 제목",
+      "description": "취약점 설명",  // 500자까지. S15P31A406-521에 더함(그 전 결과에는 없음)
+      "blocking": false }
   ],
   "buildUrl": "Jenkins 빌드 주소",
   "error": null                // ERROR의 이유
