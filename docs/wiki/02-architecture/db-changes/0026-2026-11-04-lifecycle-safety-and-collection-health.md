@@ -40,7 +40,8 @@ CREATE OR REPLACE FUNCTION ops_access_collection_gaps(p_at timestamptz)
 RETURNS TABLE(gap_date date) LANGUAGE sql STABLE AS $$
  WITH samples AS (
    SELECT checked_at, healthy, lag(checked_at) OVER(ORDER BY checked_at) AS previous_at
-   FROM access_collection_sample WHERE checked_at <= p_at
+   -- 판정 범위(최근 30일)보다 이틀 넓게만 읽어 보존 100일치 전체를 훑지 않는다.
+   FROM access_collection_sample WHERE checked_at <= p_at AND checked_at > p_at - interval '32 days'
  ), gaps AS (
    SELECT previous_at + interval '5 minutes' AS since, checked_at AS until FROM samples
    WHERE checked_at - previous_at > interval '5 minutes'
