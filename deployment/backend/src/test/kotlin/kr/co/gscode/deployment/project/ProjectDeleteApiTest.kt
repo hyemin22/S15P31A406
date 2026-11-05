@@ -1,34 +1,54 @@
 package kr.co.gscode.deployment.project
 
 import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.appdb.AppDbProperties
+import kr.co.gscode.deployment.appdb.AppPurgeResources
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.staticfile.FakeStaticFileStore
+import kr.co.gscode.deployment.staticfile.StaticFileProperties
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import software.amazon.awssdk.services.ecr.EcrClient
+import software.amazon.awssdk.services.ecr.model.DeleteRepositoryRequest
+import software.amazon.awssdk.services.ecr.model.DeleteRepositoryResponse
+import software.amazon.awssdk.services.ecr.model.DescribeRepositoriesRequest
+import software.amazon.awssdk.services.ecr.model.DescribeRepositoriesResponse
+import software.amazon.awssdk.services.ecr.model.EcrException
+import software.amazon.awssdk.services.ecr.model.Repository
+import software.amazon.awssdk.services.ecr.model.RepositoryNotFoundException
+import tools.jackson.databind.json.JsonMapper
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * PROJ-09 프로젝트 삭제 통합 테스트입니다. 배포 정의 저장소와 정적 앱 파일은 가짜 저장소로 확인합니다.
+ * PROJ-09 프로젝트 삭제 통합 테스트입니다. 배포 정의 저장소, 정적 앱 파일, 이미지 저장소(ECR)는 가짜로 확인합니다.
  * 지우다 실패하면 앱 상태가 그대로인지 보려고 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
  */
 @IntegrationTest
+@Import(ProjectDeleteApiTest.FakeEcrConfiguration::class)
+@TestPropertySource(properties = ["gscode.app-cleanup.registry=123456789012.dkr.ecr.us-east-2.amazonaws.com"])
 class ProjectDeleteApiTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
@@ -36,6 +56,7 @@ class ProjectDeleteApiTest(
     @Autowired private val argoCd: FakeArgoCdClient,
     @Autowired private val staticFiles: FakeStaticFileStore,
     @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val ecr: FakeEcr,
 ) {
     private var ownerId = 0L
     private var otherId = 0L
@@ -51,6 +72,7 @@ class ProjectDeleteApiTest(
         argoCd.reset()
         staticFiles.reset()
         gitLab.reset()
+        ecr.reset()
         gitLab.addProject("templates/frontend")
         gitLab.addProject(REPO)
         manifests.enabled = true
@@ -190,6 +212,56 @@ class ProjectDeleteApiTest(
             }.andExpect { status { isCreated() } }
     }
 
+    @Test
+    fun `앱의 이미지 저장소를 지우고 다른 앱이 쓰는 저장소와 다른 앱 ID의 저장소는 남긴다`() {
+        val own = "apps/$appDir"
+        val old = "apps/oil-stock-old-$projectId"
+        val found = "apps/found-$projectId"
+        val shared = "apps/shared-$projectId"
+        jdbcTemplate.update("UPDATE app SET develop_image_name = ? WHERE app_id = ?", "$REGISTRY/$own@$DIGEST", projectId)
+        // 공개 요청 기록에만 남은 산출물과, 기록은 없지만 레지스트리에서 찾은 같은 앱 ID의 저장소도 지웁니다.
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) VALUES (?, ?, ?, '변경', 'REJECTED')",
+            projectId,
+            ownerId,
+            "$REGISTRY/$old@$DIGEST",
+        )
+        jdbcTemplate.update(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain, status, develop_image_name)
+            VALUES ('공유 앱', 'STATIC_WEBSITE', 'DASHBOARD', ?, ?, 'shared-app', 'OPERATING', ?)
+            """.trimIndent(),
+            ownerId,
+            templateId,
+            "$REGISTRY/$shared@$DIGEST",
+        )
+        ecr.repositories += listOf(own, old, found, shared, "apps/oil-stock-${projectId}0", "platform/deployment-backend")
+
+        delete(ownerId).andExpect { status { isNoContent() } }
+
+        assertEquals("DISPOSED", appStatus())
+        assertEquals(setOf(own, old, found), ecr.deleted.map { it.repositoryName() }.toSet())
+        assertTrue(ecr.deleted.all { it.registryId() == ACCOUNT && it.force() })
+        assertEquals(setOf(shared, "apps/oil-stock-${projectId}0", "platform/deployment-backend"), ecr.repositories.toSet())
+    }
+
+    @Test
+    fun `이미지 저장소를 지우지 못하면 502로 응답하고 앱과 GitLab 저장소를 그대로 두며 다시 요청하면 남은 것을 지운다`() {
+        jdbcTemplate.update("UPDATE app SET develop_image_name = ? WHERE app_id = ?", "$REGISTRY/apps/$appDir@$DIGEST", projectId)
+        ecr.repositories += listOf("apps/$appDir", "apps/found-$projectId")
+        ecr.failOn = "apps/found-$projectId"
+
+        delete(ownerId).andExpect { error(502, "ERR-COMMON-07") }
+        assertEquals("OPERATING", appStatus())
+        assertEquals(emptyList(), gitLab.deleted)
+
+        ecr.failOn = null
+        delete(ownerId).andExpect { status { isNoContent() } }
+        assertEquals("DISPOSED", appStatus())
+        assertTrue(ecr.repositories.isEmpty())
+        assertEquals(listOf(REPO), gitLab.deleted)
+    }
+
     private fun delete(asMember: Long): ResultActionsDsl =
         mockMvc.delete("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember)) }
 
@@ -216,7 +288,71 @@ class ProjectDeleteApiTest(
 
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
 
+    /** 정해 둔 저장소 목록을 돌려주고 삭제 요청을 모은다. [failOn] 저장소는 ECR 오류로 지우지 못한다. */
+    class FakeEcr : EcrClient {
+        val repositories = mutableListOf<String>()
+        val deleted = mutableListOf<DeleteRepositoryRequest>()
+        var failOn: String? = null
+
+        fun reset() {
+            repositories.clear()
+            deleted.clear()
+            failOn = null
+        }
+
+        override fun describeRepositories(request: DescribeRepositoriesRequest): DescribeRepositoriesResponse =
+            DescribeRepositoriesResponse
+                .builder()
+                .repositories(
+                    repositories.map {
+                        Repository
+                            .builder()
+                            .registryId(request.registryId())
+                            .repositoryName(it)
+                            .build()
+                    },
+                ).build()
+
+        override fun deleteRepository(request: DeleteRepositoryRequest): DeleteRepositoryResponse {
+            if (request.repositoryName() == failOn) throw EcrException.builder().message("throttled").build()
+            if (!repositories.remove(request.repositoryName())) throw RepositoryNotFoundException.builder().build()
+            deleted += request
+            return DeleteRepositoryResponse.builder().build()
+        }
+
+        override fun serviceName(): String = "ecr"
+
+        override fun close() = Unit
+    }
+
+    /**
+     * 운영처럼 레지스트리를 ECR로 두고(@TestPropertySource), ECR 호출만 가짜로 바꾼다.
+     * 레지스트리의 `@Value`는 필드에도 붙어 생성 뒤 설정값으로 다시 주입되므로, 생성자 인자가 아니라 설정값으로 넣는다.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    class FakeEcrConfiguration {
+        @Bean
+        fun fakeEcr() = FakeEcr()
+
+        @Bean
+        @Primary
+        fun fakeEcrPurgeResources(
+            properties: AppDbProperties,
+            jdbc: JdbcTemplate,
+            json: JsonMapper,
+            staticFiles: StaticFileProperties,
+            guides: RuleStorageProperties,
+            fakeEcr: FakeEcr,
+        ): AppPurgeResources =
+            object : AppPurgeResources(properties, jdbc, json, staticFiles, guides, REGISTRY) {
+                override val ecr: EcrClient = fakeEcr
+            }
+    }
+
     private companion object {
         const val REPO = "gscode-apps/oil-stock-20261001090000"
+        const val ACCOUNT = "123456789012"
+        const val REGISTRY = "$ACCOUNT.dkr.ecr.us-east-2.amazonaws.com"
+        val DIGEST = "sha256:${"a".repeat(64)}"
     }
 }

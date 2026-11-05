@@ -16,7 +16,8 @@ import org.springframework.stereotype.Service
  * - 앱 환경 변수(Parameter Store의 `<접두어>/<프로젝트 ID>/`)를 모두 지웁니다(ADR 0034). 배포 정의를 먼저 지워 ExternalSecret이 사라진 뒤에 지웁니다.
  * - 이미 없는 자원은 건너뛰므로 같은 앱에 다시 불러도 안전합니다(멱등). 중간에 실패하면 ERR-COMMON-07(502)을 던지고, 다시 부르면 남은 것부터 지웁니다.
  *
- * 앱 데이터(공용 DB 테이블·볼륨), 이미지(ECR), GitLab 저장소, Namespace는 지우지 않습니다. 폐기 자원 정리(S15P31A406-123)에서 다룹니다.
+ * 앱 데이터(공용 DB 테이블·볼륨), 이미지(ECR), GitLab 저장소, Namespace는 지우지 않습니다. 보관(ARCHIVE)은 이미지로 다시 띄우므로 남겨야 합니다.
+ * 이미지 저장소는 프로젝트 삭제·이관과 최종 삭제가 [kr.co.gscode.deployment.appdb.AppPurgeResources]로 따로 지웁니다(S15P31A406-520).
  * 같은 앱을 동시에 지우지 않도록 호출하는 쪽이 앱 행을 잠급니다.
  */
 @Service
