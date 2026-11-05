@@ -231,6 +231,13 @@ class LocalCheckTest(unittest.TestCase):
         minutes = re.search(r"timeout\(time: (\d+), unit: 'MINUTES'\)", read(JENKINSFILE)).group(1)
         self.assertIn(f"시간 제한({minutes}분)", read(REFERENCES / "failure-guide.md"))
 
+    def test_보안_사전_검사의_근거_파일이_RAG에_있다(self):
+        guidance = read(REFERENCES / "security-preflight.md")
+        documents = ROOT / "rag" / "src" / "main" / "resources" / "governance"
+        cited = {value for value in backticked(guidance) if value.endswith(".md") and value != "PLAN.md"}
+        self.assertTrue(cited)
+        self.assertEqual(cited, {path.name for path in documents.glob("*.md")})
+
 
 if __name__ == "__main__":
     unittest.main()
