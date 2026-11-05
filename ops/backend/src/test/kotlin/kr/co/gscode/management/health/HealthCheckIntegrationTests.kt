@@ -26,6 +26,7 @@ import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * 헬스체크(기능 명세서 9.1.4)와 장애·복구 알림(9.1.5)을 실제 PostgreSQL과 로컬 HTTP 서버(가짜 앱 백엔드)로 검증합니다.
@@ -187,6 +188,28 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(AppHealthStatus.UNHEALTHY, appHealthService.healthOf(appId, AppEnv.PROD))
             assertEquals(emptyList(), notifications())
+        }
+
+        @Test
+        fun `다른 작업이 앱 행을 잡고 있으면 기다리지 않고 이번 결과를 버린 뒤 다음 주기에 남긴다`() {
+            val appId = insertApp("sales", AppStatus.OPERATING, prod = true)
+            up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
+
+            checkNotNull(jdbcTemplate.dataSource).connection.use { other ->
+                other.autoCommit = false
+                other.createStatement().use { it.execute("SELECT 1 FROM app WHERE app_id = $appId FOR UPDATE") }
+                val started = System.nanoTime()
+                scheduler().checkAll()
+                // 잠금을 기다렸다면 잠금을 푼 뒤에야 끝난다.
+                assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(5))
+                assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+                other.rollback()
+            }
+
+            scheduler().checkAll()
+
+            assertEquals(AppHealthStatus.HEALTHY, appHealthService.healthOf(appId, AppEnv.PROD))
         }
 
         @Test
