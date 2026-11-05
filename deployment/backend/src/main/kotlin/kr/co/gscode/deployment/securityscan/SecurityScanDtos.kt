@@ -98,7 +98,7 @@ data class SecurityScanStartedResponse(
 
 /**
  * 승인(APR-03)할 수 없는 까닭입니다(ADR 0047 결정 4). APR-02의 `approvalBlock`으로 내려 화면이 승인 버튼을 막고 이유를 보여 줍니다.
- * 승인자는 「보안 검사 다시 하기」(APR-06)로 결과를 받습니다.
+ * 결과가 없거나 검사하지 못했으면 승인자는 「보안 검사 다시 하기」(APR-06)로 결과를 받고, Trivy가 실패 기준에 해당하면 보완 요청합니다.
  */
 enum class ApprovalBlock {
     /** Trivy 결과가 아직 없습니다(검사 중). ADR 0047 전의 요청도 여기에 해당합니다. */
@@ -109,4 +109,10 @@ enum class ApprovalBlock {
 
     /** RAG가 켜져 있는데 RAG 결과가 없는 요청입니다(ADR 0047 전이나 RAG를 켜기 전의 요청). */
     RAG_MISSING,
+
+    /**
+     * Trivy 결과가 `FAIL`입니다(실패 기준: 고칠 버전이 있는 CRITICAL·HIGH). 다시 검사해도 풀리지 않으므로 승인자는 보완 요청하고,
+     * 요청자가 의존성을 올려 확인용 배포부터 다시 합니다.
+     */
+    TRIVY_FAIL,
 }

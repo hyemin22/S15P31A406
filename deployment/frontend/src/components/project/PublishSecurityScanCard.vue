@@ -11,7 +11,7 @@ import TrivyResultDetails from '@/components/approval/TrivyResultDetails.vue'
 
 /**
  * 공개 요청 때 다시 돌린 보안 검사(Trivy) 결과(DEP-18)를 요청자에게 보여 줍니다. 승인자가 심사에 쓰는 결과와 같습니다.
- * 결과는 공개 요청을 막지 않고 승인자가 판단하므로, 실패 기준에 해당해도 「승인자가 함께 볼 항목」으로 안내합니다.
+ * 결과는 공개 요청을 막지 않지만, 실패 기준에 해당하면 승인받을 수 없으므로 요청을 취소하고 고쳐 다시 요청하라고 안내합니다.
  * 검사 중이면 몇 초마다 다시 읽고, 볼 수 없는 사람(ERR-COMMON-03)에게는 카드를 그리지 않습니다.
  */
 const props = defineProps<{
@@ -103,14 +103,14 @@ onBeforeUnmount(() => {
     <template v-else>
       <NoticeBox
         v-if="result.status === 'FAIL'"
-        tone="warning"
-        :title="`승인자가 함께 볼 취약점 ${blockingCount}건`"
+        tone="error"
+        :title="`승인받을 수 없는 취약점 ${blockingCount}건`"
         data-testid="publish-scan-blocking-notice"
       >
         <p class="hp-fs--sm">
-          공개 요청은 접수되었습니다. 확인용 배포 뒤 새로 알려진, 고칠 버전이 있는 Critical · High
-          취약점이라 승인자가 보완을 요청할 수 있습니다. 먼저 고치려면 요청을 취소하고 의존성을 고칠
-          버전 이상으로 올린 뒤 확인용 배포부터 다시 해 주세요.
+          확인용 배포 뒤 새로 알려진, 고칠 버전이 있는 Critical · High 취약점이 있어 이 요청은
+          승인받을 수 없습니다. 요청을 취소하고 의존성을 고칠 버전 이상으로 올린 뒤 확인용 배포부터
+          다시 해 주세요.
         </p>
       </NoticeBox>
       <p v-else-if="result.status === 'WARN'" class="x-fc--secondary hp-fs--sm">

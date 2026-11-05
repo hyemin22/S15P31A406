@@ -217,6 +217,38 @@ class PublishSecurityCheckApiTest(
     }
 
     @Test
+    fun `RAG 결과가 없고 Trivy가 FAIL이면 빠진 결과를 먼저 알리고 다시 검사한 뒤에도 승인하지 않는다`() {
+        val reviewerId = insertMember("reviewer", "REVIEWER")
+        val publishRequestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($projectId, $ownerId, '$DEV_IMAGE', '첫 공개', '${SecurityScanTestData.FAIL_JSON}') RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        llm.features = listOf(chartFeature)
+        llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, Verdict.PASS, "합계만 보여 줍니다.", null, emptyList()) } }
+
+        reviewerGet("/api/v1/approvals/$publishRequestId", reviewerId).andExpect {
+            jsonPath("$.data.approvalBlock") { value("RAG_MISSING") }
+        }
+        reviewerPost("/api/v1/approvals/$publishRequestId/security-scan", reviewerId).andExpect {
+            status { isAccepted() }
+            jsonPath("$.data.ragResult.status") { value("PASS") }
+            jsonPath("$.data.trivyResult.status") { value("FAIL") }
+        }
+        // Trivy 결과는 그대로 두고 Job을 다시 실행하지 않습니다.
+        assertTrue(jenkins.securityScans.isEmpty())
+        reviewerGet("/api/v1/approvals/$publishRequestId", reviewerId).andExpect {
+            jsonPath("$.data.approvalBlock") { value("TRIVY_FAIL") }
+        }
+        reviewerPost("/api/v1/approvals/$publishRequestId/approve", reviewerId).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-APR-05") }
+        }
+    }
+
+    @Test
     fun `근거 없는 FAIL은 PASS로 낮춰 공개 요청을 받는다`() {
         llm.features = listOf(exportFeature)
         llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, Verdict.FAIL, "위반", null, listOf(999_999)) } }

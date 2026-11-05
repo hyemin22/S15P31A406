@@ -109,8 +109,8 @@ data class ApprovalSummaryResponse(
 /**
  * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청합니다.
  * 승인하면 요청의 공개 범위([accessScope])가 앱 운영 주소의 공개 범위가 되므로 함께 심사합니다(S15P31A406-418).
- * 공개 요청 때 다시 돌린 Trivy 결과([trivyResult])와 기획서 보안 검사 결과([ragResult])를 함께 보고, 결과가 나오기 전이거나 검사하지 못했으면
- * 승인할 수 없습니다([approvalBlock], ADR 0047 결정 4).
+ * 공개 요청 때 다시 돌린 Trivy 결과([trivyResult])와 기획서 보안 검사 결과([ragResult])를 함께 보고, 결과가 나오기 전이거나 검사하지 못했거나
+ * Trivy가 실패 기준에 해당하면 승인할 수 없습니다([approvalBlock], ADR 0047 결정 4).
  */
 data class ApprovalDetailResponse(
     val publishRequestId: Long,
@@ -163,7 +163,8 @@ data class ApprovalDetailResponse(
     @field:Schema(
         description =
             "심사 중인 요청을 지금 승인할 수 없는 까닭입니다. TRIVY_RUNNING: 취약점 검사 중, TRIVY_ERROR: 검사하지 못함, " +
-                "RAG_MISSING: 기획서 보안 검사 결과 없음. 승인할 수 있거나 심사가 끝났으면 null입니다.",
+                "RAG_MISSING: 기획서 보안 검사 결과 없음, TRIVY_FAIL: 취약점 검사가 실패 기준(고칠 버전이 있는 CRITICAL·HIGH)에 해당. " +
+                "승인할 수 있거나 심사가 끝났으면 null입니다.",
     )
     val approvalBlock: ApprovalBlock? = null,
 ) {
