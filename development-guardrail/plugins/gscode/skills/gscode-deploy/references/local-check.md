@@ -6,16 +6,30 @@
 
 ## 1. 실행 순서
 
+앱에 DB 마이그레이션·초기화 코드가 있으면 [로컬 시드와 공통 마이그레이션 분리](../../gscode-plan/references/local-database.md#같은-구조-별도-데이터)를 읽고 변경한 SQL·초기화·빌드 리소스도 확인한다. DB 파일이 Git에 없다는 이유만으로 로컬 가상 데이터가 배포에 없다고 판정하지 않는다. 단순 문자열 검출로 모든 데이터 입력을 금지하지 않고 요구사항상 필요한 기준 데이터인지 확인한다.
+
+기본은 PC의 Node.js·npm과 JDK로 직접 검사·실행하는 방식이다. 앱의 `.nvmrc`와 Gradle toolchain에 맞는 버전을 확인하고 기존 설치를 재사용한다(현재 표준 템플릿은 Node.js 24·JDK 21). 프론트엔드는 Node.js 개발 서버, fullstack 백엔드는 JDK·Gradle Wrapper를 사용한다. 화면·백엔드 실행과 가능한 코드 검사는 로컬에서 수행하며, DB 연결 미준비로 확인할 수 없는 동작만 확인용 앱 검증으로 남긴다.
+
+### Docker와 로컬 DB 의존성 확인
+
+사용자 앱의 개발·배포 동의는 로컬 Docker 사용 동의가 아니다. Docker Desktop·엔진·컨테이너·Compose·Testcontainers를 설치·기동·재기동·복구·재시도하지 않는다. Docker를 별도로 명시적으로 요청한 경우에만 해당 범위에서 다룬다.
+
+명령 실행 전 스크립트·Gradle 작업·테스트가 Docker나 로컬 DB를 필요로 하는지 읽어 확인한다. Docker 의존 검사는 로컬에서 실행하지 않고 미실행·차단과 이유를 기록한다. 이미 분리된 Docker 비의존 단위 검사와 빌드는 실행할 수 있다. 검사를 분리한다는 이유로 테스트 삭제·skip 추가·단언·검사 설정 변경·`-x test` 등을 사용하지 않는다. 앱의 저장 방식도 임시 메모리·브라우저 저장으로 바꾸지 않는다.
+
+Zonky Embedded PostgreSQL을 사용하는 앱은 [로컬 개발용 DB와 배포용 DB](../../gscode-plan/references/local-database.md)에 따라 실제 PostgreSQL 16과 영속 개발 경로를 확인한다. 준비된 Docker 비의존 DB 테스트·로컬 저장 검증은 실행할 수 있다. DB 의존성만으로 검사를 생략하지 않는다. 테스트 정리·Gradle clean·앱 종료가 사용자의 개발 DB를 지우지 않는지 확인하고, 배포 전에 로컬 DB 파일·설정·바이너리·로컬 자동 기동의 제외 여부를 확인한다.
+
+기존 테스트가 Docker 부재 시 스스로 건너뛰도록 되어 있더라도 해당 결과를 DB 검증 통과로 기록하지 않는다. 코드·단언 실패와 Docker·DB 환경 미준비를 실제 오류로 구분한다. 환경 미준비만 남으면 기존 배포 동의 범위에서 플랫폼 CI/CD로 진행하고, 실제 저장·새로고침 후 보존·예약 중복 차단은 성공한 확인용 앱 주소에서 확인한다. 확인용에서 검증해도 로컬 차단 기록은 유지한다.
+
 저장소 루트에서 시작한다. `frontend/`, `backend/`의 위치는 표준 템플릿을 따른다. 오래 걸리는 명령(의존성 설치, Gradle)은 시간 제한을 10분 이상으로 두고 실행한다.
 
-먼저 `frontend/package.json`의 `scripts`에 `gscode:check`가 있으면 저장소 루트나 `frontend/`에서 `npm run gscode:check`를 실행하고, 그 결과로 판단한다. 아래 순서는 그 명령이 없을 때 쓴다.
+먼저 `frontend/package.json`의 `scripts`에 `gscode:check`가 있으면 내용을 읽는다. Docker 자동 실행이나 준비되지 않은 DB 의존 검사가 없으면 저장소 루트나 `frontend/`에서 `npm run gscode:check`를 실행한다. 실행 불가능한 의존 검사가 섞여 있으면 묶음 명령은 실행하지 않고 아래의 가능한 독립 명령만 실행하며 나머지는 미실행으로 기록한다. 준비된 Zonky 기반 검사를 차단하지 않으며 스크립트를 고쳐 통과시키지 않는다. 아래 순서는 묶음 명령이 없을 때도 쓴다.
 
 | 순서 | 대상 | 명령 (작업 폴더) | CI 단계 |
 | --- | --- | --- | --- |
 | 1 | 모든 앱 | `npm ci --no-audit --no-fund` (`frontend/`) — [의존성 설치 조건](#2-의존성-설치-조건)에 해당할 때만 | Build |
 | 2 | 모든 앱 | `npx --no-install vue-tsc --build` (`frontend/`) | Build |
 | 3 | 모든 앱 | `npx --no-install vite build` (`frontend/`) 후 `frontend/dist/index.html`이 있는지 확인 | Build |
-| 4 | `fullstack`만 | Windows `.\gradlew.bat bootJar test`, 그 밖 `./gradlew bootJar test` (`backend/`) | Build, Test |
+| 4 | `fullstack`만 | 기본은 Windows `.\gradlew.bat bootJar`, 그 밖 `./gradlew bootJar` (`backend/`). Docker 비의존 검사임을 확인한 경우에만 `.\gradlew.bat test` 또는 `./gradlew test`. 별도로 Docker 사용을 요청받고 실행 조건을 확인한 경우에는 기존 `.\gradlew.bat bootJar test`·`./gradlew bootJar test`를 사용한다 | Build, Test |
 | 5 | 모든 앱 | `npx --no-install vitest run` (`frontend/`) | Test |
 
 - 앞 순서가 실패해도 4번과 5번(테스트)은 함께 돌려 결과를 한꺼번에 보여 준다. 1~3번이 실패하면 뒤 순서는 돌리지 않는다.
@@ -40,11 +54,11 @@
 | --- | --- |
 | Verify | 저장소 루트의 `gscode.yaml`이 있는지, `type`이 앱 형태와 대응하는지([프로젝트 찾기](../SKILL.md#2-프로젝트-찾기-질문-없음)), `frontend/package.json`·`frontend/package-lock.json`이 commit돼 있는지, `fullstack`이면 `backend/`의 Gradle Wrapper(`gradlew`, `gradle/wrapper/`)와 `settings.gradle.kts`·`build.gradle.kts`가 commit돼 있는지 `git ls-files`로 본다. 그 밖의 구조 검사는 로컬에서 재현하지 않는다 |
 | Build | [실행 순서](#1-실행-순서)의 1~3번, `fullstack`이면 `bootJar` |
-| Test | [실행 순서](#1-실행-순서)의 4번(`test`)과 5번 |
+| Test | [실행 순서](#1-실행-순서)의 환경 의존성 확인을 먼저 수행한 뒤 가능한 4번(`test`)과 5번만 실행한다. Docker 의존 검사는 로컬 미실행으로 남긴다 |
 | Lint | `npx --no-install oxlint`와 `npx --no-install eslint .`(`frontend/`)를 `--fix` 없이 돌린다. 백엔드 ktlint는 재현하지 않고 `get_failure_reason`의 위치와 규칙으로 고친다. Lint 설정 파일과 Lint를 끄는 주석으로 피하지 않는다 |
 | Push Image | 재현하지 않는다(플랫폼 단계) |
 | Security Scan | 재현하지 않는다(플랫폼 검사). `get_failure_reason`이 알려 준 라이브러리를 고칠 버전 이상으로 올린다 |
-| Deploy Dev | 재현하지 않는다. `fullstack`이면 백엔드 테스트를 돌려 보고, 코드가 시작할 때 읽는 환경 변수 이름이 `get_env_variables`에 있는지 본다. 빠진 비밀정보는 포털 「환경 변수」에 등록하게 안내한다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
+| Deploy Dev | 재현하지 않는다. `fullstack`이면 Docker 비의존 백엔드 테스트만 실행하고, 코드가 시작할 때 읽는 환경 변수 이름이 `get_env_variables`에 있는지 본다. Docker·로컬 DB를 띄워 재현하지 않는다. 빠진 비밀정보는 포털 「환경 변수」에 등록하게 안내한다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
 
 재현한 결과는 "로컬에서 같은 검사를 돌려 보니"로 시작해 설명하고, 플랫폼이 실제로 본 오류와 같다고 단정하지 않는다.
 

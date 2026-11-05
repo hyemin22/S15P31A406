@@ -1,8 +1,9 @@
 param(
   [ValidateSet('Start', 'Status', 'Wait', 'Cancel', 'Serve')][string]$Action = 'Start',
-  [ValidateSet('features', 'data_sources', 'data_input', 'design')][string]$QuestionId = 'features',
+  [ValidatePattern('^[a-z][a-z0-9_-]{0,63}$')][string]$QuestionId = 'features',
   [string]$Selected = '',
   [string]$OptionsPath = '',
+  [string]$QuestionPath = '',
   [string]$Custom = '',
   [string]$SessionId = '',
   [string]$SessionRoot = '',
@@ -82,9 +83,34 @@ if ($Action -eq 'Start') {
   $SessionId = [Guid]::NewGuid().ToString('N')
   $directory = Get-SelectionDirectory $SessionId
   $null = [IO.Directory]::CreateDirectory($directory)
-  $library = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../references/selection-questions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-  $question = @($library.questions | Where-Object { $_.id -eq $QuestionId })[0]
-  if ($QuestionId -eq 'features') {
+  if ($QuestionPath) {
+    if ($OptionsPath) { throw 'Use either a question or feature options, not both.' }
+    if (-not [IO.Path]::IsPathRooted($QuestionPath) -or -not (Test-Path -LiteralPath $QuestionPath -PathType Leaf)) { throw 'Question file must exist at an absolute path.' }
+    $customQuestion = Get-Content -LiteralPath $QuestionPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($field in @('id', 'title', 'multiSelect', 'options')) {
+      if (-not $customQuestion.PSObject.Properties[$field]) { throw 'Question must contain id, title, multiSelect, and options.' }
+    }
+    if ([string]$customQuestion.id -ne $QuestionId -or [string]::IsNullOrWhiteSpace([string]$customQuestion.title) -or ([string]$customQuestion.title).Length -gt 200 -or $customQuestion.multiSelect -isnot [bool]) { throw 'Invalid question identity, title, or selection mode.' }
+    $questionOptions = @($customQuestion.options)
+    if ($questionOptions.Count -lt 2 -or $questionOptions.Count -gt 4) { throw 'Question must contain 2 to 4 options.' }
+    $seenValues = @{}
+    foreach ($option in $questionOptions) {
+      foreach ($field in @('label', 'value', 'description')) {
+        if (-not $option.PSObject.Properties[$field] -or $option.$field -isnot [string]) { throw 'Question options must contain string label, value, and description.' }
+      }
+      if ([string]::IsNullOrWhiteSpace($option.label) -or $option.value -notmatch '^[a-zA-Z0-9_-]{1,64}$' -or $seenValues.ContainsKey($option.value)) { throw 'Question option values must be unique and valid.' }
+      $seenValues[$option.value] = $true
+    }
+    $explain = ''
+    if ($customQuestion.PSObject.Properties['explain']) { $explain = [string]$customQuestion.explain }
+    $question = [PSCustomObject]@{ title=$customQuestion.title; explain=$explain; multiSelect=$customQuestion.multiSelect; options=$questionOptions }
+  } else {
+    $library = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../references/selection-questions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $matches = @($library.questions | Where-Object { $_.id -eq $QuestionId })
+    if ($matches.Count -ne 1) { throw 'Question is not defined. Provide a question file.' }
+    $question = $matches[0]
+  }
+  if ($QuestionId -eq 'features' -and -not $QuestionPath) {
     if (-not $OptionsPath) { throw 'Dynamic feature options are required.' }
     if (-not [IO.Path]::IsPathRooted($OptionsPath)) { throw 'Feature options path must be absolute.' }
     $optionsPathFull = [IO.Path]::GetFullPath($OptionsPath)

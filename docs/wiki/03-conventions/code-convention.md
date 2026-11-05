@@ -6,7 +6,7 @@
 
 - 들여쓰기, 줄 끝, 인코딩은 [`.editorconfig`](../../../.editorconfig)를 따릅니다.
 - 식별자는 영어, 주석과 문서는 한국어로 씁니다.
-- Windows PowerShell 5.1용 시작 도우미(`tools/start-launcher`)의 PS1·PSM1과 기획 미리보기 생성기(`development-guardrail/plugins/gscode/skills/gscode-plan/scripts/dynamic-preview.ps1`)는 UTF-8 BOM을 씁니다. 한국어 인코딩 호환을 위한 예외이며 `.editorconfig`에 해당 경로로 한정합니다.
+- Windows PowerShell 5.1용 시작 도우미(`tools/start-launcher`)의 PS1·PSM1, 로컬 선택 MCP(`development-guardrail/plugins/gscode/mcp/*.ps1`)와 기획 미리보기 생성기(`development-guardrail/plugins/gscode/skills/gscode-plan/scripts/dynamic-preview.ps1`)는 UTF-8 BOM을 씁니다. 한국어 인코딩 호환을 위한 예외이며 `.editorconfig`에 해당 경로로 한정합니다.
 - 비밀값은 코드에 넣지 않고 환경 변수 또는 Kubernetes Secret으로 주입합니다.
 - 죽은 코드와 주석 처리한 코드는 커밋하지 않습니다.
 

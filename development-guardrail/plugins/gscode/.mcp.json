@@ -3,6 +3,19 @@
     "gscode": {
       "type": "http",
       "url": "${user_config.server_url}"
+    },
+    "gscode-choice": {
+      "type": "stdio",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${CLAUDE_PLUGIN_ROOT}/mcp/choice-server.ps1"
+      ]
     }
   }
 }
