@@ -17,7 +17,15 @@ Claude 경로는 gscode-start-claude라는 별도 marketplace·MCP와 실행기�
 
 ## 연결 방식
 
-플러그인에는 서버 주소만 들어 있고 연결 키는 없습니다. 처음 플랫폼 기능을 쓰면 AI 도구가 브라우저를 열고, 배포 포털의 「AI 도구 연결」 화면에서 동의하면 연결됩니다([ADR 0020](../../../docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)). 토큰은 AI 도구가 스스로 보관하고 갱신하므로 복사하거나 붙여 넣지 않습니다.
+### 복수 선택용 로컬 MCP (0.5.16)
+
+Windows 플러그인에 `gscode-choice` stdio MCP를 함께 배포합니다. Windows PowerShell 5.1을 사용하므로 Python·Node·추가 패키지 설치가 필요 없습니다. `mcp.json`은 `${PLUGIN_ROOT}`, Claude용 `.mcp.json`은 `${CLAUDE_PLUGIN_ROOT}` 기준으로 동봉된 `mcp/choice-server.ps1`을 실행합니다. 시작 도우미 업데이트 후 플러그인을 다시 로드해야 새 도구가 보이며, 기존 채팅에서 안 보이면 앱을 재실행합니다.
+
+`select_multiple(question, options)`은 호스트의 입력 폼을 요청하고 `status`와 `selectedIds`를 반환합니다. 웹페이지·HTTP 서버·파일 저장·플랫폼 요청은 만들지 않습니다. 실제 공개·배포·문의 제출 동의는 기존 절차를 유지합니다. 미지원 호스트는 스킬의 채팅 누적 선택을 사용합니다. Windows 이외 환경의 로컬 MCP 실행은 지원하지 않습니다.
+
+검증: `python development-guardrail/tests/gscode-plan/test_choice_mcp.py` (개발자 테스트만 Python 필요).
+
+플랫폼 연결 설정에는 서버 주소만 들어 있고 연결 키는 없습니다. 처음 플랫폼 기능을 쓰면 AI 도구가 브라우저를 열고, 배포 포털의 「AI 도구 연결」 화면에서 동의하면 연결됩니다([ADR 0020](../../../docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)). 토큰은 AI 도구가 스스로 보관하고 갱신하므로 복사하거나 붙여 넣지 않습니다.
 
 - 7일 동안 쓰지 않으면 연결이 정리됩니다. 그다음 쓸 때 브라우저 동의를 한 번 더 합니다.
 - 연결된 도구는 포털 「내 설정 > AI 도구 연결」에서 보고 끊을 수 있습니다.
