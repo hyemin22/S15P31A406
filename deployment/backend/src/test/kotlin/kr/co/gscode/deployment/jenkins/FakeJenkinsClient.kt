@@ -99,6 +99,14 @@ class FakeJenkinsClient : JenkinsClient {
         return logs[appJob to requestId]
     }
 
+    override fun stopAppPipelines(appJob: String) {
+        runs.keys.filter { it.first == appJob }.forEach { cancelRun(it.first, it.second) }
+    }
+
+    override fun deleteAppJob(appJob: String) {
+        stopAppPipelines(appJob)
+    }
+
     override fun cancelRun(
         appJob: String,
         requestId: String,

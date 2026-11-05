@@ -77,6 +77,8 @@ class ProjectService(
     private val deployManifestService: DeployManifestService,
     private val accessScopes: AppAccessScopeRepository,
     private val rollbackGuard: RollbackGuard,
+    private val lifecycle: kr.co.gscode.deployment.appdb.AppLifecycleService,
+    private val jdbc: org.springframework.jdbc.core.JdbcTemplate,
     private val purgeResources: AppPurgeResources,
 ) {
     /**
@@ -328,12 +330,12 @@ class ProjectService(
     }
 
     /**
-     * PROJ-09 프로젝트 삭제. 담당 현업자와 관리자가 앱을 폐기(DISPOSED)합니다. 실행 자원(개발·운영 pod, 정적 앱 파일), 앱 이미지 저장소(ECR),
-     * GitLab 저장소를 먼저 지우고, 썸네일은 커밋한 뒤 지웁니다([ThumbnailService.discard]).
-     * 이미지 저장소는 다른 앱이 같은 이미지를 쓰면 남깁니다([AppPurgeResources.removeImages], S15P31A406-520). 앱 DB와 그 백업은 지우지 않습니다.
+     * PROJ-09 프로젝트 삭제. 담당 현업자와 관리자가 앱을 폐기(DISPOSED)합니다. 최종 삭제(INT-12)와 같은 전용 자원(실행 자원, 앱 DB,
+     * 이미지 저장소(ECR), GitLab 저장소, 백업·정적 파일)을 먼저 지우고(S15P31A406-350), 썸네일은 커밋한 뒤 지웁니다([ThumbnailService.discard]).
+     * 이미지 저장소는 다른 앱이 같은 이미지를 쓰면 남깁니다([AppPurgeResources.removeImages], S15P31A406-520).
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
-     * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
+     * 승인 대기 요청은 앱 잠금 안에서 취소하고, 공개 DB 전환 중(PROMOTING)이면 ERR-PROJ-07(409)로 거절합니다.
      * 운영 관리 정리 작업이 진행 중이면 ERR-SVC-01(409)로 거절합니다([AppCleanupGuard.requireNoRunningOperation]).
      */
     @Transactional
@@ -343,15 +345,19 @@ class ProjectService(
     ) {
         val app = lockForOwnerOrAdmin(memberId, projectId)
         appCleanupGuard.requireNoRunningOperation(app)
-        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
         rollbackGuard.requireNotRollingBack(projectId)
-        appResourceService.removeResources(app)
-        purgeResources.removeImages(app)
-        app.repoUrl?.let(gitLabClient::deleteProject)
+        lifecycle.purgeForProjectDeletion(app)
         thumbnailService.discard(app)
         app.dispose()
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,actor_id,detail) VALUES (?,'PURGED',?,?)",
+            projectId,
+            memberId,
+            kr.co.gscode.deployment.appdb.PendingNamespaceCleanup.PROJECT_DELETION,
+        )
         accessCache.appsChanged()
     }
 

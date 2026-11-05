@@ -9,6 +9,7 @@ import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.backup.FakeAppBackup
+import kr.co.gscode.management.lifecycle.client.DeploymentRejectedException
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
@@ -271,6 +272,29 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `배포 플랫폼이 백업 대상이 공개 주소의 DB와 다르다고 거절하면 실행을 멈추기 전에 그 이유로 실패로 닫는다`() {
+            val appId = databaseApp()
+            failing += "precheck rejected"
+
+            stop(appId)
+
+            assertEquals(emptyList<String>(), calls)
+            assertTrue(snapshots.isEmpty())
+            assertFailed(appId, "PRECHECK", PRECHECK_REJECTED)
+        }
+
+        @Test
+        fun `사전 점검 호출이 실패하면 실행을 멈추기 전에 실패로 닫는다`() {
+            val appId = databaseApp()
+            failing += "precheck"
+
+            stop(appId)
+
+            assertEquals(emptyList<String>(), calls)
+            assertFailed(appId, "PRECHECK", "앱 DB 백업 사전 점검에 실패했습니다")
+        }
+
+        @Test
         fun `공개 승인한 앱 DB를 전환하는 중이면 실행을 멈추거나 DB를 지우지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true)
             insertPromotingReview(appId)
@@ -420,10 +444,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             insertPendingReview(appId)
             jdbcTemplate.update(
                 "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, created_at) " +
-                    "VALUES (?, ?, 'img', '변경', 'APPROVED', now(), now() + interval '1 second')",
+                    "VALUES (?, ?, 'img', '변경', 'APPROVED', '2026-10-12 12:00+09', '2026-10-12 12:00+09')",
                 appId,
                 ownerId,
             )
+            jdbcTemplate.update("UPDATE publish_request SET created_at='2026-10-11 12:00+09' WHERE app_id=? AND status='PENDING'", appId)
             failing += "cancel"
 
             stop(appId, actorId = null)
@@ -451,6 +476,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 [calls]에 남긴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
+        /** 실패시킬 때만 남긴다. 성공한 사전 점검은 기존 호출 순서 검증을 바꾸지 않는다. */
+        override fun precheckStop(
+            projectId: Long,
+            operationId: Long,
+        ) {
+            if ("precheck rejected" in failing) throw DeploymentRejectedException(PRECHECK_REJECTED)
+            if ("precheck" in failing) error("precheck 실패")
+        }
+
         override fun quiesceApp(
             projectId: Long,
             operationId: Long,
@@ -708,4 +742,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         month: Int,
         day: Int,
     ): OffsetDateTime = OffsetDateTime.of(2026, month, day, 10, 0, 0, 0, ZoneOffset.ofHours(9))
+
+    private companion object {
+        const val PRECHECK_REJECTED = "공개 주소가 공개 DB가 아닌 다른 DB를 써서 중단 백업이 실제 데이터를 담지 못합니다."
+    }
 }

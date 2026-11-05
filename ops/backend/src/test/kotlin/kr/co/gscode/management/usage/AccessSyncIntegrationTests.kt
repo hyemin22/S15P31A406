@@ -53,6 +53,9 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
 
     @BeforeEach
     fun setUp() {
+        jdbcTemplate.execute("TRUNCATE access_collection_sample")
+        jdbcTemplate.execute("INSERT INTO access_collection_sample VALUES ('2026-10-22 23:59:00+09', true)")
+
         jdbcTemplate.execute(
             "TRUNCATE app_health, lifecycle_event, notification, app_daily_access, app, template, member RESTART IDENTITY CASCADE",
         )
@@ -110,10 +113,14 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `사용자 접속이 없는 날을 수집 공백일로 돌려주고 자동 정리를 멈춘다`() {
+        fun `실제 점검 실패일을 접속량과 별개로 돌려주고 자동 정리를 멈춘다`() {
             val appId = insertApp("app", lastAccessedAt = null)
             val gapDays = listOf(LocalDate.parse("2026-10-17"), LocalDate.parse("2026-10-18"))
             (allDays() - gapDays.toSet()).forEach { insertAccess(appId, kst(it)) }
+            jdbcTemplate.execute(
+                "INSERT INTO access_collection_sample SELECT x,true FROM generate_series('2026-09-21 00:00+09'::timestamptz,'2026-10-22 23:58+09'::timestamptz,interval '1 minute') x",
+            )
+            gapDays.forEach { jdbcTemplate.update("UPDATE access_collection_sample SET healthy=false WHERE checked_at = ?", kst(it)) }
             insertAccess(appId, kst(gapDays[1]), memberId = adminId)
 
             val result = accessSyncService.sync(today)
@@ -134,22 +141,19 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `접속 기록이 하나도 없으면 30일이 모두 공백일이라 자동 정리를 멈춘다`() {
+        fun `접속 기록이 하나도 없어도 점검이 정상이면 자동 정리를 진행한다`() {
             val result = accessSyncService.sync(today)
 
             assertTrue(result.success)
-            assertEquals(30, result.gapDates.size)
-            assertFalse(result.autoCleanupAllowed)
+            assertEquals(emptyList(), result.gapDates)
+            assertTrue(result.autoCleanupAllowed)
         }
 
         @Test
         fun `조회에 실패하면 예외 없이 실패를 돌려주고 관리자에게 알린다`() {
             val failing =
                 object : AppDailyAccessRepository(jdbcClient) {
-                    override fun findAccessDates(
-                        from: LocalDate,
-                        to: LocalDate,
-                    ): Set<LocalDate> = error("DB 연결 실패")
+                    override fun findCollectionGapDates(today: LocalDate): List<LocalDate> = error("DB 연결 실패")
                 }
 
             val result = serviceWith(failing).sync(today)

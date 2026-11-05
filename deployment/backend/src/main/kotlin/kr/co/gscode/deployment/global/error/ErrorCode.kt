@@ -190,6 +190,11 @@ enum class ErrorCode(
         "ERR-ADB-14",
         "심사한 버전이 앱 전용 DB를 쓰는데 공개 요청에 「앱 전용 DB」가 없습니다. 보완 요청으로 돌려보내 「앱 전용 DB」를 넣어 다시 요청하게 해 주세요.",
     ),
+    APP_DB_BACKUP_TARGET_MISMATCH(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-15",
+        "공개 주소가 공개 DB가 아닌 다른 DB를 써서 중단 백업이 실제 데이터를 담지 못합니다. 앱 DB 설정과 공개 release를 확인한 뒤 다시 중단해 주세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 

@@ -385,7 +385,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf("DISPOSED", "DISPOSE_NOTIFIED"), events(notYet).map { it.type })
             // 결과 알림은 비동기 삭제 절차가 보내고, 백업 삭제일은 backup/ 수명 주기라 미루지 않는다.
             assertEquals(
-                listOf(Notice(ownerId, "[삭제 예고] app-2")),
+                listOf(Notice(ownerId, "[삭제 예고] app-2"), Notice(adminId, "[삭제 예고] app-2")),
                 notices(),
             )
         }
@@ -469,15 +469,8 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             return emptyMap()
         }
 
-        override fun findAccessDates(
-            from: LocalDate,
-            to: LocalDate,
-        ): Set<LocalDate> =
-            if (access == Access.GAP) {
-                emptySet()
-            } else {
-                generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toSet()
-            }
+        override fun findCollectionGapDates(today: LocalDate): List<LocalDate> =
+            if (access == Access.GAP) listOf(today.minusDays(1)) else emptyList()
     }
 
     /** 배포 플랫폼 가짜. 정리 배치는 최종 정리에서 자원 제거와 설정 삭제만 요청한다. */

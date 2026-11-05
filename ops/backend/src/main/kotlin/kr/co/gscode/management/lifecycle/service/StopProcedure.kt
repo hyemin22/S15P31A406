@@ -5,6 +5,7 @@ import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.backup.AppBackup
+import kr.co.gscode.management.lifecycle.client.DeploymentRejectedException
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
@@ -182,6 +183,16 @@ class StopProcedure(
             appBackup.findBackup(operation) != null
         ) {
             return StepResult.Next
+        }
+        // 실행을 멈추기 전에 배포 플랫폼에 백업 대상을 확인받는다. 멈춘 뒤에 막히면 주소가 닫힌 채 재시도만 한다(S15P31A406-350).
+        try {
+            deploymentRuntimeClient.precheckStop(operation.appId, operation.startedEventId)
+        } catch (e: DeploymentRejectedException) {
+            log.warn("앱 DB 백업 사전 점검에서 배포 플랫폼이 거절했습니다. appId={} reason={}", operation.appId, e.reason)
+            return StepResult.Fail(e.reason)
+        } catch (e: Exception) {
+            log.error("앱 DB 백업 사전 점검에 실패했습니다. appId={}", operation.appId, e)
+            return StepResult.Fail("앱 DB 백업 사전 점검에 실패했습니다")
         }
         return log.callStep(operation, "앱 DB 백업 사전 점검에 실패했습니다") { appBackup.precheck(operation.appId, BackupTarget.APP_DB) }
     }

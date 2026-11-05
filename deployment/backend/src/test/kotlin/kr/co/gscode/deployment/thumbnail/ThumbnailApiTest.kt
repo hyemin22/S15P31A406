@@ -66,6 +66,7 @@ class ThumbnailApiTest(
 
     @AfterEach
     fun cleanUp() {
+        jdbcTemplate.execute("TRUNCATE lifecycle_event")
         store.reset()
         manifests.reset()
         staticFiles.reset()

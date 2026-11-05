@@ -254,7 +254,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}&dataSourceId={}&limit={}` | 로그인 | 선택 | `search_similar_projects` | 이름·설명·도메인의 키워드와 분류로 검색하고, dataSourceId로 같은 데이터를 쓰는 앱만 찾는다. 요청한 사람이 열 수 있는 앱만(담당 앱, 공개 범위에 드는 운영 중인 남의 앱. 폐기 앱과 남의 개발 중·중지 앱 제외, 승인자·관리자도 같음, MCP 도구도 같음, S15P31A406-424·510), 이름·ID순, limit 기본 10·최대 20. 응답은 { data: [PROJ-01 항목], truncated }. |
 | PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | `get_my_dashboard` | 내 프로젝트의 진행 단계(개발/승인 대기/운영/중지)별 개수와 앱마다 저장소 연결·개발 배포 여부, 최근 공개 요청을 조회한다. |
-| PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 |  | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), 앱 이미지 저장소(ECR `apps/<도메인>-<프로젝트 ID>`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409). 운영 관리 정리 작업(중단·재시작·비활성화 등)이 진행 중이면 ERR-SVC-01(409)로, 끝난 뒤 다시 요청한다(S15P31A406-373). 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. 이미지 저장소는 공개 요청 기록·확인용·운영 이미지의 저장소와 레지스트리에서 찾은 같은 프로젝트 ID의 앱 저장소이고, 폐기되지 않았거나 복구할 수 있는 다른 앱이 같은 저장소의 이미지를 쓰면 남긴다(S15P31A406-520). 로컬 Harbor 산출물은 건너뛴다. Namespace·앱 데이터·앱 DB 백업은 지우지 않는다(폐기 자원 정리 S15P31A406-123). 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
+| PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 |  | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), 앱 이미지 저장소(ECR `apps/<도메인>-<프로젝트 ID>`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청은 취소하고, 공개 DB 전환 중(`PROMOTING`)이면 ERR-PROJ-07(409). 운영 관리 정리 작업(중단·재시작·비활성화 등)이 진행 중이면 ERR-SVC-01(409)로, 끝난 뒤 다시 요청한다(S15P31A406-373). 최종 삭제(INT-12)와 같은 전용 자원(Jenkins Job, 앱 DB·역할·Pod Identity, Athena 작업 그룹, 다른 앱이 쓰지 않는 GitLab 저장소, 전용 ECR 저장소, 백업·정적 파일·썸네일)을 지우고 `PURGED`를 남긴다. Argo CD가 앱 자원을 거두기를 기다려야 하는 `app-{ID}` Namespace 삭제는 요청 안에서 기다리지 않고, 하루 동안 1분마다 이어서 지운다(S15P31A406-350). 이미지 저장소는 공개 요청 기록·확인용·운영 이미지의 저장소와 레지스트리에서 찾은 같은 프로젝트 ID의 앱 저장소이고, 폐기되지 않았거나 복구할 수 있는 다른 앱이 같은 저장소의 이미지를 쓰면 남긴다(S15P31A406-520). 로컬 Harbor 산출물은 건너뛴다. 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
 | PROJ-10 | 프로젝트 이관 | POST | `/api/v1/projects/{projectId}/transfer` | 소유자, 관리자 | 선택 |  | GitLab 저장소만 그대로 두고 새 프로젝트로 옮긴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). body는 PROJ-04와 같고 `dataSourceIds`는 받지 않는다(`name`, `domain`, `type`, `category`, `description`, `templateId`). 템플릿은 새 프로젝트의 배포 방식이다. `type`은 PROJ-04와 같이 선택이고 같은 규칙으로 확인하며, 거절하면 이전 프로젝트를 그대로 둔다. 이전 프로젝트를 폐기해 이름·도메인을 비운 뒤 겹치는지 확인하므로 이전 이름·도메인을 그대로 쓸 수 있다. 담당 현업자는 그대로이고, 저장소 경로는 바꾸지 않고 이름만 새 도메인으로 바꾼다. 이전 프로젝트의 개발·운영 pod, 정적 앱 파일, 이미지 저장소(PROJ-09와 같은 기준)를 지운다. 새 프로젝트는 확인용 배포 때 새 프로젝트 ID의 이미지 저장소에 다시 빌드한다(S15P31A406-520). 201과 `Location`, 새 프로젝트의 PROJ-02 본문으로 응답한다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07, 운영 관리 정리 작업이 진행 중이면 ERR-SVC-01, 저장소가 없으면 ERR-REPO-03, 중간에 실패하면 ERR-COMMON-07이고 DB는 되돌린다. |
 | PROJ-11 | 전체 앱 목록(관리자) | GET | `/api/v1/admin/projects?keyword={}&stage={}&category={}&sort={}&page={}&size={}` | 관리자 | 선택 | | 담당 현업자와 상관없이 폐기되지 않은 앱을 진행 단계·분류로 거르고 이름·도메인·담당 현업자 이름으로 찾는다. 최근 변경순(기본)·이름순. 배포 포털 앱 관리(ADM-05)의 목록이다. |
 | PROJ-12 | 앱 썸네일 조회 | GET | `/api/v1/projects/{projectId}/thumbnail?v={}` | 로그인(운영 중이 아닌 앱은 소유자·승인자·관리자, 공개 범위 밖이면 404) | 선택 | | 썸네일 이미지 파일 자체(`image/png`·`image/jpeg`·`image/webp`)로 응답한다(위 「앱 썸네일 구현 계약」). 썸네일이 없으면 ERR-PROJ-08(404). |
@@ -453,7 +453,7 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
   - 앱 전용 DB를 켠 앱(DEP-01 `appDatabase: true`)은 `dataSourceIds`에 「앱 전용 DB」가 없어도 요청에 넣습니다. 심사한 pod가 테스트 DB를 쓰므로, 빠지면 승인이 공개 DB 전환 없이 테스트 DB째 공개해 공개 pod가 공용 데이터·Athena 값을 받지 못하기 때문입니다(S15P31A406-511). 응답의 `dataSourceIds`에도 들어갑니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
-- 운영 관리가 중지하기 전에 시작한 개발 배포가 중지 도중이나 뒤에 끝나도(`STOPPED`·`ARCHIVED`, 정리 작업 진행 중) 웹훅은 그 이미지를 기록하지 않고 배포 정의를 커밋하지 않습니다. 커밋하면 중지된 앱의 pod가 다시 뜨기 때문이며, 빌드는 성공으로 남습니다. 새 이미지는 재시작한 뒤 다시 배포합니다(S15P31A406-327).
+- 운영 관리 작업이 진행 중일 때 끝난 빌드는 이미지를 기록·배포하지 않습니다. 중단 완료 뒤 담당자가 새로 요청한 확인용 배포는 허용하며 앱은 STOPPED로 유지하고 확인용 주소만 엽니다(S15P31A406-399). 관리자 중단 앱의 복구에는 중단 뒤 성공한 확인용 배포가 필요합니다. Jenkins 대기열만 취소한 경우에는 완료 웹훅이 없으므로 중단 절차가 BUILDING을 CANCELED로 정리합니다(ADR 0051).
 
 #### 확인용 배포 상태·취소·빌드 로그 구현 계약 (S15P31A406-290)
 
@@ -1103,6 +1103,7 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-ADB-11 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
 | ERR-ADB-12 | 409 | 공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요. | 공개 요청이 `PROMOTING`인 동안 환경 변수를 바꾸려 했거나(ENV-02~04, release 커밋이 겹침) 운영 관리 중지가 심사 취소 단계를 불렀습니다(운영 관리는 다음 날 다시 시도). S15P31A406-347 |
 | ERR-ADB-13 | 409 | 이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요. | DEP-01이 앱 DB를 켠 채 배포하려는데 배포할 커밋의 `gscode.yaml`에 그 표시가 없습니다(파일 없음 포함). 표시 없는 앱은 PreSync 마이그레이션 Job에서 웹 서버가 떠 끝나지 않습니다. 템플릿을 갱신하거나 `appDatabase: false`로 끕니다(공개 DB가 없을 때). S15P31A406-390 |
+| ERR-ADB-15 | 409 | 공개 주소가 공개 DB가 아닌 다른 DB를 써서 중단 백업이 실제 데이터를 담지 못합니다. 앱 DB 설정과 공개 release를 확인한 뒤 다시 중단해 주세요. | 중단 사전 점검(INT-15)과 실행 정지 반영(INT-09)에서, 공개 주소의 release가 쓰는 DB가 `ACTIVE` 공개 DB와 다릅니다(S15P31A406-511 이전에 앱 전용 DB 없이 승인된 앱). 중단 백업은 공개 DB를 먼저 고르므로 실제 데이터가 백업 없이 지워집니다. 운영 관리는 실행을 멈추기 전에 이 이유로 중단을 실패로 닫습니다. S15P31A406-350 |
 | ERR-ADB-14 | 409 | 심사한 버전이 앱 전용 DB를 쓰는데 공개 요청에 「앱 전용 DB」가 없습니다. 보완 요청으로 돌려보내 「앱 전용 DB」를 넣어 다시 요청하게 해 주세요. | APR-03이 공개 DB 전환 없이 승인하려는데 공개할 release가 테스트 DB(`database.env: dev`)를 씁니다. 그대로 승격하면 공개 pod가 확인용 계정으로 테스트 DB에 붙고, 앱 차트가 공용 데이터·Athena 설정을 거부합니다. 배포 정의는 바뀌지 않고 요청은 대기 그대로입니다. DEP-02가 앱 전용 DB를 켠 앱의 요청에 「앱 전용 DB」를 채우므로, 그 전에 만든 요청이나 앱 데이터 소스에서 「앱 전용 DB」가 빠진 앱에서 납니다. S15P31A406-511 |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
@@ -1148,15 +1149,25 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 
 | ID | 이름 | Method | URL | 권한 | MCP Tool |
 | --- | --- | --- | --- | --- | --- |
+| INT-15 | 중단 사전 점검 | POST | `/internal/v1/projects/{projectId}/stop-precheck` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
 | INT-09 | 실행 정지 반영·쓰기 차단 | POST | `/internal/v1/projects/{projectId}/quiesce` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 (`@McpExcluded`) |
 | INT-10 | 백업 검증 후 앱 DB 삭제 | POST | `/internal/v1/projects/{projectId}/database/delete` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
 | INT-11 | 중단 DB 복원 | POST | `/internal/v1/projects/{projectId}/database/restore` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
 | INT-12 | 앱 전용 리소스 영구 삭제 | DELETE | `/internal/v1/projects/{projectId}/purge` | 운영 관리 서비스 토큰 | 제외: 되돌릴 수 없는 내부 정리 |
 
-- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-09·10은 STOP, INT-11은 RESTART·RESTORE, INT-12는 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
+- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-15·09·10은 STOP, INT-11은 RESTART·RESTORE, INT-12는 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
 - INT-10·11 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수입니다. 삭제는 ACTIVE DB가 있으면 이번 중단 작업이 만든 `stopped/{projectId}/{operationId}.dump`만 받고, 만드는 중(CREATING)인 DB만 있으면 키 없이 지웁니다. 복구의 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
 - 성공 204, 입력 누락 400 ERR-COMMON-01, 앱 없음 404 ERR-PROJ-01, 작업 불일치 409 ERR-SVC-01입니다. 외부 실패·미반영은 성공 응답으로 숨기지 않습니다. 운영 관리가 열린 작업을 재시도합니다.
 - 앞 단계가 아직 반영되지 않아 다시 부르면 되는 대기는 409 ERR-SVC-05이고 `fields`의 `state`에 이유를 담습니다(S15P31A406-501). INT-09는 확인용 배포가 진행 중일 때(「확인용 배포 종료를 기다립니다」)와 Argo CD가 실행 정지(replicas 0)를 아직 반영하지 않았을 때(「실행 정지가 아직 반영되지 않았습니다」), INT-12는 Argo CD가 앱 Application을 아직 지우는 중일 때(「Argo CD가 앱 자원을 아직 제거하고 있습니다」)와 Namespace가 아직 지워지는 중일 때(「앱 Namespace 삭제가 아직 끝나지 않았습니다」)입니다. 배포 플랫폼은 WARN 한 줄(경로·이유, 스택 없음)만 남기고, 운영 관리는 그 단계를 WARN 한 줄로 남긴 뒤 지금처럼 다시 시도합니다. ECR·Argo CD·클러스터 조회 실패, 백업 검증 실패, 설정 오류 같은 진짜 실패는 지금처럼 500 ERR-COMMON-05(서버 로그 ERROR·traceId)나 502이고, 운영 관리도 ERROR와 스택으로 남깁니다.
 - INT-03 실행 변경·INT-05 심사 취소 본문에 `operationId`를 추가합니다. 진행 중 작업이 있으면 시작 ID를 요구하고 검증합니다. 작업이 없는 이전 호출 계약만 ID 생략을 허용합니다.
 - 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.
 - 운영 관리 LC-03은 `DELETE /api/v1/admin/services/{projectId}`, 관리자·사유 필수·중단 앱 대상·202 DISPOSE입니다. `allowedActions`에 DELETE가 추가됩니다. OPS-07은 DB 복원과 동일 digest 기동을 포함하는 중단 복구이며, 신규 삭제 앱은 복구할 수 없습니다. 이전 LC-04는 과거 비활성 앱의 복구 기한만 유지합니다.
+
+## Lifecycle 안전성 보완(2026-11-04, ADR 0051)
+
+- OPS-09의 `lifecycleHalted.gapDates`는 접속 0인 날짜가 아니라 수집 점검 실패·5분 초과 점검 누락일입니다. 최초 점검 이전 날짜는 제외하고, 미초기화는 오늘을 불확실일로 반환합니다. 조회 실패는 기존대로 halted/gapDates=null입니다. 화면은 보류 원인을 표시합니다.
+- OPS-12 담당 변경은 STOPPED도 허용하고 진행 중 작업은 계속 거절합니다. OPS-07은 DB 복원 → 승인 권한 복구 → 실행 재개 → 헬스 확인 순서이며 실제 공용 DB·Athena·S3 접속 수단도 실행 전에 맞춥니다. 일시적인 내부 앱 잠금 충돌(409 ERR-SVC-05)은 복원 대기이고, 만료된 작업 ID(409 ERR-SVC-01)는 거절합니다.
+- APR-03에서 기존 앱 DB를 사용하는 앱이 앱 전용 DB를 해제한 요청은 400 ERR-COMMON-01(`fields.dataSourceIds`)로 거절합니다. 테스트 DB를 그대로 공개하지 않습니다.
+- PROJ-09는 Lifecycle과 같은 전용 리소스 정리를 사용합니다. PENDING 요청은 CANCELED로 종료하고 PROMOTING·롤백·진행 중 Lifecycle 작업은 거절합니다. 백업·ECR·DB·접속 수단도 제거하고 PURGED로 감사 기록을 남깁니다. 다른 앱의 참조는 보존합니다.
+- ENV-02~04는 Lifecycle 작업 중 409 ERR-SVC-01입니다. 중단 중 환경 변수 변경은 실행을 켜지 않고, 실제로 다시 뜬 환경이 없으면 runningEnvs=[]입니다.
+- 새 사용자 API·MCP 도구는 없습니다. 기존 내부 실행 제어 API는 `@McpExcluded`를 유지하며 요청·응답 형식 변경은 없습니다.

@@ -163,6 +163,25 @@ class AppDatabasePromotionFlowTest(
     }
 
     @Test
+    fun `이미 DB를 쓰는 앱에서 앱 전용 DB 선택을 제거한 공개 승인은 ERR-ADB-14로 거절한다`() {
+        deploySuccessfully()
+        val request = requestPublish()
+        jdbcTemplate.update("DELETE FROM publish_request_data_source WHERE publish_request_id=?", request)
+        jdbcTemplate.passSecurityScan(request)
+        mockMvc
+            .post("/api/v1/approvals/$request/approve") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId))
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.error.code") { value("ERR-ADB-14") }
+            }
+        assertEquals(
+            "PENDING",
+            jdbcTemplate.queryForObject("SELECT status::text FROM publish_request WHERE publish_request_id=?", String::class.java, request),
+        )
+    }
+
+    @Test
     fun `승인하면 202로 전환을 시작하고, 새 공개 DB에 마이그레이션한 뒤 주소를 바꾸고 승인으로 끝낸다`() {
         val deployment = deploySuccessfully()
         val testDatabase = checkNotNull(appDatabaseRepository.findActive(projectId, AppDbEnv.DEV))

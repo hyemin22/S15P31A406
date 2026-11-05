@@ -2,12 +2,19 @@ package kr.co.gscode.deployment.appdb
 
 import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.argocd.ArgoApplication
+import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.jenkins.JenkinsClient
+import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.manifest.FileChange
+import kr.co.gscode.deployment.manifest.ReleaseDatabase
+import kr.co.gscode.deployment.manifest.ReleaseManifest
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.service.AppResourceService
 import kr.co.gscode.deployment.staticfile.StaticFileProperties
@@ -35,8 +42,11 @@ class AppLifecycleServiceTest(
     @Autowired private val resources: AppResourceService,
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val json: JsonMapper,
+    @Autowired private val store: FakeDeployManifestStore,
+    @Autowired private val argo: FakeArgoCdClient,
 ) {
     private val calls = mutableListOf<String>()
+    private var namespacePending = false
     private var owner = 0L
     private var template = 0L
     private val purge =
@@ -49,6 +59,7 @@ class AppLifecycleServiceTest(
             }
 
             override fun removeNamespace(appId: Long) {
+                if (namespacePending) throw AppLifecyclePendingException("Argo CD가 앱 자원을 아직 제거하고 있습니다")
                 calls += "namespace $appId"
             }
 
@@ -86,6 +97,120 @@ class AppLifecycleServiceTest(
             )
         template = id("INSERT INTO template(name,repo_url) VALUES ('fullstack','templates/fullstack') RETURNING template_id")
         calls.clear()
+        namespacePending = false
+    }
+
+    @Test
+    fun `기존 공개 주소가 테스트 DB를 잘못 쓰고 있으면 실행 정지 전 사전 점검에서 거절하고 삭제하지 않는다`() {
+        val id = app("mismatched-db")
+        jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE'),(?,'DEV','ACTIVE')", id, id)
+        val dev = checkNotNull(databases.findActive(id, AppDbEnv.DEV))
+        val directory = AppDirectory(apps.findById(id).orElseThrow())
+        val release = "$id-a"
+        store.reset()
+        argo.reset()
+        store.enabled = true
+        argo.enabled = true
+        try {
+            val manifest =
+                ReleaseManifest(
+                    release,
+                    "app-$id",
+                    image = "registry/apps/test@sha256:${"a".repeat(64)}",
+                    replicas = 0,
+                    database = ReleaseDatabase(dev.name, "dev"),
+                )
+            val commit =
+                store.commit(
+                    "test stop",
+                    listOf(
+                        FileChange(directory.routingFile, "prod:\n  release: $release\n", null),
+                        FileChange(directory.releaseFile(release), manifest.render(), null),
+                    ),
+                )
+            argo.applications[directory.releaseApplication(release)] = ArgoApplication("Synced", commit.sha, "Healthy")
+            val operation = operation(id, "STOP_STARTED")
+            val rejected = assertFailsWith<BusinessException> { service().precheckStop(id, operation) }
+            assertEquals(ErrorCode.APP_DB_BACKUP_TARGET_MISMATCH, rejected.errorCode)
+            // 사전 점검을 거치지 않은 지난 작업도 실행 정지 뒤 단계에서 지우지 않는다.
+            assertFailsWith<BusinessException> { service().quiesce(id, operation) }
+            assertEquals(2, databases.findLive(id).size)
+            assertTrue(calls.none { it.startsWith("protect") })
+        } finally {
+            store.reset()
+            argo.reset()
+        }
+    }
+
+    @Test
+    fun `시작 전 빌드가 취소되면 웹훅 없이 BUILDING을 끝내 중단을 진행한다`() {
+        val id = app("queued-only")
+        jdbc.update(
+            "UPDATE app SET type='STATIC_WEBSITE', develop_deploy_status='BUILDING', develop_deployment_id=? WHERE app_id=?",
+            "$id-a",
+            id,
+        )
+        service().quiesce(id, operation(id, "STOP_STARTED"))
+        assertEquals("CANCELED", jdbc.queryForObject("SELECT develop_deploy_status::text FROM app WHERE app_id=?", String::class.java, id))
+    }
+
+    @Test
+    fun `프로젝트 삭제는 Namespace 정리를 기다리지 않고 나머지 자원을 지운 뒤 정리기가 이어서 지운다`() {
+        val id = app("project-delete")
+        namespacePending = true
+
+        service().purgeForProjectDeletion(apps.findById(id).orElseThrow())
+
+        assertEquals(listOf("job project-delete-$id", "artifacts $id", "files $id"), calls)
+        jdbc.update("UPDATE app SET status='DISPOSED' WHERE app_id=?", id)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,detail) VALUES (?,'PURGED',?)",
+            id,
+            PendingNamespaceCleanup.PROJECT_DELETION,
+        )
+        val old = app("project-delete-old")
+        jdbc.update("UPDATE app SET status='DISPOSED' WHERE app_id=?", old)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,detail,created_at) VALUES (?,'PURGED',?,now() - interval '2 days')",
+            old,
+            PendingNamespaceCleanup.PROJECT_DELETION,
+        )
+        namespacePending = false
+        calls.clear()
+
+        PendingNamespaceCleanup(jdbc, purge).cleanup()
+
+        assertEquals(listOf("namespace $id"), calls)
+    }
+
+    @Test
+    fun `최종 삭제는 중단 뒤 새로 생긴 승인 대기 요청도 취소한다`() {
+        val id = app("pending-purge")
+        jdbc.update("INSERT INTO publish_request(app_id,requester_id,image_name,change_log) VALUES (?,?,'image','test')", id, owner)
+        service().purge(id, operation(id, "DISPOSE_STARTED"))
+        assertEquals("CANCELED", jdbc.queryForObject("SELECT status::text FROM publish_request WHERE app_id=?", String::class.java, id))
+    }
+
+    @Test
+    fun `다른 세션의 앱 잠금은 복원을 실패가 아닌 재시도 대기로 돌린다`() {
+        val id = app("restore-lock")
+        val op = operation(id, "RESTART_STARTED")
+        checkNotNull(jdbc.dataSource).connection.use { connection ->
+            connection.prepareStatement("SELECT pg_advisory_lock(1094995020, ?)").use {
+                it.setInt(1, Math.toIntExact(id))
+                it.executeQuery().close()
+            }
+            try {
+                val pending = assertFailsWith<AppLifecyclePendingException> { service().restore(id, "stopped/$id/1.dump", op) }
+                assertEquals(ErrorCode.APP_LIFECYCLE_PENDING, pending.errorCode)
+                assertTrue(calls.isEmpty())
+            } finally {
+                connection.prepareStatement("SELECT pg_advisory_unlock(1094995020, ?)").use {
+                    it.setInt(1, Math.toIntExact(id))
+                    it.executeQuery().close()
+                }
+            }
+        }
     }
 
     @Test
@@ -129,7 +254,7 @@ class AppLifecycleServiceTest(
     @Test
     fun `확인용 배포가 끝나기 전이면 쓰기를 막지 않고 다시 시도할 대기로 알린다`() {
         val app = app("quiesce-wait")
-        jdbc.update("UPDATE app SET develop_deploy_status = 'BUILDING' WHERE app_id = ?", app)
+        jdbc.update("UPDATE app SET develop_deploy_status = 'DEPLOYING' WHERE app_id = ?", app)
         val pending = assertFailsWith<AppLifecyclePendingException> { service().quiesce(app, operation(app, "STOP_STARTED")) }
         assertEquals(ErrorCode.APP_LIFECYCLE_PENDING, pending.errorCode)
         assertEquals("확인용 배포 종료를 기다립니다", pending.reason)

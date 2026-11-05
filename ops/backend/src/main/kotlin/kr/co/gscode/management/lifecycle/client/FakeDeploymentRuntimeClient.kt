@@ -18,6 +18,13 @@ import java.time.OffsetDateTime
 class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    override fun precheckStop(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 중단 사전 점검을 하지 않습니다. projectId={}", projectId)
+    }
+
     override fun quiesceApp(
         projectId: Long,
         operationId: Long,

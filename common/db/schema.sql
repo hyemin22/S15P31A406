@@ -855,13 +855,13 @@ LANGUAGE sql STABLE AS $$
     ORDER BY e.app_id, e.lifecycle_event_id DESC
   ),
   latest_review AS (
-    SELECT DISTINCT ON (r.app_id) r.app_id, r.status, r.closed_at
+    SELECT DISTINCT ON (r.app_id) r.app_id, r.status, r.closed_at, r.created_at AS review_started_at
     FROM publish_request r
     ORDER BY r.app_id, r.created_at DESC, r.publish_request_id DESC
   ),
   latest_notice AS (
     SELECT DISTINCT ON (e.app_id) e.app_id, e.lifecycle_event_id AS notice_id, e.respond_until,
-           ops_kst_date(e.created_at) AS notified_on
+           ops_kst_date(e.created_at) AS notified_on, e.created_at AS notified_at
     FROM lifecycle_event e
     WHERE e.event_type = 'OWNER_NOTIFIED'
     ORDER BY e.app_id, e.lifecycle_event_id DESC
@@ -882,7 +882,8 @@ LANGUAGE sql STABLE AS $$
              OR (r.status = 'CHANGE_REQUIRED' AND ops_kst_date(r.closed_at) + 30 >= p_today), false) AS reviewing,
            ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) AS base_on,
            GREATEST(ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) + 30, ops_kst_date(a.expires_at)) AS detected_on,
-           n.notice_id, n.notified_on, n.respond_until,
+           n.notice_id, n.notified_on, n.respond_until, n.notified_at, r.review_started_at,
+           COALESCE(a.last_accessed_at, a.created_at) AS last_access_at,
            COALESCE(an.reset, false) AS notice_reset,
            COALESCE(an.admin_notified, false) AS admin_notified,
            COALESCE(an.auto_stop_failures, 0) AS auto_stop_failures,
@@ -919,7 +920,7 @@ LANGUAGE sql STABLE AS $$
   -- 중단 예고 대상이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
   noticed AS (
     SELECT j.*,
-           j.is_inactive AND j.notice_id IS NOT NULL AND j.base_on <= j.notified_on AND NOT j.notice_reset AS notified
+           j.is_inactive AND j.notice_id IS NOT NULL AND j.last_access_at <= j.notified_at AND (j.review_started_at IS NULL OR j.review_started_at <= j.notified_at) AND NOT j.notice_reset AS notified
     FROM judged j
   )
   SELECT j.app_id,
@@ -1026,3 +1027,40 @@ COMMENT ON COLUMN "rag_chunk"."chunk_id" IS '청크 ID. 판정 결과의 인용�
 COMMENT ON COLUMN "rag_chunk"."content" IS '임베딩한 원문("문서 제목 - 섹션 제목" 머리 포함)';
 COMMENT ON COLUMN "rag_chunk"."metadata" IS 'documentId(파일 이름), seq(문서 안 순서), documentTitle, source(출처), contentHash(문서 원문의 SHA-256), embeddingModel, heading(섹션 제목), platformHandled(플랫폼이 대신 처리하는 항목이면 true. 이 청크만 근거로 든 FAIL은 PASS로 낮춘다)';
 COMMENT ON COLUMN "rag_chunk"."embedding" IS 'multilingual-e5-small 벡터(384차원, L2 정규화)';
+
+
+-- 접속량과 독립적인 수집기 실행 증거. 같은 작업 큐에서 매분 점검하므로 지연도 공백으로 드러난다.
+CREATE TABLE IF NOT EXISTS access_collection_sample (
+  checked_at timestamptz PRIMARY KEY,
+  healthy boolean NOT NULL
+);
+COMMENT ON TABLE access_collection_sample IS '인증 접속 수집기 점검 결과(분 단위). 접속 0건도 정상이며 실패한 분은 성공으로 덮어쓰지 않는다';
+CREATE TABLE IF NOT EXISTS app_db_recovery (
+  app_id bigint PRIMARY KEY REFERENCES app(app_id),
+  unlock_needed boolean NOT NULL DEFAULT false,
+  notified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE app_db_recovery IS '실패한 앱 DB 쓰기 잠금 해제와 이전 DB 백업의 재시도·관리자 알림 상태';
+
+CREATE OR REPLACE FUNCTION ops_access_collection_gaps(p_at timestamptz)
+RETURNS TABLE(gap_date date) LANGUAGE sql STABLE AS $$
+ WITH samples AS (
+   SELECT checked_at, healthy, lag(checked_at) OVER(ORDER BY checked_at) AS previous_at
+   -- 판정 범위(최근 30일)보다 이틀 넓게만 읽어 보존 100일치 전체를 훑지 않는다.
+   FROM access_collection_sample WHERE checked_at <= p_at AND checked_at > p_at - interval '32 days'
+ ), gaps AS (
+   SELECT previous_at + interval '5 minutes' AS since, checked_at AS until FROM samples
+   WHERE checked_at - previous_at > interval '5 minutes'
+   UNION ALL
+   SELECT max(checked_at) + interval '5 minutes', p_at FROM samples
+   HAVING p_at - max(checked_at) > interval '5 minutes'
+ ), dates AS (
+   SELECT ops_kst_date(checked_at) AS d FROM samples WHERE NOT healthy
+   UNION
+   SELECT ops_kst_date(x) FROM gaps
+   CROSS JOIN LATERAL generate_series(date_trunc('day', since AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul', until, interval '1 day') x
+   UNION
+   SELECT ops_kst_date(p_at) WHERE NOT EXISTS(SELECT 1 FROM samples)
+ ) SELECT DISTINCT d FROM dates WHERE d BETWEEN ops_kst_date(p_at) - 30 AND ops_kst_date(p_at) ORDER BY d
+$$;

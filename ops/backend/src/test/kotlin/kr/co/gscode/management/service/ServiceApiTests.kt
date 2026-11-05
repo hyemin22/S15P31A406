@@ -83,7 +83,7 @@ class ServiceApiTests : OpsIntegrationTest() {
                 jsonPath("$.data.stopped.count") { value(2) }
                 jsonPath("$.data.stopped.archived") { value(1) }
                 jsonPath("$.data.lifecycleHalted.halted") { value(true) }
-                jsonPath("$.data.lifecycleHalted.gapDates.length()") { value(30) }
+                jsonPath("$.data.lifecycleHalted.gapDates.length()") { value(1) }
             }
         }
 

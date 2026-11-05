@@ -127,7 +127,7 @@ object FakeDeploymentPlatform {
     private val OWNER_PATH = Regex("^/internal/v1/projects/(\\d+)/owner$")
     private val RUNTIME_PATH =
         Regex(
-            "^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel|restart-check|startup-failure|dev-release/revert|quiesce|database/delete|database/restore|purge)$",
+            "^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel|restart-check|startup-failure|dev-release/revert|stop-precheck|quiesce|database/delete|database/restore|purge)$",
         )
 
     /** 앱들의 배포 정보 응답입니다. 항목은 [project]로 만듭니다. */

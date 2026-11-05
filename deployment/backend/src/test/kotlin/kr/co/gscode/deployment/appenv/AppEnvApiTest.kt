@@ -79,7 +79,26 @@ class AppEnvApiTest(
         argoCd.reset()
         staticFiles.reset()
         gitLab.reset()
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        jdbcTemplate.execute("TRUNCATE lifecycle_event")
+        listOf("app_db_recovery", "publish_request", "app", "template", "member").forEach {
+            jdbcTemplate.update("DELETE FROM $it")
+        }
+    }
+
+    @Test
+    fun `중단 중 변수 변경은 실제로 재시작한 환경을 없다고 돌려주고 정리 중 변경은 거절한다`() {
+        jdbcTemplate.update("UPDATE app SET status='STOPPED' WHERE app_id=?", projectId)
+        manifests.files[releaseFile] = checkNotNull(manifests.files[releaseFile]) + "replicas: 0\n"
+        patch(ownerId, """{"variables":[{"key":"MODE","value":"test"}]}""").andExpect {
+            status { isOk() }
+            jsonPath("$.data.runningEnvs.length()") { value(0) }
+        }
+        jdbcTemplate.update("INSERT INTO lifecycle_event(app_id,event_type) VALUES (?,'RESTART_STARTED')", projectId)
+        try {
+            patch(ownerId, """{"variables":[{"key":"MODE","value":"other"}]}""").andExpect { status { isConflict() } }
+        } finally {
+            jdbcTemplate.execute("TRUNCATE lifecycle_event")
+        }
     }
 
     @Test

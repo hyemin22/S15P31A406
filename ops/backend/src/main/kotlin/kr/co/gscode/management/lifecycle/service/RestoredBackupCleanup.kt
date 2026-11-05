@@ -27,7 +27,10 @@ class RestoredBackupCleanup(
             jdbc
                 .sql(
                     "SELECT DISTINCT e.app_id, e.backup_key FROM lifecycle_event e " +
-                        "WHERE e.event_type = 'RESTARTED' AND e.backup_key LIKE 'stopped/%' " +
+                        "WHERE e.backup_key LIKE 'stopped/%' AND (e.event_type = 'RESTARTED' OR " +
+                        "(e.event_type = 'STOPPED' AND EXISTS (SELECT 1 FROM publish_request p JOIN app a ON a.app_id = p.app_id " +
+                        "WHERE p.app_id = e.app_id AND p.status = 'APPROVED' AND p.closed_at > e.created_at " +
+                        "AND a.status IN ('DEVELOPING','OPERATING')))) " +
                         "AND NOT EXISTS (SELECT 1 FROM lifecycle_event d WHERE d.app_id = e.app_id " +
                         "AND d.event_type = 'BACKUP_DELETED' AND d.backup_key = e.backup_key) LIMIT 100",
                 ).query { rs, _ -> rs.getLong("app_id") to rs.getString("backup_key") }

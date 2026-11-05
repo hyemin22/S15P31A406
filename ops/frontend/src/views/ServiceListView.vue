@@ -329,6 +329,17 @@ function onRowClick(row: { projectId: number }) {
 
   <p v-if="summaryError" class="x-fc--error" role="alert">{{ summaryError }}</p>
 
+  <p
+    v-if="summary && summary.lifecycleHalted?.halted !== false"
+    class="x-fc--warning"
+    role="status"
+  >
+    접속 수집 상태를 확인하지 못해 중단 예고·자동 중단을 보류하고 있습니다.
+    <span v-if="summary?.lifecycleHalted?.gapDates?.length"
+      >점검 필요일: {{ summary.lifecycleHalted.gapDates.join(', ') }}</span
+    >
+  </p>
+
   <KpiStrip v-if="summary">
     <KpiItem
       label="전체"
