@@ -62,6 +62,8 @@ data class TrivyFinding(
     val installedVersion: String? = null,
     val fixedVersion: String? = null,
     val title: String? = null,
+    /** 취약점 설명(최대 500자)입니다. 이 값을 남기기 전(S15P31A406-521)의 결과에는 없습니다. */
+    val description: String? = null,
     /** 실패 기준(고칠 버전이 있는 CRITICAL·HIGH)에 해당하면 true입니다. */
     val blocking: Boolean = false,
 )
