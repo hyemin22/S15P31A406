@@ -140,7 +140,7 @@ afterEach(() => {
 })
 
 describe('PublishRequestStatusView 보안 검사(DEP-18)', () => {
-  it('실패 기준에 해당하는 취약점이 있으면 요청은 접수되었고 승인자가 함께 본다고 알리고 취약점을 보여 준다', async () => {
+  it('실패 기준에 해당하는 취약점이 있으면 승인받을 수 없으니 취소하고 고치라고 알리고 취약점을 보여 준다', async () => {
     const scanMock = scanResponses({
       ...NOT_RUN_SCAN,
       requestStatus: 'PENDING',
@@ -160,8 +160,8 @@ describe('PublishRequestStatusView 보안 검사(DEP-18)', () => {
     expect(card.text()).toContain('보안 검사(Trivy)')
     expect(card.text()).toContain('실패 기준 해당')
     const notice = card.get('[data-testid="publish-scan-blocking-notice"]')
-    expect(notice.text()).toContain('승인자가 함께 볼 취약점 1건')
-    expect(notice.text()).toContain('공개 요청은 접수되었습니다.')
+    expect(notice.text()).toContain('승인받을 수 없는 취약점 1건')
+    expect(notice.text()).toContain('요청을 취소하고 의존성을 고칠 버전 이상으로 올린 뒤')
     expect(card.text()).toContain('CVE-2026-0001')
     expect(card.text()).toContain('example-lib')
     expect(card.text()).toContain('1.2.0 → 1.2.1')
@@ -500,6 +500,20 @@ describe('PublishRequestStatusView', () => {
     expect(wrapper.findAll('nav[aria-label="위치"] a').map((link) => link.text())).toEqual([
       '앱 만들기',
     ])
+  })
+
+  it('볼 권한이 없으면 누가 볼 수 있는지 알린다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(403, {
+          error: { code: 'ERR-COMMON-03', message: '요청한 자원에 대한 접근 권한이 없습니다.' },
+        }),
+      ),
+    )
+
+    expect(wrapper.find('h1').text()).toBe('이 공개 요청을 볼 수 없습니다')
+    expect(wrapper.text()).toContain('요청한 사람, 앱 담당자, 승인자, 관리자만 볼 수 있습니다.')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 })
 

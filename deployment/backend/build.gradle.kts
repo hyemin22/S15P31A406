@@ -76,6 +76,7 @@ val verifyLauncherBundle =
                         "plugins/gscode/plugin.json",
                         "plugins/gscode/.claude-plugin/plugin.json",
                         "plugins/gscode/mcp.json",
+                        "plugins/gscode/mcp/choice-server.ps1",
                         "plugins/gscode/.mcp.json",
                         "plugins/gscode/skills/gscode-plan/SKILL.md",
                         "plugins/gscode/skills/gscode-plan/scripts/dynamic-preview.ps1",

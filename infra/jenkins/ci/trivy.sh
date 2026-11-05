@@ -108,6 +108,7 @@ trivy_scan_image() {
 
 # Trivy JSON 여러 개(파일)를 취약점 목록 하나로 합칩니다. 심각도(CRITICAL→HIGH→MEDIUM→LOW→UNKNOWN) 순이고,
 # 고칠 버전이 있는 CRITICAL·HIGH는 blocking입니다(G-07). class는 os-pkgs(기반 이미지의 OS 패키지)·lang-pkgs(라이브러리)입니다.
+# 제목은 200자, 설명은 500자까지 남깁니다(설명은 현업자 AI 도구의 취약점 세부 조회 DEP-20·22가 씁니다).
 # 사용법: trivy_findings <Trivy JSON 파일...>  → 표준 출력에 JSON 배열
 trivy_findings() {
   jq -s '
@@ -118,6 +119,7 @@ trivy_findings() {
       | { id: .VulnerabilityID, severity: $severity, target: $target, package: .PkgName,
           installedVersion: .InstalledVersion, fixedVersion: $fixed,
           title: ((.Title // "") | if . == "" then null else .[0:200] end),
+          description: ((.Description // "") | if . == "" then null else .[0:500] end),
           blocking: (($severity == "CRITICAL" or $severity == "HIGH") and $fixed != null),
           class: $class } ]
     | unique_by([.id, .target, .package, .installedVersion])
@@ -144,7 +146,7 @@ trivy_result() {
        trivyVersion: ($version[0].Version // null),
        dbUpdatedAt: ($version[0].VulnerabilityDB.UpdatedAt // null),
        summary: $summary,
-       findings: [$all[:$max][] | {id, severity, target, package, installedVersion, fixedVersion, title: (.title // .id), blocking}],
+       findings: [$all[:$max][] | {id, severity, target, package, installedVersion, fixedVersion, title: (.title // .id), description, blocking}],
        buildUrl: (if $buildUrl == "" then null else $buildUrl end),
        error: null}'
 }

@@ -95,6 +95,11 @@ enum class ErrorCode(
         "ERR-DEP-19",
         "되돌릴 수 없는 버전입니다. 버전 목록(DEP-12)에서 되돌릴 수 있는 버전을 골라 주세요.",
     ),
+    SECURITY_FINDING_NOT_FOUND(
+        HttpStatus.NOT_FOUND,
+        "ERR-DEP-20",
+        "보안 검사 결과에 요청한 취약점이 없습니다. 취약점 목록에서 식별자(id)를 확인해 주세요.",
+    ),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APP_IN_CLEANUP(
@@ -114,6 +119,11 @@ enum class ErrorCode(
         "보안 검사 결과가 나오기 전이거나 검사하지 못해 승인할 수 없습니다. 결과를 기다리거나 「보안 검사 다시 하기」로 다시 검사해 주세요.",
     ),
     SECURITY_SCAN_ALREADY_DONE(HttpStatus.CONFLICT, "ERR-APR-04", "보안 검사 결과가 이미 있어 다시 검사하지 않습니다."),
+    SECURITY_SCAN_FAILED(
+        HttpStatus.CONFLICT,
+        "ERR-APR-05",
+        "보안 검사(Trivy)에서 실패 기준(고칠 버전이 있는 Critical·High)에 해당하는 취약점이 나와 승인할 수 없습니다. 보완 요청으로 의존성 버전을 올리게 해 주세요.",
+    ),
 
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),
     DATA_SOURCE_KEY_DUPLICATED(HttpStatus.CONFLICT, "ERR-DS-02", "같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다."),

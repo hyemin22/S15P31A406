@@ -197,12 +197,18 @@ class LocalCheckTest(unittest.TestCase):
                 self.assertIn(f"`{command}", self.doc)
 
     def test_CI의_백엔드_작업을_같게_돌린다(self):
+        # 로컬에서는 Docker 비의존 작업만 분리 실행할 수 있으나,
+        # 명령의 작업 종류는 CI의 공개 작업에서 벗어나면 안 됩니다.
         scripts = read(CI_SCRIPTS / "build.sh") + read(CI_SCRIPTS / "test.sh")
         tasks = set(re.findall(r"run_gradle (\w+)", scripts))
         self.assertTrue(tasks)
+        documented = set()
         for local in re.findall(r"gradlew(?:\.bat)? ([\w ]+)`", self.doc):
             with self.subTest(local):
-                self.assertEqual(set(local.split()), tasks)
+                command_tasks = set(local.split())
+                self.assertTrue(command_tasks <= tasks, "CI에 없는 Gradle 작업입니다.")
+                documented.update(command_tasks)
+        self.assertEqual(documented, tasks, "CI의 공개 Gradle 작업 안내가 빠졌습니다.")
 
     def test_빌드_결과_확인이_CI와_같다(self):
         self.assertIn("frontend/dist/index.html", read(CI_SCRIPTS / "build.sh"))

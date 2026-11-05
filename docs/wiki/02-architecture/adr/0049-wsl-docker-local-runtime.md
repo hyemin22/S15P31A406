@@ -16,7 +16,7 @@
 - 필요할 때만 고정된 WSL 준비 스크립트를 UAC로 실행한다. 공식 `wsl --install --no-distribution --web-download`와 `wsl --update --web-download`를 사용한다. Ubuntu 등 사용자 배포판은 자동 생성하지 않는다.
 - WSL 기능을 새로 켜거나 재부팅 대기 상태이면 3010으로 멈추고 사용자가 재부팅한 뒤 설치기를 다시 실행한다. 자동 재부팅·로그인 후 자동 재개 등록은 하지 않는다. 상태 조회 실패나 다운로드 실패는 재부팅 필요로 오인하지 않는다.
 - WSL 준비 작업은 시스템 범위 mutex로 중복 실행을 막는다. NSIS 본체와 AI 설정은 사용자 권한을 유지한다.
-- Docker Desktop은 공식 WinGet 사용자 범위 설치를 사용하고 이용 조건은 사용자가 확인한다. 기존 앱은 재사용하며 Docker 설정·context를 강제 변경하지 않는다.
+- Docker Desktop은 공식 WinGet 패키지가 제공하는 `machine` 범위로 설치한다(1.1.5, S15P31A406-470). `user` 필터는 해당 설치기를 제외해 최초 설치가 `0x8A150010`으로 실패하므로 사용하지 않는다. `--override "install --backend=wsl-2 --no-windows-containers"`로 기본 인수의 `--accept-license`를 제외하며, 필요한 UAC와 이용 조건은 사용자가 직접 확인한다. 기존 앱은 재사용하며 Docker 설정·context를 강제 변경하지 않는다.
 - 설치 완료 판정은 Desktop의 WSL2 설정이 꺼져 있지 않은지 확인하고, 포함된 CLI로 고정된 로컬 `dockerDesktopLinuxEngine` named pipe에 접속해 Linux 엔진인지 확인하며, `docker-desktop` WSL 배포판이 실행 중인지 확인한다. 원격 context나 Windows/Hyper-V 엔진을 준비 완료로 처리하지 않는다.
 - 필수 환경이 준비되기 전에는 도우미 파일·Windows 실행 주소·AI 연결 설정을 바꾸지 않는다. 외부 프로그램 설치는 되돌리지 않으며 WSL 배포판·Docker 데이터·프로젝트를 삭제하지 않는다.
 - 1.1.2부터 설치·업데이트 선택을 기준으로 해당 설치 파일의 서버 설정을 자동 적용한다. 서버 변경 확인창을 추가하지 않으며, 선택한 AI의 GSCode 연결 백업·복구와 외부 변경 감지는 유지한다.

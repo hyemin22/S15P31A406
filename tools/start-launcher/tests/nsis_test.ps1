@@ -33,11 +33,11 @@ if ($env:GSCODE_NSIS_TEST_SWITCH -eq '1' -and $Action -in @('ValidateTarget','Be
 if ($Action -eq 'Probe') {
   $desktop = 'detected'
   if ($env:GSCODE_NSIS_APP_MODE) {
-    $desktop = if ($env:GSCODE_NSIS_APP_MODE -eq 'present' -or ($env:GSCODE_NSIS_APP_MODE -eq 'install' -and (Test-Path -LiteralPath $env:GSCODE_NSIS_STORE_LOG))) { 'detected' } else { 'notDetected' }
+    $desktop = if ($env:GSCODE_NSIS_APP_MODE -eq 'present' -or ($env:GSCODE_NSIS_APP_MODE -eq 'install' -and (Test-Path -LiteralPath $env:GSCODE_NSIS_WINGET_LOG))) { 'detected' } else { 'notDetected' }
   }
   $wslState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-verify') { 'notReady' } else { 'ready' }
   $dockerState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'docker-engine') { 'notRunning' } else { 'running' }
-  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', ('codexDesktop=' + $desktop), 'claudeDesktop=detected', 'docker=detected', ('dockerEngine=' + $dockerState), ('wsl=' + $wslState), 'wingetPath='), [Text.Encoding]::Unicode)
+  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', ('codexDesktop=' + $desktop), 'claudeDesktop=detected', 'docker=detected', ('dockerEngine=' + $dockerState), ('wsl=' + $wslState), ('wingetPath=' + $env:GSCODE_NSIS_WINGET_PATH)), [Text.Encoding]::Unicode)
 }
 if ($Action -eq 'PrepareWsl') {
   if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-reboot') { exit 3010 }
@@ -101,29 +101,36 @@ foreach ($name in @('backup', 'install', 'restore', 'uninstall')) {
   [IO.File]::WriteAllText((Join-Path $generated ($name + '.nsh')), $content, $utf8)
 }
 $exe = Join-Path $fixture 'GSCode-Setup-Fixture.exe'
-$fixtureSourcePath = Join-Path $launcherRoot 'installer/GSCode-Setup.nsi'
+$fixtureSourcePath = Join-Path $fixture 'installer.nsi'
+# 사용자 설치 창이 열려 있어도 테스트 전용 잠금으로 격리한다. 실제 설치 창은 닫지 않는다.
+$fixtureSource = [IO.File]::ReadAllText((Join-Path $launcherRoot 'installer/GSCode-Setup.nsi'))
+$fixtureSource = $fixtureSource.Replace('t "Local\GSCodeSetup"', ('t "Local\GSCodeSetupTests-' + $id + '"'))
+[IO.File]::WriteAllText($fixtureSourcePath, $fixtureSource, [Text.UTF8Encoding]::new($true))
 if ($DesktopAppsOnly) {
-  # Store를 실제로 열거나 앱을 제거하지 않는다. 복사한 NSIS의 OS 호출만 기록기로 바꾼다.
-  $source = [IO.File]::ReadAllText($fixtureSourcePath)
-  $storeCall = [regex]::Match($source, 'ExecShell "open" "(ms-windows-store:[^"]+)"')
-  if (-not $storeCall.Success) { throw 'Store invocation anchor missing' }
-  $recorder = @('ReadEnvStr $R7 "GSCODE_NSIS_STORE_LOG"', 'FileOpen $R8 $R7 w', ('FileWrite $R8 "' + $storeCall.Groups[1].Value + '"'), 'FileClose $R8', 'ReadEnvStr $R9 "GSCODE_NSIS_APP_MODE"', 'StrCmp $R9 "store-failed" 0 +2', 'SetErrors') -join [Environment]::NewLine
-  $source = $source.Replace($storeCall.Value, $recorder)
-  $cancelSource = Join-Path $fixture 'desktop-cancel.nsi'
-  [IO.File]::WriteAllText($cancelSource, $source, [Text.UTF8Encoding]::new($true))
-  $cancelExe = Join-Path $fixture 'GSCode-Desktop-Cancel.exe'
-  & $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $cancelExe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $cancelSource
-  if ($LASTEXITCODE -ne 0) { throw 'Cancel fixture compilation failed' }
-  # 테스트의 확인 선택만 자동화한다. 배포 소스의 기본 취소는 유지된다.
-  $source = [regex]::Replace($source, '(?m)^(\s*MessageBox MB_OKCANCEL\|MB_ICONINFORMATION "[^\r\n]*Microsoft Store[^\r\n]+) /SD IDCANCEL IDOK \+3\r?$', '${1} /SD IDOK IDOK +3')
-  $fixtureSourcePath = Join-Path $fixture 'desktop-installed.nsi'
-  [IO.File]::WriteAllText($fixtureSourcePath, $source, [Text.UTF8Encoding]::new($true))
+  # 실제 NSIS의 ExecWait를 실행하되 winget만 인수·종료 코드 기록기로 대체한다.
+  # 사용자 앱 설치·제거와 실제 Microsoft Store 접근은 하지 않는다.
+  $wingetFixture = Join-Path $fixture 'fixture-winget.exe'
+  Add-Type -OutputAssembly $wingetFixture -OutputType ConsoleApplication -TypeDefinition @'
+using System;
+using System.IO;
+public static class WingetFixture {
+  public static int Main(string[] args) {
+    File.WriteAllLines(Environment.GetEnvironmentVariable("GSCODE_NSIS_WINGET_LOG"), args);
+    switch (Environment.GetEnvironmentVariable("GSCODE_NSIS_APP_MODE")) {
+      case "cancel": return 1223;
+      case "winget-failed": return 1;
+      case "reboot": return 3010;
+      default: return 0;
+    }
+  }
+}
+'@
 }
 & $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $exe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_RECOVERY_ROOT=' + (Join-Path $fixture 'recovery')) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $fixtureSourcePath
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
 
 # 배포 설치기에 테스트 스위치를 넣지 않고, 복사한 소스에서 등록 직후 실패를 주입한다.
-$faultSource = [IO.File]::ReadAllText((Join-Path $launcherRoot 'installer/GSCode-Setup.nsi'))
+$faultSource = $fixtureSource
 $anchor = '  WriteRegDWORD HKCU "${GS_UNINSTALL_KEY}" "NoRepair" 1'
 if (-not $faultSource.Contains($anchor)) { throw 'Registration fault anchor missing' }
 $faultSource = $faultSource.Replace($anchor, ($anchor + [Environment]::NewLine + '  SetErrors'))
@@ -144,7 +151,10 @@ function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = 
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_FAIL'] = $FailClient
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_LOG'] = Join-Path $fixture 'actions.log'
   $start.EnvironmentVariables['GSCODE_NSIS_APP_MODE'] = $AppMode
-  $start.EnvironmentVariables['GSCODE_NSIS_STORE_LOG'] = Join-Path $fixture 'store-request.txt'
+  $start.EnvironmentVariables['GSCODE_NSIS_WINGET_LOG'] = Join-Path $fixture 'winget-arguments.txt'
+  if ($DesktopAppsOnly) {
+    $start.EnvironmentVariables['GSCODE_NSIS_WINGET_PATH'] = if ($AppMode -eq 'start-failed') { Join-Path $fixture 'missing-winget.exe' } else { $wingetFixture }
+  }
   if ($RealClients) {
     $start.EnvironmentVariables['CODEX_HOME'] = Join-Path $fixture 'codex-home'
     $start.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = Join-Path $fixture 'claude-home'
@@ -166,16 +176,19 @@ function Assert-RegisteredExecutable {
   Assert-Equal ([IO.File]::Exists($match.Groups[1].Value)) $true
 }
 if ($DesktopAppsOnly) {
-  foreach ($mode in @('present','install','not-installed','cancel','store-failed')) {
+  foreach ($mode in @('present','install','not-installed','cancel','winget-failed','start-failed','reboot')) {
     $target = Join-Path $fixture ('desktop-' + $mode)
-    $storeLog = Join-Path $fixture 'store-request.txt'
-    if (Test-Path -LiteralPath $storeLog) { [IO.File]::Delete($storeLog) }
-    $selectedExe = if ($mode -eq 'cancel') { $cancelExe } else { $exe }
-    $code = Run-Installer $selectedExe ('/S /D=' + $target) '' $mode
+    $wingetLog = Join-Path $fixture 'winget-arguments.txt'
+    if (Test-Path -LiteralPath $wingetLog) { [IO.File]::Delete($wingetLog) }
+    $code = Run-Installer $exe ('/S /D=' + $target) '' $mode
     $success = $mode -in @('present','install')
-    Assert-Equal $code $(if ($success) { 0 } else { 1 })
-    Assert-Equal (Test-Path -LiteralPath $storeLog) ($mode -ne 'present')
-    if ($mode -ne 'present') { Assert-Equal ([IO.File]::ReadAllText($storeLog)) 'ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS' }
+    Assert-Equal $code $(if ($success) { 0 } elseif ($mode -eq 'reboot') { 3010 } else { 1 })
+    Assert-Equal (Test-Path -LiteralPath $wingetLog) ($mode -notin @('present','start-failed'))
+    if (Test-Path -LiteralPath $wingetLog) {
+      $arguments = [IO.File]::ReadAllLines($wingetLog)
+      Assert-Equal ($arguments -join ' ') 'install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade'
+      Assert-Equal ($arguments -contains '--scope') $false
+    }
     $actions = [IO.File]::ReadAllLines((Join-Path $fixture 'actions.log'))
     Assert-Equal ($actions -contains 'Configure') $success
     Assert-Equal ($actions -contains 'DownloadCodex') $false

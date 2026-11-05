@@ -496,6 +496,69 @@ class DevDeployStatusFlowTest(
     }
 
     @Test
+    fun `AI 도구용 보안 검사 목록과 세부는 같은 결과를 한 줄 요약과 취약점 하나로 나눠 준다`() {
+        val id = requestDev()
+        jenkins.putRun(appJob, id.value, PipelineRun(PipelineStatus.IN_PROGRESS, buildNumber = 7))
+        findings(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.state") { value("RUNNING") }
+            jsonPath("$.data.result") { value(null) }
+        }
+        finding(id, "CVE-2026-0001", ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.state") { value("RUNNING") }
+            jsonPath("$.data.finding") { value(null) }
+        }
+
+        jenkins.putRun(appJob, id.value, finishedRun(PipelineStatus.FAILED, StageStatus.FAILURE))
+        jenkins.putLog(appJob, id.value, BuildLog(7, "${TRIVY_MARKER}$FAIL_RESULT\n", truncated = false))
+        findings(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.deploymentId") { value(id.value) }
+            jsonPath("$.data.buildNumber") { value(7) }
+            jsonPath("$.data.state") { value("DONE") }
+            jsonPath("$.data.result.status") { value("FAIL") }
+            jsonPath("$.data.result.summary.HIGH") { value(1) }
+            jsonPath("$.data.result.findingCount") { value(1) }
+            jsonPath("$.data.result.blockingCount") { value(1) }
+            jsonPath("$.data.result.page") { value(1) }
+            jsonPath("$.data.result.size") { value(20) }
+            jsonPath("$.data.result.hasNext") { value(false) }
+            jsonPath("$.data.result.items[0].id") { value("CVE-2026-0001") }
+            jsonPath("$.data.result.items[0].package") { value("example-lib") }
+            jsonPath("$.data.result.items[0].blocking") { value(true) }
+            jsonPath("$.data.result.items[0].fixedVersion") { value("1.2.5") }
+            // 목록에는 제목·위치를 넣지 않고, 결과 전체 목록(findings)·빌드 주소도 넣지 않습니다.
+            jsonPath("$.data.result.items[0].title") { doesNotExist() }
+            jsonPath("$.data.result.findings") { doesNotExist() }
+            jsonPath("$.data.result.buildUrl") { doesNotExist() }
+        }
+        finding(id, "CVE-2026-0001", ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.state") { value("DONE") }
+            jsonPath("$.data.finding.vulnerabilityId") { value("CVE-2026-0001") }
+            jsonPath("$.data.finding.title") { value("title of CVE-2026-0001") }
+            jsonPath("$.data.finding.description") { value("description of CVE-2026-0001") }
+            jsonPath("$.data.finding.items[0].target") { value("frontend/package-lock.json") }
+            jsonPath("$.data.finding.items[0].package") { value("example-lib") }
+            jsonPath("$.data.finding.items[0].installedVersion") { value("1.2.0") }
+            jsonPath("$.data.finding.items[0].fixedVersion") { value("1.2.5") }
+        }
+        finding(id, "CVE-2026-9999", ownerId).andExpect { error(404, "ERR-DEP-20") }
+        finding(id, "-CVE-2026-0001", ownerId).andExpect { status { isBadRequest() } }
+        mockMvc.get("/api/v1/deployments/${id.value}/security-scan/findings?size=21") { auth(ownerId) }.andExpect {
+            error(400, "ERR-COMMON-01")
+        }
+        mockMvc.get("/api/v1/deployments/${id.value}/security-scan/findings?page=0") { auth(ownerId) }.andExpect {
+            error(400, "ERR-COMMON-01")
+        }
+        findings(id, adminId).andExpect { status { isOk() } }
+        findings(id, otherId).andExpect { error(403, "ERR-COMMON-03") }
+        finding(id, "CVE-2026-0001", otherId).andExpect { error(403, "ERR-COMMON-03") }
+        findings(DeploymentId.create(projectId), ownerId).andExpect { error(404, "ERR-DEP-01") }
+    }
+
+    @Test
     fun `보안 검사 단계를 실행하지 않은 빌드는 NOT_RUN, 결과 줄을 찾지 못하면 UNAVAILABLE이다`() {
         val id = requestDev()
         jenkins.putLog(appJob, id.value, BuildLog(7, "${TRIVY_MARKER}{\"status\":\"PASS\"}\n", truncated = false))
@@ -573,6 +636,17 @@ class DevDeployStatusFlowTest(
         memberId: Long,
     ): ResultActionsDsl = mockMvc.get("/api/v1/deployments/${id.value}/security-scan") { auth(memberId) }
 
+    private fun findings(
+        id: DeploymentId,
+        memberId: Long,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/deployments/${id.value}/security-scan/findings") { auth(memberId) }
+
+    private fun finding(
+        id: DeploymentId,
+        vulnerabilityId: String,
+        memberId: Long,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/deployments/${id.value}/security-scan/findings/$vulnerabilityId") { auth(memberId) }
+
     /** 보안 검사 단계까지 결과가 있는 끝난 빌드입니다. [securityScan]이 보안 검사 단계의 결과입니다. */
     private fun finishedRun(
         status: PipelineStatus,
@@ -642,7 +716,8 @@ class DevDeployStatusFlowTest(
             {"status":"FAIL","scannedAt":"2026-11-05T10:00:00+09:00","trivyVersion":"0.76.1","dbUpdatedAt":"2026-11-05T00:00:00Z",
             "summary":{"CRITICAL":0,"HIGH":1,"MEDIUM":0,"LOW":0,"UNKNOWN":0},
             "findings":[{"id":"CVE-2026-0001","severity":"HIGH","target":"frontend/package-lock.json","package":"example-lib",
-            "installedVersion":"1.2.0","fixedVersion":"1.2.5","title":"title of CVE-2026-0001","blocking":true}],
+            "installedVersion":"1.2.0","fixedVersion":"1.2.5","title":"title of CVE-2026-0001",
+            "description":"description of CVE-2026-0001","blocking":true}],
             "buildUrl":"https://jenkins.example.com/job/apps/job/oil-stock/7/","error":null}
             """.trimIndent().replace("\n", "")
 

@@ -68,8 +68,11 @@ function Initialize-GSCodeClaude([string]$Root) {
   $catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath $catalogPath | ConvertFrom-Json
   $catalog.name = 'gscode-start-claude'
   Write-GSCodeJson $catalogPath $catalog
-  # 전용 user-scope MCP 하나만 사용한다. 원본·Codex·기존 Claude 플러그인 설정은 수정하지 않는다.
-  Write-GSCodeJson (Join-Path $marketplace 'gscode/.mcp.json') @{ mcpServers = @{} }
+  # 플랫폼 연결만 전용 user-scope MCP로 분리하고 로컬 선택 MCP는 보존한다.
+  $mcpPath = Join-Path $marketplace 'gscode/.mcp.json'
+  $mcpConfig = Get-Content -Raw -Encoding UTF8 -LiteralPath $mcpPath | ConvertFrom-Json
+  $mcpConfig.mcpServers.PSObject.Properties.Remove('gscode')
+  Write-GSCodeJson $mcpPath $mcpConfig
   Import-Module (Join-Path $PSScriptRoot 'GSCode.AppSettings.psm1')
   Set-GSCodeClaudeAppSettings $Root $config.mcpUrl
   Write-GSCodeJson (Join-Path $Root 'ready-claude.json') @{ version = $config.version; interface = 'desktop'; client = 'claude'; preparation = 'settings'; authentication = 'app' }

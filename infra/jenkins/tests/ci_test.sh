@@ -525,7 +525,7 @@ check "Lint: 선언 단위 ktlint 억제는 경고다" warning_at "$ws" G-08 "$K
 DIGEST=sha256:$(printf 'a%.0s' {1..64})
 vuln() { # id severity package installed fixed
   jq -nc --arg id "$1" --arg sev "$2" --arg pkg "$3" --arg ins "$4" --arg fix "$5" \
-    '{VulnerabilityID: $id, Severity: $sev, PkgName: $pkg, InstalledVersion: $ins, FixedVersion: $fix, Title: ("title of " + $id)}'
+    '{VulnerabilityID: $id, Severity: $sev, PkgName: $pkg, InstalledVersion: $ins, FixedVersion: $fix, Title: ("title of " + $id), Description: ("description of " + $id + " " + ("x" * 600))}'
 }
 vuln_report() { # target class vulns...
   local target=$1 class=$2
@@ -563,6 +563,7 @@ check "Security Scan: 고칠 버전이 있는 HIGH는 실패한다" status_is "$
 check "Security Scan: 실패는 잠금 파일의 패키지와 고칠 버전을 알려 준다" output_has "$ws" "frontend/package-lock.json의 example-lib 를 1.2.5 이상으로"
 check "Security Scan: 실패 항목은 G-07과 잠금 파일 위치를 남긴다" failure_at "$ws" G-07 frontend/package-lock.json
 check "Security Scan: 실패해도 결과 줄은 FAIL 하나만 남긴다(ERROR를 덧붙이지 않음)" scan_result_is "$ws"   '.status == "FAIL" and .findings[0].id == "CVE-2026-0001" and .findings[0].blocking == true and .findings[0].fixedVersion == "1.2.5" and .summary.HIGH == 1'
+check "Security Scan: 결과 줄의 취약점은 설명을 500자까지 담는다(DEP-20)" scan_result_is "$ws"   '(.findings[0].description | startswith("description of CVE-2026-0001") and length == 500)'
 
 ws=$(make_workspace scan-warn frontend true)
 vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0002 CRITICAL nofix-lib 2.0.0 '')" "$(vuln CVE-2026-0003 MEDIUM mid-lib 1.0.0 1.0.1)" \
@@ -664,7 +665,7 @@ dir=$(run_publish container fullstack APP_KIND=container IMAGE_NAME="$REGISTRY/a
 check "HOOK-05: 고칠 버전이 있는 CRITICAL이 있으면 FAIL" body_is "$dir" '.result.status == "FAIL"'
 check "HOOK-05: findings는 심각도 순 최대 200건, blocking 표시" body_is "$dir" '(.result.findings | length) == 200 and .result.findings[0].id == "CVE-2026-0100" and .result.findings[0].blocking == true and .result.findings[1].blocking == false'
 check "HOOK-05: summary는 자르기 전 전체 건수" body_is "$dir" '.result.summary.CRITICAL == 1 and .result.summary.LOW == 204'
-check "HOOK-05: 항목은 계약의 필드만 담는다" body_is "$dir" '.result.findings[0] | keys == ["blocking","fixedVersion","id","installedVersion","package","severity","target","title"]'
+check "HOOK-05: 항목은 계약의 필드만 담는다" body_is "$dir" '.result.findings[0] | keys == ["blocking","description","fixedVersion","id","installedVersion","package","severity","target","title"]'
 
 warn="$WORK/publish-warn.json"
 vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0200 MEDIUM mid-lib 1.0.0 1.0.1)" >"$warn"

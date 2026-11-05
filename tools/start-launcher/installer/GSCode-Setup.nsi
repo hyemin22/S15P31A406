@@ -224,10 +224,10 @@ Page custom MaintenancePage MaintenanceLeave
   ${EndIf}
 !macroend
 
-!macro InstallWinget Id Label
+!macro InstallWinget Id Label Scope InstallerArgs
   Call RequireWinget
   DetailPrint "${Label} 공식 설치를 실행합니다. 설치·동의 화면이 나오면 진행하세요."
-  nsExec::ExecToStack '"$WingetPath" install --id ${Id} --exact --source winget --scope user --interactive --no-upgrade'
+  nsExec::ExecToStack '"$WingetPath" install --id ${Id} --exact --source winget --scope ${Scope} --interactive --no-upgrade ${InstallerArgs}'
   Pop $ExitCode
   Pop $Output
   ${If} $ExitCode == "3010"
@@ -235,8 +235,13 @@ Page custom MaintenancePage MaintenanceLeave
     MessageBox MB_OK|MB_ICONINFORMATION "${Label} 설치 후 Windows 재시작이 필요합니다. 재시작한 뒤 이 설치 파일을 다시 실행하세요." /SD IDOK
     SetErrorLevel 3010
     Abort
+  ${ElseIf} $ExitCode == "-1978335216"
+  ${OrIf} $ExitCode == "2316632080"
+    MessageBox MB_OK|MB_ICONSTOP "${Label}에 맞는 설치 파일을 찾지 못했습니다 (0x8A150010). 설치 범위·지원 Windows·CPU 종류와 설치 프로그램 버전을 확인하세요." /SD IDOK
+    SetErrorLevel 1
+    Abort
   ${ElseIf} $ExitCode != "0"
-    MessageBox MB_OK|MB_ICONSTOP "${Label} 설치가 취소되었거나 완료되지 않았습니다. 기존 설치는 유지됩니다. 설치 화면과 회사 PC 정책을 확인한 뒤 다시 실행하세요." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "${Label} 설치를 완료하지 못했습니다 (종료 코드: $ExitCode). 설치 화면의 취소·관리자 권한·회사 PC 정책을 확인한 뒤 다시 실행하세요." /SD IDOK
     SetErrorLevel 1
     Abort
   ${EndIf}
@@ -290,7 +295,8 @@ Section "!Docker Desktop (필수 · WSL2)" SecDocker
   StrCmp $SetupMode "remove" docker_done
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "docker"
   ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Docker.DockerDesktop" "Docker Desktop"
+    ; WinGet의 Docker 패키지는 machine 범위다. 기본 Custom의 --accept-license를 전달하지 않는다.
+    !insertmacro InstallWinget "Docker.DockerDesktop" "Docker Desktop" "machine" '--override "install --backend=wsl-2 --no-windows-containers"'
   ${EndIf}
   !insertmacro CheckTool "docker" "Docker Desktop"
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
@@ -321,7 +327,7 @@ Section "!Git (필수)" SecGit
   StrCmp $SetupMode "remove" git_done
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "git"
   ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Git.Git" "Git"
+    !insertmacro InstallWinget "Git.Git" "Git" "user" ''
   ${ElseIf} $0 == "unknown"
     MessageBox MB_OK|MB_ICONSTOP "Git 설치 상태를 확인하지 못했습니다. 기존 프로그램 실행 권한을 확인하세요." /SD IDOK
     SetErrorLevel 1
@@ -335,21 +341,22 @@ Section "ChatGPT (Codex 데스크톱 앱)" SecCodex
   StrCmp $SetupMode "remove" codex_done
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
   ${If} $0 == "notDetected"
+    Call RequireWinget
+    DetailPrint "ChatGPT를 설치합니다. 열린 설치 창에서 Microsoft Store 약관·동의를 진행하세요."
+    ; Store 약관 입력을 받을 수 있도록 콘솔을 표시한다. 설치 범위는 강제하지 않는다.
     ClearErrors
-    ExecShell "open" "ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS"
+    ExecWait '"$WingetPath" install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade' $ExitCode
     ${If} ${Errors}
-      MessageBox MB_OK|MB_ICONSTOP "Microsoft Store를 열지 못했습니다. Windows에서 Microsoft Store가 실행되는지 확인한 뒤 설치기를 다시 실행하세요." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "ChatGPT 설치를 실행하지 못했습니다. Windows 앱 설치 관리자의 실행 상태를 확인한 뒤 다시 실행하세요." /SD IDOK
       SetErrorLevel 1
       Abort
-    ${EndIf}
-codex_desktop_wait:
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "열린 Microsoft Store에서 ChatGPT 앱을 설치하세요.$\r$\n$\r$\n설치를 마친 뒤 확인을 누르면 설치 상태를 다시 확인합니다." /SD IDCANCEL IDOK +3
-    SetErrorLevel 1
-    Abort
-    Call Probe
-    ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
-    ${If} $0 != "detected"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "ChatGPT 앱을 아직 확인하지 못했습니다. Store 설치를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY codex_desktop_wait
+    ${ElseIf} $ExitCode == "3010"
+      SetRebootFlag true
+      MessageBox MB_OK|MB_ICONINFORMATION "ChatGPT 설치 후 Windows 재시작이 필요합니다. 재시작한 뒤 이 설치 파일을 다시 실행하세요." /SD IDOK
+      SetErrorLevel 3010
+      Abort
+    ${ElseIf} $ExitCode != "0"
+      MessageBox MB_OK|MB_ICONSTOP "ChatGPT 설치가 취소되었거나 완료되지 않았습니다. 열린 설치 창의 안내와 Microsoft Store 연결 상태를 확인한 뒤 다시 실행하세요." /SD IDOK
       SetErrorLevel 1
       Abort
     ${EndIf}
@@ -362,7 +369,7 @@ Section "Claude 데스크톱 앱" SecClaude
   StrCmp $SetupMode "remove" claude_done
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
   ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Anthropic.Claude" "Claude 데스크톱 앱"
+    !insertmacro InstallWinget "Anthropic.Claude" "Claude 데스크톱 앱" "user" ''
   ${EndIf}
   !insertmacro CheckTool "claudeDesktop" "Claude 데스크톱 앱"
 claude_done:

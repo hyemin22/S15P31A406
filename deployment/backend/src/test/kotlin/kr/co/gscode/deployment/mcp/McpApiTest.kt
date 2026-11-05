@@ -605,6 +605,111 @@ class McpApiTest(
     }
 
     @Test
+    fun `취약점이 많은 보안 검사 결과도 목록과 세부 도구로 나눠 응답 상한 안에서 자르지 않고 준다`() {
+        // 운영에서 ERR-MCP-03이 난 결과보다 큰, 담을 수 있는 최대 200건이고 이름·버전·제목·설명이 긴 결과입니다(S15P31A406-521).
+        val findings =
+            (1..200).map { i ->
+                val sharedId = if (i <= 3) "CVE-2026-90000" else "CVE-2026-${90000 + i}"
+                val severity = if (i <= 30) "HIGH" else "MEDIUM"
+                mapOf(
+                    "id" to sharedId,
+                    "severity" to severity,
+                    "target" to "registry.example.com/apps/station-insight-29@sha256:${"a".repeat(64)} (ubuntu 24.04)",
+                    "package" to "com.fasterxml.jackson.core:jackson-databind-module-$i",
+                    "installedVersion" to "2.13.4.1-ubuntu0.24.04.1",
+                    "fixedVersion" to if (i % 2 == 0) "2.13.4.2-ubuntu0.24.04.1, 2.14.0-rc1" else null,
+                    "title" to "jackson-databind: 깊게 중첩된 값을 읽을 때 자원을 지나치게 쓰는 문제 ".repeat(10).take(200),
+                    "description" to "A flaw was found in the deserialization of deeply nested JSON values. ".repeat(10).take(500),
+                    "blocking" to (severity == "HIGH" && i % 2 == 0),
+                )
+            }
+        val trivy =
+            jsonMapper.writeValueAsString(
+                mapOf(
+                    "status" to "FAIL",
+                    "summary" to mapOf("CRITICAL" to 0, "HIGH" to 30, "MEDIUM" to 240, "LOW" to 4, "UNKNOWN" to 0),
+                    "findings" to findings,
+                ),
+            )
+        val projectId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
+                VALUES ('주유소 운영 인사이트', 'FE_BE', 'DASHBOARD', $ownerId, $templateId, 'station-insight', 'registry/app@sha256:1')
+                RETURNING app_id
+                """.trimIndent(),
+            )
+        val publishRequestId =
+            checkNotNull(
+                jdbcTemplate.queryForObject(
+                    """
+                    INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, access_company_wide, trivy_result)
+                    VALUES (?, ?, 'registry/app@sha256:1', '변경', 'PENDING', true, ?::jsonb) RETURNING publish_request_id
+                    """.trimIndent(),
+                    Long::class.java,
+                    projectId,
+                    ownerId,
+                    trivy,
+                ),
+            )
+
+        val first = tool("get_publish_security_scan", """{"publishRequestId": $publishRequestId}""")
+        assertFalse(first.path("isError").asBoolean(), first.toString())
+        val structured = first.path("structuredContent")
+        assertTrue(structured.path("truncated").isMissingNode, "목록은 자르지 않고 쪽으로 나눠 줍니다")
+        assertTrue(jsonMapper.writeValueAsBytes(first).size <= McpResponsePolicy.MAX_WIRE_BYTES)
+        val result = structured.path("data").path("result")
+        assertEquals(30, result.path("summary").path("HIGH").asInt())
+        assertEquals(200, result.path("findingCount").asInt())
+        assertEquals(15, result.path("blockingCount").asInt())
+        assertTrue(result.path("hasNext").asBoolean())
+        val items = result.path("items").values().toList()
+        assertEquals(20, items.size)
+        // 배포를 막는 15건이 먼저 옵니다.
+        assertTrue(items.take(15).all { it.path("blocking").asBoolean() })
+        assertFalse(items[15].path("blocking").asBoolean())
+        assertTrue(items.first().path("title").isMissingNode)
+
+        val last = tool("get_publish_security_scan", """{"publishRequestId": $publishRequestId, "page": 10, "size": 20}""")
+        assertFalse(last.path("isError").asBoolean(), last.toString())
+        assertFalse(
+            last
+                .path("structuredContent")
+                .path("data")
+                .path("result")
+                .path("hasNext")
+                .asBoolean(),
+        )
+
+        val detail =
+            tool("get_publish_security_finding", """{"publishRequestId": $publishRequestId, "vulnerabilityId": "CVE-2026-90000"}""")
+        assertFalse(detail.path("isError").asBoolean(), detail.toString())
+        assertTrue(detail.path("structuredContent").path("truncated").isMissingNode)
+        val finding = detail.path("structuredContent").path("data").path("finding")
+        assertEquals(500, finding.path("description").asString().length)
+        assertEquals(3, finding.path("items").size())
+        assertEquals(
+            "2.13.4.1-ubuntu0.24.04.1",
+            finding
+                .path("items")
+                .get(0)
+                .path("installedVersion")
+                .asString(),
+        )
+
+        val missing = tool("get_publish_security_finding", """{"publishRequestId": $publishRequestId, "vulnerabilityId": "CVE-2026-1"}""")
+        assertTrue(missing.path("isError").asBoolean())
+        assertEquals(
+            "ERR-DEP-20",
+            missing
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+    }
+
+    @Test
     fun `데이터 소스 도구는 목록에 형식과 버킷·경로를, 상세에 데이터 모양 원문을 준다`() {
         val schema = """{"${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}"""
         val dataSourceId =
@@ -974,6 +1079,7 @@ class McpApiTest(
                 "get_pipeline_status",
                 "get_publish_request",
                 "get_publish_security_scan",
+                "get_publish_security_finding",
                 "cancel_publish_request",
                 "get_rules",
                 "get_rule",
@@ -982,6 +1088,7 @@ class McpApiTest(
                 "list_release_commits",
                 "get_build_logs",
                 "get_dev_security_scan",
+                "get_dev_security_finding",
                 "cancel_dev_deploy",
                 "list_favorite_projects",
                 "add_favorite_project",

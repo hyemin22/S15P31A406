@@ -65,6 +65,32 @@ Check '공식 Claude 링크에 폴더·한글·특수문자를 데이터로 전�
 
 # 독립 CLI의 로그인·설치 검사는 desktop_apps_test와 desktop_settings_test의 앱 기반 경로로 대체한다.
 
+Check 'Claude 앱 준비에서 플랫폼 연결만 분리하고 복수 선택 MCP 보존' {
+  $previousClaudeHome = $env:CLAUDE_CONFIG_DIR
+  $previousClaudeCache = $env:CLAUDE_CODE_PLUGIN_CACHE_DIR
+  try {
+    $env:CLAUDE_CONFIG_DIR = Join-Path $fixture 'isolated-claude'
+    $env:CLAUDE_CODE_PLUGIN_CACHE_DIR = Join-Path $fixture 'isolated-claude-cache'
+    $module = Import-Module $modulePath -Force -PassThru
+    & $module {
+      param($Root)
+      function script:Test-GSCodeDesktopApp { return $true }
+      Initialize-GSCodeClaude $Root
+    } $fixture
+    $copy = Get-Content -Raw -Encoding UTF8 (Join-Path $fixture 'claude/plugins/gscode/.mcp.json') | ConvertFrom-Json
+    Equal @($copy.mcpServers.PSObject.Properties).Count 1
+    Equal $copy.mcpServers.'gscode-choice'.type 'stdio'
+    Equal ($null -eq $copy.mcpServers.PSObject.Properties['gscode']) $true
+    $source = Get-Content -Raw -Encoding UTF8 (Join-Path $fixture 'plugins/gscode/.mcp.json') | ConvertFrom-Json
+    Equal ($null -ne $source.mcpServers.PSObject.Properties['gscode']) $true
+    $null = Assert-GSCodeBundle $fixture
+  } finally {
+    $env:CLAUDE_CONFIG_DIR = $previousClaudeHome
+    $env:CLAUDE_CODE_PLUGIN_CACHE_DIR = $previousClaudeCache
+  }
+}
+
+
 Check 'Claude 로컬 설정·기존 환경·Codex 환경은 보존' {
   Import-Module $modulePath -Force
   $savedNode = $env:NODE_EXTRA_CA_CERTS; $savedCodex = $env:CODEX_CA_CERTIFICATE

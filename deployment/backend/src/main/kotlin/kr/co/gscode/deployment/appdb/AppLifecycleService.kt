@@ -189,6 +189,8 @@ class AppLifecycleService(
         if (waitNamespace) purgeResources.removeNamespace(appId)
         if (provider.isEnabled) provider.deleteApp(appId) else check(databases.findLive(appId).isEmpty())
         dataLake?.deleteApp(appId)
+        // 이미지 저장소를 GitLab 저장소보다 먼저 지워, ECR이 실패(ERR-COMMON-07)하면 저장소가 남아 다시 요청할 수 있게 한다(S15P31A406-520).
+        purgeResources.removeImages(app)
         app.repoUrl?.let { path ->
             val referenced =
                 jdbc.queryForObject(
@@ -199,10 +201,7 @@ class AppLifecycleService(
                 ) == true
             if (!referenced) gitLab.deleteProject(path)
         }
-        val images =
-            jdbc.queryForList("SELECT image_name FROM publish_request WHERE app_id = ?", String::class.java, appId) +
-                listOfNotNull(app.developImageName, app.deployImageName)
-        purgeResources.removeArtifacts(appId, images.filterNotNull())
+        purgeResources.removeArtifacts(appId, purgeResources.imagesOf(app))
         purgeResources.removeFiles(appId, app.pipelineJobName)
     }
 
