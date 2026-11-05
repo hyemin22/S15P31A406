@@ -4,11 +4,19 @@
 
 > 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
+## 미설치 PC의 Docker·Git·WSL 준비 (1.1.5, S15P31A406-470)
+
+Docker를 처음 설치할 때 1.1.4의 사용자 범위 필터가 WinGet 패키지의 `machine` 범위와 맞지 않아 `0x8A150010`(맞는 설치 파일 없음)으로 실패했습니다. 1.1.5부터 Docker는 `machine`, Git·Claude는 제공되는 `user` 범위를 사용합니다. Docker 설치의 UAC·이용 조건은 직접 확인하며, WinGet 기본 인수의 약관 자동 동의는 전달하지 않습니다. 지원 범위에 맞는 설치기가 없으면 취소로 단정하지 않고 오류 코드와 범위·Windows·CPU 확인을 안내합니다.
+
+WSL은 WinGet을 거치지 않고 공식 `wsl --install --no-distribution --web-download`를 사용합니다. 재부팅이 필요하면 설치를 멈추고 재실행을 안내합니다. `prerequisite_install_test.ps1 -MakensisPath <경로>`는 실제 NSIS 매크로·호출문과 PowerShell 명령을 패키지 범위를 재현한 EXE로 실행해 Docker·Git·Claude의 최초 설치 명령·성공·재부팅·취소·실패를 검사합니다. `wsl_runtime_test.ps1`은 WSL 미설치·설치 실패·권한 취소·재부팅·재실행을 검사합니다. 실제 프로그램 설치와 깨끗한 PC의 UAC·재부팅 검증은 별도 수동 QA입니다.
+
+`claude_prerequisites_test.ps1`도 독립 CLI 설치 기대값을 제거하고 데스크톱 앱·Git의 미설치와 재사용을 검사합니다. NSIS fixture는 임시 폴더·테스트 레지스트리·별도 설치 잠금을 사용하므로 사용자 설치 창과 경쟁하지 않습니다.
+
 ## 데스크톱 앱 기준 설치·확인 (S15P31A406-509)
 
 ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니다. 독립 `codex`·`claude` 명령이 없어도 앱이 설치되어 있으면 재사용하며, CLI 다운로드·설치·버전 검사를 요구하지 않습니다. ChatGPT는 `OpenAI.Codex` 앱 패키지, Claude는 앱 패키지 또는 공식 데스크톱 실행 파일로 확인합니다. URL 등록만 남은 상태는 앱 설치로 취급하지 않습니다.
 
-ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·동의를 기다립니다. 설치 후 앱을 다시 탐지하며 취소·Store 실행 실패·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
+1.1.5부터 ChatGPT가 없으면 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`를 실행합니다. Microsoft Store 제품에 일반 WinGet 패키지의 `--scope user`·`--scope machine` 옵션을 강제하지 않습니다. 약관·동의는 사용자가 열린 설치 창에서 직접 진행하며, 설치기는 종료를 기다린 뒤 앱을 다시 탐지합니다. 취소·실행 실패·재부팅 필요·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
 
 연결 설정은 앱이 읽는 GSCode 전용 사용자 설정에 준비합니다. ChatGPT의 `config.toml`에 전용 로컬 마켓·플러그인·MCP를, Claude Code 탭의 `.claude.json`·`.claude/settings.json`에 전용 MCP·마켓·플러그인을 선언합니다. 사용자가 실행한 설치기의 서버 주소로 GSCode 전용 연결을 자동 전환하고 백업·롤백·변경 계획 재검증을 유지합니다. 다른 AI 설정·인증·프로젝트·PLAN은 보존합니다. 설정 준비와 실제 인증 완료는 다릅니다. 앱이 열려 있으면 다시 시작하고 앱에서 플러그인 로딩·로그인·연결 동의를 완료합니다.
 
@@ -16,7 +24,7 @@ ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·
 
 509는 470의 WSL2·Docker 변경을 병합한 상태로 검사합니다. 설치기는 WSL 버전·Windows 기능과 로컬 Docker Desktop WSL2 Linux 엔진까지 확인합니다. 포털은 AI 앱·Git·WSL2·Docker 설치 상태를 표시하며, 이전 도우미에 WSL 항목이 없으면 해당 항목만 미확인으로 표시합니다. 사용자 TOML의 들여쓰기·인용 키·주석·여러 줄 문자열·중첩 배열은 구분하여 보존하고, 자동 변경할 수 없는 GSCode 설정 표현은 기존 파일을 유지한 채 안내합니다.
 
-검증은 `desktop_apps_test.ps1`, `desktop_settings_test.ps1`, `prerequisites_test.ps1` 및 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`를 사용합니다. 앱 미설치/CLI 없음부터 Store 진입·완료·취소·실패·재시도와 설정 보존을 검사합니다. NSIS fixture에서는 Store 호출만 기록기로 바꿉니다. 실제 사용자 앱을 제거하거나 설치하지 않습니다. 실제 사내 PC의 Store 설치·로그인·조직 정책은 별도 QA입니다.
+검증은 `desktop_apps_test.ps1`, `desktop_settings_test.ps1`, `prerequisites_test.ps1` 및 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`를 사용합니다. 앱 재사용·미설치/CLI 없음·설치 인수·취소·실행 실패·재부팅·설치 후 재탐지와 설정 보존을 검사합니다. NSIS fixture에서는 실제 `ExecWait`에 전달하는 winget 실행 파일만 인수·종료 코드 기록기로 대체합니다. 실제 사용자 앱을 제거하거나 설치하지 않습니다. 실제 사내 PC의 Store 설치·로그인·조직 정책은 별도 QA입니다.
 
 ## 공통 Windows 설치 프로그램 (S15P31A406-412)
 
@@ -35,7 +43,7 @@ ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·
 
 NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
 
-도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.3이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.5이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
 
 ### WSL2·Docker 필수 준비 (1.1.0, S15P31A406-470)
 
