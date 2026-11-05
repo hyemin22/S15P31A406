@@ -26,16 +26,15 @@ class PublishRequestController(
         description =
             "공개 요청의 상태(승인 대기, 승인, 보완 요청, 취소. 지난 요청은 반려도 있음), 변경 내역, 사용 데이터, 승인자 의견을 봅니다. " +
                 "승인 뒤 공개 전환 중(PROMOTING)을 거쳐 승인이 되고, 반영하지 못하면 승인 대기로 돌아갑니다. 앱 전용 DB를 쓰는 앱의 PROMOTION_FAILED는 승인되었으나 마이그레이션·새 버전 기동 실패로 " +
-                "거부된 것이고, 공개 중인 버전과 확인용 배포는 그대로입니다. promotionError의 원인을 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다.",
+                "거부된 것이고, 공개 중인 버전과 확인용 배포는 그대로입니다. promotionError의 원인을 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다. " +
+                "요청자, 지금 앱 담당자, 승인자, 관리자만 볼 수 있고 그 밖에는 권한 없음(ERR-COMMON-03)입니다.",
         readOnly = true,
     )
     @GetMapping
     fun get(
         @PathVariable publishRequestId: Long,
-    ): ApiResponse<PublishRequestResponse> {
-        currentMemberProvider.currentMemberId()
-        return ApiResponse(publishRequestService.get(publishRequestId))
-    }
+    ): ApiResponse<PublishRequestResponse> =
+        ApiResponse(publishRequestService.get(currentMemberProvider.currentMemberId(), publishRequestId))
 
     /** DEP-18 공개 요청의 Trivy 취약점 검사 결과. 요청자, 앱 담당 현업자, 승인자, 관리자가 봅니다. DB에 남긴 결과를 읽습니다. */
     @McpApi(

@@ -501,6 +501,20 @@ describe('PublishRequestStatusView', () => {
       '앱 만들기',
     ])
   })
+
+  it('볼 권한이 없으면 누가 볼 수 있는지 알린다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(403, {
+          error: { code: 'ERR-COMMON-03', message: '요청한 자원에 대한 접근 권한이 없습니다.' },
+        }),
+      ),
+    )
+
+    expect(wrapper.find('h1').text()).toBe('이 공개 요청을 볼 수 없습니다')
+    expect(wrapper.text()).toContain('요청한 사람, 앱 담당자, 승인자, 관리자만 볼 수 있습니다.')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
 })
 
 describe('imageVersion', () => {
