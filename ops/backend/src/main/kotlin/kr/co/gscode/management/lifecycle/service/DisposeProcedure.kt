@@ -38,8 +38,19 @@ class DisposeProcedure(
      * 전환이 끝나면 앱이 다시 운영되므로 지우지 않아야 한다. 중단·재시작의 전환 확인과 같은 계약이다.
      * 삭제 작업이 시작된 뒤에는 배포 플랫폼이 승인을 거절하므로 새 전환이 생기지 않는다.
      */
-    private fun checkPromotion(operation: RunningOperation): StepResult =
-        if (appRuntimeRepository.findOpenReviewStatus(operation.appId) == PROMOTING) StepResult.Fail(PROMOTING_FAILURE) else StepResult.Next
+    private fun checkPromotion(operation: RunningOperation): StepResult {
+        if (appRuntimeRepository.findOpenReviewStatus(operation.appId) == PROMOTING) return StepResult.Fail(PROMOTING_FAILURE)
+        // 작업 시작은 전환 중이면 거절하지만(OperationStarter), 리더 교체 등으로 늦게 실행될 때를 대비해 지금 상태를 다시 본다.
+        // 공개 승인이 반영되어 다시 운영 중이 된 앱은 지우지 않는다(S15P31A406-526).
+        val status =
+            entityManager
+                .createNativeQuery("SELECT status::text FROM app WHERE app_id = :appId")
+                .setParameter("appId", operation.appId)
+                .resultList
+                .singleOrNull() as String?
+        if (status != null && AppStatus.valueOf(status) !in Operation.DISPOSE.startableFrom) return StepResult.Fail(REOPENED_FAILURE)
+        return StepResult.Next
+    }
 
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.DISPOSED)
@@ -59,5 +70,6 @@ class DisposeProcedure(
     private companion object {
         const val PROMOTING = "PROMOTING"
         const val PROMOTING_FAILURE = "공개 승인한 앱 DB를 전환하는 중이라 삭제할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요"
+        const val REOPENED_FAILURE = "공개 승인으로 앱이 다시 운영되어 삭제하지 않았습니다"
     }
 }

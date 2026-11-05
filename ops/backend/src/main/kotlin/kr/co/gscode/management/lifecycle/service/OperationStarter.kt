@@ -2,6 +2,7 @@ package kr.co.gscode.management.lifecycle.service
 
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -14,6 +15,7 @@ import java.time.OffsetDateTime
 class OperationStarter(
     private val appOperationLock: AppOperationLock,
     private val lifecycleEventRecorder: LifecycleEventRecorder,
+    private val appRuntimeRepository: AppRuntimeRepository,
 ) {
     /**
      * 앱 행을 잠그고 전제 상태와 진행 중 작업을 확인한 뒤 시작 기록을 남긴다.
@@ -39,6 +41,11 @@ class OperationStarter(
             is AppLockResult.Acquired -> {
                 if (lock.status !in operation.startableFrom || !startable()) {
                     StartResult.NotStartable(lock.status)
+                } else if (appRuntimeRepository.findOpenReviewStatus(appId) == PROMOTING) {
+                    // 공개 승인을 반영하는 중이면 시작하지 않는다(S15P31A406-526). 반영(배포 플랫폼)은 같은 앱 행을 잠근 뒤 앱을
+                    // 운영 중으로 바꾸므로, 여기서 시작하면 단계가 실행될 때는 이미 운영 중인 앱을 지우거나 권한을 회수할 수 있다.
+                    // 시작한 뒤에는 배포 플랫폼이 새 승인을 거절하므로 이 확인으로 엇갈림이 닫힌다.
+                    StartResult.Promoting
                 } else {
                     val event = lifecycleEventRecorder.record(appId, operation.started, actorId, detail = reason)
                     StartResult.Started(checkNotNull(event.id), checkNotNull(event.createdAt))
@@ -67,4 +74,9 @@ sealed interface StartResult {
 
     /** 앱이 없다. */
     data object NotFound : StartResult
+
+    /** 공개 승인한 요청을 반영하는 중(`PROMOTING`)이라 시작할 수 없다. 반영이 끝난 뒤 앱 상태를 보고 다시 판단한다. */
+    data object Promoting : StartResult
 }
+
+private const val PROMOTING = "PROMOTING"
