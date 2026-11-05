@@ -10,7 +10,7 @@ import java.time.OffsetDateTime
 /**
  * 공개 요청 때 다시 돌린 Trivy 취약점 검사 결과입니다(`publish_request.trivy_result`, [ADR 0047](docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 2·5).
  * Jenkins 보안 검사 Job(`gscode-security-scan`)이 HOOK-05로 보낸 `result`와 `scanId`를 그대로 저장합니다.
- * 컬럼이 비어 있으면(NULL) 검사 중이고, 먼저 온 결과가 남습니다. 검사 결과는 공개 요청을 막지 않고 승인자가 봅니다.
+ * 컬럼이 비어 있으면(NULL) 검사 중이고, 먼저 온 결과가 남습니다. 검사 결과는 공개 요청을 막지 않고 승인자가 보며, `FAIL`이면 승인할 수 없습니다.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class TrivyResult(
@@ -40,7 +40,7 @@ data class TrivyResult(
 
 /**
  * Trivy 검사 결과의 상태입니다. [FAIL]은 실패 기준(고칠 버전이 있는 CRITICAL·HIGH, [TrivyFinding.blocking])이 하나라도 있는 것이고,
- * [WARN]은 경고만 있는 것입니다. [ERROR]는 검사하지 못한 것이라 승인할 수 없습니다. 검사 중은 결과가 없는(NULL) 상태입니다.
+ * [WARN]은 경고만 있는 것입니다. [FAIL]과 [ERROR](검사하지 못함)는 승인할 수 없습니다. 검사 중은 결과가 없는(NULL) 상태입니다.
  */
 enum class TrivyStatus {
     PASS,

@@ -20,7 +20,7 @@ defineEmits<{ rescan: [] }>()
 
 /**
  * 공개 요청 때 다시 돌린 Trivy 취약점 검사 결과(ADR 0047 결정 2). 실패 기준(고칠 버전이 있는 CRITICAL·HIGH)에 해당하는
- * 취약점은 맨 위 빨간 안내 상자와 표의 「실패 기준」 배지로 눈에 띄게 보여 줍니다. 결과는 공개를 막지 않고 승인자가 판단합니다.
+ * 취약점은 맨 위 빨간 안내 상자와 표의 「실패 기준」 배지로 눈에 띄게 보여 줍니다. 실패 기준에 해당하면 승인할 수 없고 보완 요청만 할 수 있습니다.
  */
 const STATUS: Record<TrivyStatus, { tone: StatusTone; label: string }> = {
   PASS: { tone: 'success', label: '취약점 없음' },
@@ -100,7 +100,7 @@ const blockingCount = computed(
       >
         <p class="hp-fs--sm">
           확인용 배포 뒤 새로 알려진, 고칠 버전이 있는 Critical · High 취약점입니다. 확인용 배포라면
-          빌드가 실패했을 항목이니 보완 요청으로 버전을 올리게 할지 판단해 주세요.
+          빌드가 실패했을 항목이라 승인할 수 없습니다. 보완 요청으로 버전을 올리게 해 주세요.
         </p>
       </NoticeBox>
       <p v-else-if="result.status === 'WARN'" class="trivy-result__muted hp-fs--sm">

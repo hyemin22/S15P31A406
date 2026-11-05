@@ -99,15 +99,18 @@ export interface TrivyResult {
 
 /**
  * 지금 승인할 수 없는 까닭(APR-02). TRIVY_RUNNING: 취약점 검사 중, TRIVY_ERROR: 검사하지 못함,
- * RAG_MISSING: 기획서 보안 검사 결과 없음. 승인할 수 있거나 심사가 끝났으면 null입니다.
+ * RAG_MISSING: 기획서 보안 검사 결과 없음, TRIVY_FAIL: 취약점 검사가 실패 기준에 해당.
+ * 승인할 수 있거나 심사가 끝났으면 null입니다.
  */
-export type ApprovalBlock = 'TRIVY_RUNNING' | 'TRIVY_ERROR' | 'RAG_MISSING'
+export type ApprovalBlock = 'TRIVY_RUNNING' | 'TRIVY_ERROR' | 'RAG_MISSING' | 'TRIVY_FAIL'
 
 /** 승인 버튼을 막은 이유. 화면이 버튼 옆과 툴팁에 그대로 보여 줍니다. */
 export const APPROVAL_BLOCK_REASONS: Record<ApprovalBlock, string> = {
   TRIVY_RUNNING: '보안 검사(Trivy)가 끝나야 승인할 수 있습니다.',
   TRIVY_ERROR: '보안 검사(Trivy)를 하지 못해 승인할 수 없습니다. 다시 검사해 결과를 받아 주세요.',
   RAG_MISSING: '거버넌스 보안 검사 결과가 없어 승인할 수 없습니다. 다시 검사해 결과를 받아 주세요.',
+  TRIVY_FAIL:
+    '보안 검사(Trivy)에서 실패 기준에 해당하는 취약점이 나와 승인할 수 없습니다. 보완 요청으로 버전을 올리게 해 주세요.',
 }
 
 /** 승인자의 판정. 승인과 보완 요청 두 가지이고, 보완 요청은 사유(의견)가 반드시 있어야 합니다. */

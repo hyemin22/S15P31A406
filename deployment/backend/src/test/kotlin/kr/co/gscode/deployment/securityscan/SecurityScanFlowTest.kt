@@ -105,7 +105,7 @@ class SecurityScanFlowTest(
     }
 
     @Test
-    fun `결과를 받으면 FAIL이어도 승인할 수 있고 목록과 상세에 결과를 보여 준다`() {
+    fun `결과가 FAIL이면 목록과 상세에 결과를 보여 주고 승인하지 않으며 보완 요청은 받는다`() {
         val publishRequestId = release()
         val scanId =
             jenkins.securityScans
@@ -122,11 +122,44 @@ class SecurityScanFlowTest(
             jsonPath("$.data.trivyResult.findings[0].package") { value("example-lib") }
             jsonPath("$.data.trivyResult.findings[0].blocking") { value(true) }
             jsonPath("$.data.trivyResult.buildUrl") { value("https://jenkins.example.com/job/gscode-security-scan/3/") }
-            jsonPath("$.data.approvalBlock") { value(null) }
+            jsonPath("$.data.approvalBlock") { value("TRIVY_FAIL") }
         }
         mockMvc.get("/api/v1/approvals") { auth(reviewerId, PlatformRole.REVIEWER) }.andExpect {
             jsonPath("$.data[0].trivyStatus") { value("FAIL") }
             jsonPath("$.data[0].ragStatus") { value(null) }
+        }
+        approve(publishRequestId).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-APR-05") }
+        }
+        // 다시 검사해도 같은 결과라 다시 검사하지 않습니다.
+        rescan(publishRequestId).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-APR-04") }
+        }
+        detail(publishRequestId).andExpect { jsonPath("$.data.status") { value("PENDING") } }
+
+        mockMvc
+            .post("/api/v1/approvals/$publishRequestId/request-changes") {
+                auth(reviewerId, PlatformRole.REVIEWER)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"reason": "실패 기준에 해당하는 의존성을 고칠 버전 이상으로 올려 주세요."}"""
+            }.andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `결과가 WARN이면 승인할 수 있다`() {
+        val publishRequestId = release()
+        val scanId =
+            jenkins.securityScans
+                .single()
+                .second.scanId
+
+        webhook(publishRequestId, scanId, "WARN").andExpect { status { isNoContent() } }
+
+        detail(publishRequestId).andExpect {
+            jsonPath("$.data.trivyResult.status") { value("WARN") }
+            jsonPath("$.data.approvalBlock") { value(null) }
         }
         approve(publishRequestId).andExpect { status { isAccepted() } }
     }
