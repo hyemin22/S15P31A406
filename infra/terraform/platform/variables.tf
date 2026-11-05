@@ -144,6 +144,17 @@ variable "ecr_repositories" {
   ]
 }
 
+variable "platform_ecr_keep_images" {
+  description = "플랫폼 이미지 저장소마다 남길 최근 이미지 수. 운영 중인 이미지와 그 전 릴리스(롤백용)가 들어가야 합니다."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.platform_ecr_keep_images >= 3
+    error_message = "운영 중인 이미지와 롤백할 이전 릴리스가 남도록 3 이상이어야 합니다."
+  }
+}
+
 variable "app_ecr_prefix" {
   description = "사용자 앱 이미지 저장소 접두사. <prefix>/<앱 이름> 저장소가 Push 시 자동 생성됩니다."
   type        = string

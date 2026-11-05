@@ -36,8 +36,8 @@ infra/terraform/
 | RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일, 저장공간 자동 확장 없음. IAM 인증 켬, 파라미터 그룹 `gscode-postgres16`(pgaudit, 느린 쿼리 1초), `postgresql` 로그를 CloudWatch Logs로 30일 |
 | 앱 전용 DB 권한 | IAM 역할 `gscode-app-db-connect`(`app-db.tf`) | 앱 pod가 `<Namespace>.<ServiceAccount>`와 같은 DB 사용자에만 IAM 토큰으로 접속. 배포 플랫폼이 Pod Identity 연결을 만듦([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)) |
 | 경보 | SNS `gscode-ops-alerts`, CloudWatch 경보 3개 | RDS 남은 공간 10GB·5GB 아래, 연결 수 150 초과. `alarm_emails`로 받음 |
-| ECR 플랫폼 | `gscode/frontend`, `gscode/backend` | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책 |
-| ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
+| ECR 플랫폼 | `gscode/auth`, `gscode/deployment-backend` 등 5개(`ecr_repositories`) | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책(untagged 7일 후 삭제, 최근 10개 보관 `platform_ecr_keep_images`) |
+| ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 자동 생성. 수명 주기 정책은 `release-` 태그 보존, untagged 7일 후 삭제, 최근 30개 보관 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
 | S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
 | S3 정적 앱 | `gscode-static-<account-id>` (`static.tf`) | 정적 앱 빌드 결과(`<앱 Job>/sha256-<digest>/`). 퍼블릭 차단, 읽기는 S3 Gateway VPC 엔드포인트를 거친 요청만, HTTPS만. 버전 관리 없음(경로가 digest라 덮어쓰지 않음) |
@@ -204,9 +204,9 @@ flowchart LR
     end
 
     subgraph REG["ECR"]
-        ECR1[("gscode/frontend")]
-        ECR2[("gscode/backend")]
-        POL["태그 IMMUTABLE · Push 시 스캔<br/>release- 태그 보존 · untagged 7일 후 삭제 · 최근 30개 보관"]
+        ECR1[("gscode/auth · deployment-* · ops-*")]
+        ECR2[("apps/&lt;앱 이름&gt;")]
+        POL["태그 IMMUTABLE · Push 시 스캔 · untagged 7일 후 삭제<br/>플랫폼: 최근 10개 보관<br/>앱: release- 태그 보존 · 최근 30개 보관"]
     end
 
     subgraph OBJ["S3 (공통: 버전 관리 · SSE · 퍼블릭 차단 · 이전 버전 30일 후 삭제)"]

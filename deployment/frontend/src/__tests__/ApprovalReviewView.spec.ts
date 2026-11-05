@@ -369,6 +369,26 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.find('[role=status]').text()).toBe('이미 처리된 승인 요청입니다.')
   })
 
+  it('승인하는 사이 Trivy가 실패 기준에 해당한다고 나오면(409) 상세를 다시 불러와 승인 버튼을 막는다', async () => {
+    stubApi(
+      [PENDING, { ...PENDING, approvalBlock: 'TRIVY_FAIL' }],
+      errorResponse(
+        409,
+        'ERR-APR-05',
+        '보안 검사(Trivy)에서 실패 기준(고칠 버전이 있는 Critical·High)에 해당하는 취약점이 나와 승인할 수 없습니다.',
+      ),
+    )
+    const wrapper = await mountReview()
+
+    await buttonByText(wrapper, '승인').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toContain('승인할 수 없습니다.')
+    expect(buttonByText(wrapper, '승인').attributes('aria-disabled')).toBe('true')
+    expect(wrapper.find('[data-testid="approval-block-reason"]').exists()).toBe(true)
+    expect(wrapper.find('textarea').exists()).toBe(true)
+  })
+
   it('그 밖의 서버 오류는 메시지를 보여주고 판정 칸을 남긴다', async () => {
     stubApi([PENDING], errorResponse(403, 'ERR-COMMON-03', '접근 권한이 없습니다.'))
     const wrapper = await mountReview()
