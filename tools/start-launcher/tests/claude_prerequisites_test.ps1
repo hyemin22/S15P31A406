@@ -3,23 +3,24 @@ $path = Join-Path $PSScriptRoot '../windows/GSCode.Prerequisites.psm1'
 $passed = 0
 function Equal($Actual, $Expected) { if ($Actual -ne $Expected) { throw "Expected <$Expected>, got <$Actual>" } }
 function Check([string]$Name, [scriptblock]$Body) { & $Body; $script:passed++; Write-Host ('PASS ' + $Name) }
-foreach ($initial in @('', 'git', 'claude', 'git,claude')) {
-  Check ('Claude 미설치 도구만 준비, Codex 호출 없음: ' + $initial) {
-    $module = Import-Module $path -Force -PassThru
-    $result = & $module {
-      param($Initial)
-      $script:missing = @($Initial -split ',' | Where-Object { $_ }); $script:installed = @(); $script:desktop = $false
-      function script:Get-GSCodeMissingTools { param($Client); if ($Client -ne 'claude') { throw 'Wrong client' }; return $script:missing }
-      function script:Invoke-GSCodeGitInstall { $script:installed += 'git'; $script:missing = @($script:missing | Where-Object { $_ -ne 'git' }) }
-      function script:Invoke-GSCodeClaudeInstall { $script:installed += 'claude'; $script:missing = @($script:missing | Where-Object { $_ -ne 'claude' }) }
-      function script:Test-GSCodeClaudeDesktopInstalled { return $script:desktop }
-      function script:Invoke-GSCodeClaudeDesktopInstall { $script:desktop = $true }
-      function script:Invoke-GSCodeCodexInstall { throw 'Codex must not run' }
-      function script:Initialize-GSCodeDocker { throw 'Docker was not selected' }
-      Install-GSCodePrerequisites 'unused' -Client claude -IncludeDesktop
-      return [pscustomobject]@{ installed = $script:installed; desktop = $script:desktop }
-    } $initial
-    Equal ($result.installed -join ',') $initial; Equal $result.desktop $true
+foreach ($initial in @('', 'git')) {
+  foreach ($desktopInstalled in @($true, $false)) {
+    Check ('Claude 앱·Git 미설치만 준비: ' + $initial + '/' + $desktopInstalled) {
+      $module = Import-Module $path -Force -PassThru
+      $result = & $module {
+        param($Initial, $DesktopInstalled)
+        $script:missing = @($Initial -split ',' | Where-Object { $_ }); $script:installed = @(); $script:desktop = $DesktopInstalled; $script:desktopInstalls = 0
+        function script:Get-GSCodeMissingTools { param($Client); if ($Client -ne 'claude') { throw 'Wrong client' }; return $script:missing }
+        function script:Invoke-GSCodeGitInstall { $script:installed += 'git'; $script:missing = @($script:missing | Where-Object { $_ -ne 'git' }) }
+        function script:Test-GSCodeClaudeDesktopInstalled { return $script:desktop }
+        function script:Invoke-GSCodeClaudeDesktopInstall { $script:desktop = $true; $script:desktopInstalls++ }
+        function script:Initialize-GSCodeDocker { throw 'Docker was not selected' }
+        Install-GSCodePrerequisites 'unused' -Client claude -IncludeDesktop
+        return [pscustomobject]@{ installed = $script:installed; desktop = $script:desktop; desktopInstalls = $script:desktopInstalls }
+      } $initial $desktopInstalled
+      Equal ($result.installed -join ',') $initial; Equal $result.desktop $true
+      Equal $result.desktopInstalls ([int](-not $desktopInstalled))
+    }
   }
 }
 foreach ($scenario in @('ready', 'start', 'install', 'cancel', 'missing-after-install', 'timeout')) {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { TrivyResult, TrivyStatus } from '@/api/approval'
-import { formatDateTime } from '@/lib/format'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
+import TrivyResultDetails from '@/components/approval/TrivyResultDetails.vue'
 
 const props = defineProps<{
   /** 검사 중이면 null */
@@ -29,15 +29,6 @@ const STATUS: Record<TrivyStatus, { tone: StatusTone; label: string }> = {
   ERROR: { tone: 'danger', label: '검사하지 못함' },
 }
 
-const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN']
-
-const COLUMNS = [
-  { key: 'severity', label: '심각도', width: '96px', nowrap: true },
-  { key: 'id', label: '취약점' },
-  { key: 'package', label: '패키지 · 버전' },
-  { key: 'target', label: '위치' },
-]
-
 const badge = computed(() =>
   props.result
     ? STATUS[props.result.status]
@@ -49,29 +40,6 @@ const badge = computed(() =>
 const blockingCount = computed(
   () => props.result?.findings.filter((finding) => finding.blocking).length ?? 0,
 )
-
-/** 실패 기준 해당을 먼저, 그다음은 받은 순서(심각도 순)로 보여 줍니다. */
-const rows = computed(() => {
-  const findings = props.result?.findings ?? []
-  return [...findings.filter((f) => f.blocking), ...findings.filter((f) => !f.blocking)].map(
-    (finding, index) => ({ ...finding, key: `${index}-${finding.id}` }),
-  )
-})
-
-const totalCount = computed(() =>
-  Object.values(props.result?.summary ?? {}).reduce((sum, count) => sum + count, 0),
-)
-
-/** 받은 항목이 전체보다 적으면(최대 200건) 나머지는 건수로만 압니다. */
-const truncated = computed(() => totalCount.value > (props.result?.findings.length ?? 0))
-
-function severityTone(severity: string): StatusTone {
-  return severity === 'CRITICAL' || severity === 'HIGH'
-    ? 'danger'
-    : severity === 'MEDIUM'
-      ? 'warning'
-      : 'neutral'
-}
 </script>
 
 <template>
@@ -141,93 +109,13 @@ function severityTone(severity: string): StatusTone {
       </p>
       <p v-else class="trivy-result__muted hp-fs--sm">알려진 취약점이 없습니다.</p>
 
-      <ul class="trivy-result__summary" aria-label="심각도별 건수">
-        <li v-for="severity in SEVERITIES" :key="severity">
-          <span class="trivy-result__muted">{{ severity }}</span>
-          <strong>{{ result.summary[severity] ?? 0 }}</strong>
-        </li>
-      </ul>
-
-      <div v-if="rows.length > 0" class="trivy-result__table">
-        <x-table :columns="COLUMNS" :rows="rows" row-key="key" caption="찾은 취약점">
-          <template #cell-severity="{ row }">
-            <x-box auto-layout="column" contents-gap="xsmall" align="start">
-              <StatusBadge :tone="severityTone(row.severity)">{{ row.severity }}</StatusBadge>
-              <x-badge v-if="row.blocking" color="error" size="small">실패 기준</x-badge>
-            </x-box>
-          </template>
-          <template #cell-id="{ row }">
-            <span class="hp-fw--medium">{{ row.id }}</span>
-            <span v-if="row.title" class="trivy-result__muted trivy-result__title">{{
-              row.title
-            }}</span>
-          </template>
-          <template #cell-package="{ row }">
-            <span>{{ row.package ?? '-' }}</span>
-            <span class="trivy-result__muted trivy-result__title">
-              {{ row.installedVersion ?? '?' }} →
-              {{ row.fixedVersion ?? '고칠 버전 없음' }}
-            </span>
-          </template>
-          <template #cell-target="{ row }">
-            <span class="trivy-result__target">{{ row.target ?? '-' }}</span>
-          </template>
-        </x-table>
-      </div>
-      <p v-if="truncated" class="trivy-result__muted hp-fs--sm">
-        전체 {{ totalCount }}건 중 심각도 순으로 {{ result.findings.length }}건만 보여 줍니다.
-      </p>
+      <TrivyResultDetails :result="result" />
     </template>
-
-    <dl v-if="result && result.status !== 'ERROR'" class="trivy-result__meta hp-fs--sm">
-      <template v-if="result.scannedAt">
-        <dt>검사 일시</dt>
-        <dd>{{ formatDateTime(result.scannedAt) }}</dd>
-      </template>
-      <template v-if="result.dbUpdatedAt">
-        <dt>취약점 DB</dt>
-        <dd>{{ formatDateTime(result.dbUpdatedAt) }} 갱신</dd>
-      </template>
-      <template v-if="result.trivyVersion">
-        <dt>Trivy</dt>
-        <dd>{{ result.trivyVersion }}</dd>
-      </template>
-    </dl>
   </SectionCard>
 </template>
 
 <style scoped>
 .trivy-result__muted {
   color: var(--x-color-fg-secondary);
-}
-.trivy-result__summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--x-spacing-sm) var(--x-spacing-lg);
-}
-.trivy-result__summary li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--x-spacing-xs);
-}
-.trivy-result__table {
-  max-height: 480px;
-  overflow: auto;
-}
-.trivy-result__title {
-  display: block;
-  font-size: 12px;
-}
-.trivy-result__target {
-  overflow-wrap: anywhere;
-}
-.trivy-result__meta {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: var(--x-spacing-xs) 0;
-  color: var(--x-color-fg-secondary);
-}
-.trivy-result__meta dd {
-  color: var(--x-color-fg-base);
 }
 </style>

@@ -14,6 +14,7 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
+import PublishSecurityScanCard from '@/components/project/PublishSecurityScanCard.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -32,6 +33,8 @@ interface Step {
 
 const detail = ref<PublishRequestDetail | null>(null)
 const notFound = ref(false)
+/** 요청자·앱 담당자·승인자·관리자가 아니면 상세를 볼 수 없습니다(DEP-14 403, S15P31A406-516). */
+const forbidden = ref(false)
 const loadError = ref('')
 const confirming = ref(false)
 const canceling = ref(false)
@@ -105,6 +108,8 @@ async function load() {
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       notFound.value = true
+    } else if (error instanceof ApiError && error.status === 403) {
+      forbidden.value = true
     } else {
       loadError.value =
         error instanceof ApiError
@@ -259,6 +264,8 @@ onMounted(load)
           </x-box>
         </x-page-contents>
 
+        <PublishSecurityScanCard :publish-request-id="detail.publishRequestId" />
+
         <x-page-contents v-if="detail.ragResult?.status === 'FAIL'" data-testid="rag-fail">
           <x-box title="거버넌스 보안 검사">
             <NoticeBox tone="warning" title="승인자가 함께 볼 항목이 있습니다">
@@ -308,6 +315,11 @@ onMounted(load)
     <template v-else-if="notFound">
       <PageHeader title="요청을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
       <p class="x-fc--secondary">삭제되었거나 잘못된 주소입니다.</p>
+    </template>
+
+    <template v-else-if="forbidden">
+      <PageHeader title="이 공개 요청을 볼 수 없습니다" :breadcrumbs="breadcrumbs" />
+      <p class="x-fc--secondary">요청한 사람, 앱 담당자, 승인자, 관리자만 볼 수 있습니다.</p>
     </template>
 
     <template v-else-if="loadError">

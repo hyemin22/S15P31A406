@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.domain.MemberStatus
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.notification.service.PublishRequestNotifier
@@ -28,6 +29,8 @@ import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
 import kr.co.gscode.deployment.rag.RagProperties
 import kr.co.gscode.deployment.rollback.RollbackGuard
+import kr.co.gscode.deployment.securityscan.PublishSecurityScanResponse
+import kr.co.gscode.deployment.securityscan.SecurityScanState
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
@@ -130,10 +133,66 @@ class PublishRequestService(
         return ReleaseRequestedResponse.of(saved)
     }
 
-    /** DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견을 볼 때 씁니다. */
-    fun get(publishRequestId: Long): PublishRequestResponse =
-        publishRequestRepository.findByIdOrNull(publishRequestId)?.let(::toResponse)
-            ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+    /**
+     * DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견을 볼 때 씁니다.
+     * 변경 내역·사용 데이터·공개 범위·승인자 의견·기획서 보안 검사 결과가 들어 있으므로 요청자, 지금 앱 담당 현업자, 승인자, 관리자만 봅니다.
+     * 그 밖의 회원은 ERR-COMMON-03(403)입니다(S15P31A406-516). 없는 요청은 권한보다 먼저 ERR-DEP-01입니다.
+     */
+    fun get(
+        memberId: Long,
+        publishRequestId: Long,
+    ): PublishRequestResponse {
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val request =
+            publishRequestRepository.findByIdOrNull(publishRequestId)
+                ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        if (!canView(member, request)) throw BusinessException(ErrorCode.FORBIDDEN)
+        return toResponse(request)
+    }
+
+    /** 공개 요청 상세(DEP-14)와 Trivy 검사 결과(DEP-18)를 볼 수 있는지입니다. 둘은 같은 기준을 씁니다. */
+    private fun canView(
+        member: Member,
+        request: PublishRequest,
+    ): Boolean =
+        member.role in VIEWER_ROLES ||
+            request.requester.id == member.id ||
+            request.app.owner.id == member.id
+
+    /**
+     * DEP-18 공개 요청의 Trivy 검사 결과. 공개 요청 때 다시 돌려 DB에 남긴 결과(`publish_request.trivy_result`, ADR 0047 결정 2)를 줍니다.
+     * 취약점 목록은 앱의 약점이므로 요청자, 앱 담당 현업자, 승인자, 관리자만 봅니다(ERR-COMMON-03).
+     * 결과가 없으면 심사 중일 때는 검사 중, 끝난 요청은 검사하지 않음(이 기능 전의 요청이거나 결과가 오기 전에 끝남)입니다.
+     * Jenkins 빌드 주소는 현업자에게 보여 주지 않으므로 뺍니다.
+     */
+    fun securityScan(
+        memberId: Long,
+        publishRequestId: Long,
+    ): PublishSecurityScanResponse {
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val request =
+            publishRequestRepository.findByIdOrNull(publishRequestId)
+                ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        if (!canView(member, request)) throw BusinessException(ErrorCode.FORBIDDEN)
+        val result = request.trivyResult
+        val state =
+            when {
+                result != null -> SecurityScanState.DONE
+                request.isPending -> SecurityScanState.RUNNING
+                else -> SecurityScanState.NOT_RUN
+            }
+        return PublishSecurityScanResponse(
+            publishRequestId = checkNotNull(request.id),
+            projectId = checkNotNull(request.app.id),
+            requestStatus = request.status,
+            state = state,
+            result = result?.copy(buildUrl = null),
+        )
+    }
 
     /**
      * DEP-05 요청자가 승인 전인 공개 배포 요청을 취소합니다. 사유는 받지 않습니다. 취소하면 승인 대기 목록에서 빠지고 이력에는 취소로 남으며,
@@ -228,6 +287,9 @@ class PublishRequestService(
         const val ACCESS_MEMBER_IDS = "accessScope.memberIds"
         const val MAX_ACCESS_DEPARTMENTS = 50
         const val MAX_ACCESS_MEMBERS = 200
+
+        /** 요청자·담당 현업자가 아니어도 공개 요청 상세(DEP-14)·Trivy 검사 결과(DEP-18)를 볼 수 있는 역할입니다. 승인 상세(APR-02)를 볼 수 있는 역할과 같습니다. */
+        val VIEWER_ROLES = setOf(MemberRole.REVIEWER, MemberRole.ADMIN)
 
         /** `member.department`·`publish_request_access_department.department`의 길이(varchar(100))입니다. */
         const val MAX_DEPARTMENT_LENGTH = 100

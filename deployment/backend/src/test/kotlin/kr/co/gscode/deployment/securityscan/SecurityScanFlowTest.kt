@@ -251,6 +251,59 @@ class SecurityScanFlowTest(
         approve(publishRequestId).andExpect { status { isAccepted() } }
     }
 
+    @Test
+    fun `요청자는 DB에 남은 공개 요청 보안 검사 결과를 빌드 주소 없이 보고, 관계없는 현업자는 볼 수 없다`() {
+        val publishRequestId = release()
+        val otherId = insertMember("other", "DEVELOPER")
+        val adminId = insertMember("admin", "ADMIN")
+
+        publishScan(publishRequestId, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.publishRequestId") { value(publishRequestId) }
+            jsonPath("$.data.projectId") { value(projectId) }
+            jsonPath("$.data.requestStatus") { value("PENDING") }
+            jsonPath("$.data.state") { value("RUNNING") }
+            jsonPath("$.data.result") { value(null) }
+        }
+
+        val scanId =
+            jenkins.securityScans
+                .single()
+                .second.scanId
+        webhook(publishRequestId, scanId, "FAIL").andExpect { status { isNoContent() } }
+        publishScan(publishRequestId, ownerId).andExpect {
+            jsonPath("$.data.state") { value("DONE") }
+            jsonPath("$.data.result.status") { value("FAIL") }
+            jsonPath("$.data.result.summary.HIGH") { value(1) }
+            jsonPath("$.data.result.findings[0].id") { value("CVE-2026-0001") }
+            jsonPath("$.data.result.findings[0].package") { value("example-lib") }
+            jsonPath("$.data.result.findings[0].blocking") { value(true) }
+            jsonPath("$.data.result.buildUrl") { value(null) }
+        }
+        publishScan(publishRequestId, reviewerId, PlatformRole.REVIEWER).andExpect { status { isOk() } }
+        publishScan(publishRequestId, adminId, PlatformRole.ADMIN).andExpect { status { isOk() } }
+        publishScan(publishRequestId, otherId).andExpect {
+            status { isForbidden() }
+            jsonPath("$.error.code") { value("ERR-COMMON-03") }
+        }
+        publishScan(999_999, ownerId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-DEP-01") }
+        }
+    }
+
+    @Test
+    fun `결과 없이 끝난 공개 요청은 NOT_RUN이다`() {
+        val publishRequestId = release()
+        mockMvc.post("/api/v1/publish-requests/$publishRequestId/cancel") { auth(ownerId) }.andExpect { status { isOk() } }
+
+        publishScan(publishRequestId, ownerId).andExpect {
+            jsonPath("$.data.requestStatus") { value("CANCELED") }
+            jsonPath("$.data.state") { value("NOT_RUN") }
+            jsonPath("$.data.result") { value(null) }
+        }
+    }
+
     private fun release(): Long {
         mockMvc
             .post("/api/v1/projects/$projectId/deployments/release") {
@@ -263,6 +316,12 @@ class SecurityScanFlowTest(
             }
         return queryForId("SELECT max(publish_request_id) FROM publish_request WHERE app_id = $projectId")
     }
+
+    private fun publishScan(
+        publishRequestId: Long,
+        memberId: Long,
+        role: PlatformRole = PlatformRole.DEVELOPER,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/publish-requests/$publishRequestId/security-scan") { auth(memberId, role) }
 
     private fun detail(publishRequestId: Long): ResultActionsDsl =
         mockMvc.get("/api/v1/approvals/$publishRequestId") { auth(reviewerId, PlatformRole.REVIEWER) }

@@ -47,6 +47,13 @@ class PluginBundleTest {
         assertNotNull(files["windows/GSCode.Desktop.psm1"])
         assertNotNull(files["windows/Open-Project.ps1"])
         assertNotNull(files["plugins/gscode/skills/gscode-plan/SKILL.md"])
+        assertNotNull(files["plugins/gscode/mcp/choice-server.ps1"])
+        for (descriptor in listOf("mcp.json", ".mcp.json")) {
+            val choice = mapper.readTree(files.getValue("plugins/gscode/$descriptor")).path("mcpServers").path("gscode-choice")
+            assertEquals("stdio", choice.path("type").asString())
+            assertEquals("powershell.exe", choice.path("command").asString())
+            assertTrue(choice.path("args").toString().contains("/mcp/choice-server.ps1"))
+        }
         for (skill in listOf("gscode-plan", "gscode-deploy")) {
             for (client in listOf("claude", "codex")) {
                 assertNotNull(files["plugins/gscode/skills/$skill/references/clients/$client.md"])
