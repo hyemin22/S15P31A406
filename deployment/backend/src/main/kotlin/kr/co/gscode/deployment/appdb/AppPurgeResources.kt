@@ -3,11 +3,17 @@ package kr.co.gscode.deployment.appdb
 import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.common.rules.S3RuleStore
 import kr.co.gscode.deployment.appenv.ProcessKubectlRunner
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.staticfile.S3StaticFileStore
 import kr.co.gscode.deployment.staticfile.StaticFileProperties
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
+import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.ecr.EcrClient
 import software.amazon.awssdk.services.ecr.model.ImageAlreadyExistsException
@@ -182,8 +188,48 @@ class AppPurgeResources(
         }
     }
 
-    /** ECR 저장소는 apps/<도메인>-<앱 ID> 형식만 삭제한다. 버킷 자체와 공용 리소스는 지우지 않는다. */
+    /** 최종 삭제(INT-10)가 쓴다. 앱 전용 이미지 저장소([removeImages])와 앱 DB 백업을 지운다. 버킷 자체와 공용 리소스는 지우지 않는다. */
     fun removeArtifacts(
+        appId: Long,
+        images: List<String>,
+    ) {
+        removeImages(appId, images)
+        if (properties.backup.bucket.isNotBlank()) {
+            listOf("stopped/$appId/", "backup/$appId/").forEach { prefix -> deleteVersions(prefix) }
+        }
+    }
+
+    /**
+     * 프로젝트 삭제(PROJ-09)·이관(PROJ-10)으로 폐기하는 앱의 이미지 저장소를 지운다(S15P31A406-520). 앱 DB 백업은 지우지 않는다.
+     * ECR 오류는 ERR-COMMON-07(502)로 바꾼다. 호출하는 쪽은 앱 상태를 그대로 두므로 다시 요청하면 남은 저장소부터 지운다.
+     */
+    fun removeImages(app: App) {
+        val appId = checkNotNull(app.id)
+        try {
+            removeImages(appId, imagesOf(app))
+        } catch (e: SdkException) {
+            log.error("앱 이미지 저장소를 지우지 못했습니다. appId={}", appId, e)
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        }
+    }
+
+    /** 앱이 만든 이미지 참조다. 공개 요청마다 남긴 산출물과 지금 확인용·운영 이미지다. */
+    fun imagesOf(app: App): List<String> {
+        val published =
+            jdbc.queryForList(
+                "SELECT image_name FROM publish_request WHERE app_id = ?",
+                String::class.java,
+                checkNotNull(app.id),
+            )
+        return published.filterNotNull() + listOfNotNull(app.developImageName, app.deployImageName)
+    }
+
+    /**
+     * ECR 저장소는 apps/<도메인>-<앱 ID> 형식만 삭제한다. 기록된 [images]의 저장소와, 레지스트리가 ECR이면 같은 앱 ID로 끝나는 저장소를 찾아 지운다.
+     * 이 앱이 아닌 앱 가운데 폐기되지 않았거나 복구할 수 있는 앱이 같은 저장소의 이미지를 쓰면 보존한다. 이미 없는 저장소는 건너뛴다.
+     * ECR이 아닌 산출물(로컬 Harbor)은 건너뛴다.
+     */
+    fun removeImages(
         appId: Long,
         images: List<String>,
     ) {
@@ -223,13 +269,11 @@ class AppPurgeResources(
             if (!referenced) {
                 try {
                     ecr.deleteRepository { it.registryId(account).repositoryName(repository).force(true) }
+                    log.info("앱 이미지 저장소를 지웠습니다. appId={} repository={}", appId, repository)
                 } catch (_: RepositoryNotFoundException) {
                     // 앞선 시도가 이미 삭제했습니다.
                 }
             }
-        }
-        if (properties.backup.bucket.isNotBlank()) {
-            listOf("stopped/$appId/", "backup/$appId/").forEach { prefix -> deleteVersions(prefix) }
         }
     }
 
@@ -281,6 +325,7 @@ class AppPurgeResources(
     }
 
     private companion object {
+        val log: Logger = LoggerFactory.getLogger(AppPurgeResources::class.java)
         val ECR_REFERENCE =
             Regex("^([0-9]{12})\\.dkr\\.ecr\\.([a-z0-9-]+)\\.amazonaws\\.com/(apps/[a-z0-9-]+)(?:@sha256:[a-f0-9]{64}|:[A-Za-z0-9_.-]+)$")
     }

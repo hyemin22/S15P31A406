@@ -9,9 +9,11 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
@@ -24,12 +26,15 @@ import kotlin.test.assertTrue
  * 실패하면 DB가 되돌려지는지 보려고 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
  */
 @IntegrationTest
+@Import(ProjectDeleteApiTest.FakeEcrConfiguration::class)
+@TestPropertySource(properties = ["gscode.app-cleanup.registry=123456789012.dkr.ecr.us-east-2.amazonaws.com"])
 class ProjectTransferApiTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val manifests: FakeDeployManifestStore,
     @Autowired private val staticFiles: FakeStaticFileStore,
     @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val ecr: ProjectDeleteApiTest.FakeEcr,
 ) {
     private var ownerId = 0L
     private var otherId = 0L
@@ -43,6 +48,7 @@ class ProjectTransferApiTest(
         manifests.reset()
         staticFiles.reset()
         gitLab.reset()
+        ecr.reset()
         manifests.enabled = true
         gitLab.addProject("templates/frontend")
         gitLab.addProject(REPO)
@@ -73,6 +79,12 @@ class ProjectTransferApiTest(
 
     @Test
     fun `저장소만 두고 새 이름·도메인·배포 방식의 프로젝트로 옮기고 이전 프로젝트는 폐기한다`() {
+        jdbcTemplate.update(
+            "UPDATE app SET develop_image_name = ? WHERE app_id = ?",
+            "$REGISTRY/apps/oil-stock-$sourceId@sha256:${"a".repeat(64)}",
+            sourceId,
+        )
+        ecr.repositories += listOf("apps/oil-stock-$sourceId", "platform/deployment-backend")
         val result =
             transfer(ownerId, body(name = "유류 재고 관리", domain = "oil-admin", type = "FE_BE", category = "ETC", templateId = fullstackId))
                 .andExpect {
@@ -105,6 +117,9 @@ class ProjectTransferApiTest(
         // 이전 프로젝트의 pod와 정적 앱 파일은 지웁니다.
         assertTrue(manifests.files.keys.none { it.startsWith("apps/oil-stock-$sourceId/") })
         assertEquals(listOf("oil-stock-$sourceId"), staticFiles.deleted)
+        // 이전 프로젝트의 이미지 저장소도 지웁니다. 새 프로젝트는 확인용 배포 때 새 ID의 저장소에 빌드합니다.
+        assertEquals(listOf("apps/oil-stock-$sourceId"), ecr.deleted.map { it.repositoryName() })
+        assertEquals(listOf("platform/deployment-backend"), ecr.repositories)
     }
 
     @Test
@@ -267,5 +282,6 @@ class ProjectTransferApiTest(
 
     private companion object {
         const val REPO = "gscode-apps/oil-stock-20261001090000"
+        const val REGISTRY = "123456789012.dkr.ecr.us-east-2.amazonaws.com"
     }
 }
