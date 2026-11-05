@@ -53,7 +53,7 @@ class PendingNamespaceCleanup(
     }
 
     companion object {
-        /** 프로젝트 삭제가 남기는 `PURGED` 기록의 `detail`([kr.co.gscode.deployment.project.service.ProjectService.delete]) */
+        /** 프로젝트 삭제·이관이 남기는 `PURGED` 기록의 `detail`([kr.co.gscode.deployment.project.service.ProjectService.delete]·`transfer`) */
         const val PROJECT_DELETION = "프로젝트 삭제"
     }
 }

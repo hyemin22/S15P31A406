@@ -2,7 +2,6 @@ package kr.co.gscode.deployment.project.service
 
 import kr.co.gscode.deployment.accessscope.AccessScopeType
 import kr.co.gscode.deployment.accessscope.AppAccessScopeRepository
-import kr.co.gscode.deployment.appdb.AppPurgeResources
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
 import kr.co.gscode.deployment.favorite.repository.AppFavoriteRepository
 import kr.co.gscode.deployment.gitlab.GitLabClient
@@ -62,7 +61,6 @@ class ProjectService(
     private val templateRepository: TemplateRepository,
     private val dataSourceRepository: DataSourceRepository,
     private val publishRequestRepository: PublishRequestRepository,
-    private val appResourceService: AppResourceService,
     private val repositoryProvisioner: RepositoryProvisioner,
     private val gitLabClient: GitLabClient,
     private val gitLab: GitLabProperties,
@@ -79,7 +77,6 @@ class ProjectService(
     private val rollbackGuard: RollbackGuard,
     private val lifecycle: kr.co.gscode.deployment.appdb.AppLifecycleService,
     private val jdbc: org.springframework.jdbc.core.JdbcTemplate,
-    private val purgeResources: AppPurgeResources,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -332,7 +329,7 @@ class ProjectService(
     /**
      * PROJ-09 프로젝트 삭제. 담당 현업자와 관리자가 앱을 폐기(DISPOSED)합니다. 최종 삭제(INT-12)와 같은 전용 자원(실행 자원, 앱 DB,
      * 이미지 저장소(ECR), GitLab 저장소, 백업·정적 파일)을 먼저 지우고(S15P31A406-350), 썸네일은 커밋한 뒤 지웁니다([ThumbnailService.discard]).
-     * 이미지 저장소는 다른 앱이 같은 이미지를 쓰면 남깁니다([AppPurgeResources.removeImages], S15P31A406-520).
+     * 이미지 저장소는 다른 앱이 같은 이미지를 쓰면 남깁니다(`AppPurgeResources.removeImages`, S15P31A406-520).
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
      * 승인 대기 요청은 앱 잠금 안에서 취소하고, 공개 DB 전환 중(PROMOTING)이면 ERR-PROJ-07(409)로 거절합니다.
@@ -367,7 +364,8 @@ class ProjectService(
      *
      * 1. 이전 앱을 폐기해 이름·도메인을 비운 뒤 새 이름·도메인이 겹치는지 확인합니다(이전 앱의 이름·도메인은 그대로 다시 쓸 수 있음).
      * 2. 새 앱을 만들고 같은 저장소를 연결합니다. 저장소 주소는 바꾸지 않고, 저장소 이름만 새 도메인으로 바꿉니다.
-     * 3. 이전 앱의 실행 자원(개발·운영 pod, 정적 앱 파일), 이미지 저장소(ECR), 썸네일을 지웁니다. 공개된 앱이었다면 새 앱을 다시 공개할 때까지 서비스가 닫힙니다.
+     * 3. 이전 앱의 전용 자원을 프로젝트 삭제(PROJ-09)와 같이 지우고(실행 자원, 앱 DB·역할, 이미지 저장소(ECR), 백업·정적 파일 등, S15P31A406-526),
+     *    썸네일을 지웁니다. 이전 앱의 데이터는 옮기지 않습니다. 공개된 앱이었다면 새 앱을 다시 공개할 때까지 서비스가 닫힙니다.
      *    새 앱은 확인용 배포 때 새 앱 ID의 이미지 저장소에 다시 빌드하므로 이전 저장소를 쓰지 않습니다(S15P31A406-520).
      *
      * 중간에 실패하면 ERR-COMMON-07(502)과 함께 DB를 되돌리므로 다시 요청하면 됩니다. 사용 데이터는 새 앱의 공개 요청에서 다시 고릅니다.
@@ -418,8 +416,15 @@ class ProjectService(
                 throw duplicateError(e)
             }
         if (domain != source.domain) gitLabClient.renameProject(repoUrl, domain)
-        appResourceService.removeResources(source)
-        purgeResources.removeImages(source)
+        // 이전 앱의 전용 자원은 프로젝트 삭제와 같이 모두 지운다(S15P31A406-526). 실행 자원·이미지만 지우면 앱 DB·역할·Pod Identity·
+        // 데이터 권한·Jenkins Job·Namespace·중단 백업이 치울 경로 없이 남는다. 저장소는 새 앱이 같은 주소를 쓰므로 정리가 남긴다.
+        lifecycle.purgeForProjectDeletion(source)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,actor_id,detail) VALUES (?,'PURGED',?,?)",
+            projectId,
+            memberId,
+            kr.co.gscode.deployment.appdb.PendingNamespaceCleanup.PROJECT_DELETION,
+        )
         accessCache.appsChanged()
         return detail(saved, memberId)
     }

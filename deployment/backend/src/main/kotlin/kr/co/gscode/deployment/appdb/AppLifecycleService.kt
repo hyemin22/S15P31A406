@@ -163,7 +163,7 @@ class AppLifecycleService(
     ) = locked(appId, operationId, setOf("DISPOSE")) { app -> purgeResources(app) }
 
     /**
-     * 프로젝트 삭제(PROJ-09)의 정리. 최종 삭제와 같은 자원을 지우되, Argo CD가 앱 자원을 다 거둘 때까지 기다려야 하는 Namespace 삭제만은
+     * 프로젝트 삭제(PROJ-09)·이관(PROJ-10)의 정리(이관은 S15P31A406-526). 최종 삭제와 같은 자원을 지우되, Argo CD가 앱 자원을 다 거둘 때까지 기다려야 하는 Namespace 삭제만은
      * 요청 안에서 기다리지 않는다. 한 번 시도해 아직이면 [PendingNamespaceCleanup]이 이어서 지운다(S15P31A406-350).
      * 기다리다 409로 끝나면 배포 정의·Jenkins Job은 지워졌는데 앱은 가동 상태로 남기 때문이다.
      */
