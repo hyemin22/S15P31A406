@@ -60,6 +60,24 @@ Assert-Equal (& $wsl { $script:commands.Count }) 0
 Assert-Equal (& $wsl { Invoke-GSCodeWslWorkerCore }) 0
 Write-Host 'PASS 신규 기능 설치·재부팅 보류·재실행 후 재사용'
 
+foreach ($code in @(1, 3010)) {
+  & $wsl {
+    param($Code)
+    $script:commands = @(); $script:featureState = 'Disabled'
+    $script:testFeature = 'disabled'; $script:testVersion = ''; $script:installCode = $Code
+  } $code
+  Assert-Equal (& $wsl { Invoke-GSCodeWslWorkerCore }) $code
+  Assert-Equal (& $wsl { @($script:commands | Where-Object { $_ -like '--install *' }).Count }) 1
+  Assert-Equal (& $wsl { @($script:commands | Where-Object { $_ -like '--update *' }).Count }) 0
+}
+& $wsl {
+  $script:commands = @(); $script:featureState = 'Enabled'
+  $script:testFeature = 'enabled'; $script:testVersion = ''; $script:installCode = 0
+}
+Assert-Equal (& $wsl { Invoke-GSCodeWslWorkerCore }) 0
+Assert-Equal (& $wsl { @($script:commands | Where-Object { $_ -eq '--install --no-distribution --web-download' }).Count }) 1
+Write-Host 'PASS WSL 미설치의 설치 실패·재부팅 반환은 업데이트를 실행하지 않고 재실행 성공'
+
 & $wsl { $script:testVersion = '2.0.9.0'; $script:updateCode = 1 }
 Assert-Equal (& $wsl { Invoke-GSCodeWslWorkerCore }) 1
 & $wsl { function script:Get-GSCodeWslFeature { throw 'probe failure' }; $script:elevatedCalls = 0 }

@@ -46,37 +46,48 @@ foreach ($alreadyInstalled in @($true,$false)) {
     $result = & $module {
       param($Installed)
       $script:installed = $Installed
-      $script:storeRequests = @()
+      $script:installRequests = @()
       function script:Get-GSCodeMissingTools { return @() }
       function script:Test-GSCodeDesktopInstalled { return $script:installed }
-      function script:Start-Process { param($FilePath,$ErrorAction); $script:storeRequests += $FilePath }
-      function script:Wait-GSCodeDesktopInstall { $script:installed=$true; return $true }
+      function script:Get-GSCodeWinget { return @{ Source = 'fixture-winget.exe' } }
+      function script:Start-Process {
+        param($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru)
+        $script:installRequests += $ArgumentList
+        $script:installed = $true
+        return ([pscustomobject]@{ ExitCode = 0 } | Add-Member -MemberType ScriptMethod -Name Dispose -Value { } -PassThru)
+      }
       function script:Invoke-WebRequest { throw 'Must not download a CLI installer' }
       Install-GSCodePrerequisites ''
-      return [pscustomobject]@{ installed=$script:installed; requests=$script:storeRequests }
+      return [pscustomobject]@{ installed=$script:installed; requests=$script:installRequests }
     } $alreadyInstalled
     Equal $result.installed $true
     Equal $result.requests.Count ([int](-not $alreadyInstalled))
-    if (-not $alreadyInstalled) { Equal $result.requests[0] 'ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS' }
+    if (-not $alreadyInstalled) { Equal $result.requests[0] 'install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade' }
   }
 }
 
-foreach ($mode in @('cancel','store-unavailable','not-installed')) {
-  Check ('ChatGPT Store failure does not claim success: ' + $mode) {
+foreach ($mode in @('cancel','winget-unavailable','not-installed')) {
+  Check ('ChatGPT winget failure does not claim success: ' + $mode) {
     $module = Import-Module (Join-Path $windows 'GSCode.Prerequisites.psm1') -Force -PassThru
     $result = & $module {
       param($Mode)
-      $script:mode=$Mode; $script:waited=$false
+      $script:mode=$Mode
       function script:Get-GSCodeMissingTools { return @() }
       function script:Test-GSCodeDesktopInstalled { return $false }
-      function script:Start-Process { param($FilePath,$ErrorAction); if ($script:mode -eq 'store-unavailable') { throw 'fixture-store-failure' } }
-      function script:Wait-GSCodeDesktopInstall { $script:waited=$true; return ($script:mode -ne 'cancel') }
+      function script:Get-GSCodeWinget {
+        if ($script:mode -eq 'winget-unavailable') { throw 'fixture-winget-unavailable' }
+        return @{ Source = 'fixture-winget.exe' }
+      }
+      function script:Start-Process {
+        param($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru)
+        $code = if ($script:mode -eq 'cancel') { 1223 } else { 0 }
+        return ([pscustomobject]@{ ExitCode = $code } | Add-Member -MemberType ScriptMethod -Name Dispose -Value { } -PassThru)
+      }
       $rejected=$false
       try { Install-GSCodePrerequisites '' } catch { $rejected=$true }
-      return [pscustomobject]@{ rejected=$rejected; waited=$script:waited }
+      return $rejected
     } $mode
-    Equal $result.rejected $true
-    Equal $result.waited ($mode -ne 'store-unavailable')
+    Equal $result $true
   }
 }
 
