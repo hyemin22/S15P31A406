@@ -122,7 +122,7 @@ describe('TemplateManagementView', () => {
       ],
       [
         'fullstack',
-        '프론트 + 백엔드',
+        '풀스택 앱',
         'https://lab.ssafy.com/gscode/template-fullstack (새 탭에서 열림)',
         '지원 중',
         '0개',

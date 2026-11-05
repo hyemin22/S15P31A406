@@ -342,7 +342,7 @@ describe('ServiceDetailView 상세 정보', () => {
     const wrapper = await mountView()
 
     expect(wrapper.find('h2').text()).toBe('데이터 API')
-    expect(wrapper.text()).toContain('프론트엔드 + 백엔드')
+    expect(wrapper.text()).toContain('풀스택 앱')
     expect(wrapper.text()).toContain('운영 중')
     expect(wrapper.text()).toContain('박민수')
     expect(wrapper.text()).toContain('gscode/data-api')
