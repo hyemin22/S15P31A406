@@ -26,6 +26,8 @@ API의 다운로드 ZIP은 Gradle이 원본을 빌드 리소스로 포함해 만
 
 1.0.0 설치기는 [GitLab CI에서 빌드·검증하고 비공개 S3에 발행](ci/README.md)합니다. master의 관련 변경은 자동, 나머지는 수동 실행합니다. 설치기 전용 버킷의 버전/원본 ZIP 체크섬 경로에 저장하고 포털 API가 서버와 맞는 EXE를 검증해 전달합니다. 서버 재기동 때 빌드하지 않습니다.
 
-1.1.4 (509)의 AI 준비는 데스크톱 앱만 확인합니다. 독립 CLI 설치·탐지 대신 `GSCode.Apps.psm1`과 `GSCode.AppSettings.psm1`을 사용합니다. `desktop_apps_test.ps1`은 앱 설치/미설치·CLI 없음·Store 진입/취소를, `desktop_settings_test.ps1`은 설정 준비·보존·전환 롤백을 검사합니다. 실제 NSIS의 Store 제어 흐름은 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`로 검증합니다. Store 호출만 fixture 기록기로 바꾸며 실제 앱 설치·제거는 수행하지 않습니다. 470의 WSL2·Docker 필수 준비와 설치기의 주소로 자동 전환하는 정책을 유지합니다. 자세한 변경 계약은 [ADR 0050](../../docs/wiki/02-architecture/adr/0050-desktop-app-prerequisites-without-cli.md)을 참고하세요.
+1.1.4 (509)의 AI 준비는 데스크톱 앱만 확인합니다. 독립 CLI 설치·탐지 대신 `GSCode.Apps.psm1`과 `GSCode.AppSettings.psm1`을 사용합니다. `desktop_apps_test.ps1`은 앱 설치/미설치·CLI 없음을, `desktop_settings_test.ps1`은 설정 준비·보존·전환 롤백을 검사합니다. 470의 WSL2·Docker 필수 준비와 설치기의 주소로 자동 전환하는 정책을 유지합니다. 자세한 변경 계약은 [ADR 0050](../../docs/wiki/02-architecture/adr/0050-desktop-app-prerequisites-without-cli.md)을 참고하세요.
+
+1.1.5 (509)는 NSIS·ZIP 설치에서 ChatGPT를 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`로 설치합니다. user/machine 범위를 강제하지 않으며 열린 설치 창에서 사용자가 약관·동의를 진행합니다. 설치 종료 후 앱을 재탐지하고 취소·실패·재부팅 필요 시 다음 설정으로 진행하지 않습니다. `prerequisites_test.ps1`과 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`로 인수와 실패 분기를 검사합니다. NSIS 테스트는 winget 실행 파일만 fixture 기록기로 대체하고 실제 사용자 앱은 설치·제거하지 않습니다.
 
 `tests/status_file_test.ps1`은 상태 조회의 일시 잠금·원자적 교체·지속 잠금 실패와 원본 보존을 실제 파일 핸들로 검사합니다.

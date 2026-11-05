@@ -47,9 +47,10 @@ function runWithEnv(env, ...args) {
     env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 15000,
   }).trim())
 }
-async function session(questionId, selected, check, sessionRoot, optionsPath = featureOptionsPath) {
+async function session(questionId, selected, check, sessionRoot, optionsPath = featureOptionsPath, questionPath) {
   const args = ['-Action', 'Start', '-QuestionId', questionId]
-  if (questionId === 'features') args.push('-OptionsPath', optionsPath)
+  if (questionPath) args.push('-QuestionPath', questionPath)
+  else if (questionId === 'features') args.push('-OptionsPath', optionsPath)
   if (selected) args.push('-Selected', selected)
   if (sessionRoot) args.push('-SessionRoot', sessionRoot)
   const state = run(...args)
@@ -66,6 +67,56 @@ function post(state, body, origin = new URL(state.url).origin, action = 'answer'
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
   })
 }
+for (const multiSelect of [false, true]) {
+  test(`일반 승인 질문도 ${multiSelect ? '체크박스' : '라디오'} 모드로 확정·취소를 구분한다`, async () => {
+    const id = multiSelect ? 'release_scope' : 'inquiry_confirm'
+    const questionPath = path.join(mkdtempSync(path.join(os.tmpdir(), 'gscode-question-')), 'question.json')
+    const options = [
+      { label: '첫 번째 선택', value: 'first', description: '첫 번째 선택 설명' },
+      { label: '두 번째 선택', value: 'second', description: '두 번째 선택 설명' },
+      { label: '진행하지 않기', value: 'cancel', description: '전송하지 않음' },
+    ]
+    const question = { id, title: '어떻게 진행할까요?', multiSelect, options }
+    writeFileSync(questionPath, JSON.stringify(question), 'utf8')
+    await session(id, '', async state => {
+      const shown = await (await fetch(state.url + 'api/question')).json()
+      assert.equal(shown.multiSelect, multiSelect)
+      assert.deepEqual(shown.options, options)
+      assert.equal(run('-Action', 'Status', '-SessionId', state.sessionId, '-SessionRoot', state.sessionRoot).confirmed, false)
+      if (!multiSelect) {
+        assert.equal((await post(state, { selected: ['first', 'second'], custom: '' })).status, 400)
+      }
+      const selected = multiSelect ? ['first', 'second'] : ['first']
+      assert.equal((await post(state, { selected, custom: '' })).status, 200)
+      const answer = run('-Action', 'Status', '-SessionId', state.sessionId, '-SessionRoot', state.sessionRoot)
+      assert.equal(answer.questionId, id)
+      assert.equal(answer.confirmed, true)
+      assert.deepEqual(answer.selected, selected)
+      assert.equal(answer.creationApproved, undefined)
+    }, undefined, undefined, questionPath)
+    await session(id, '', async state => {
+      assert.equal((await post(state, {}, undefined, 'cancel')).status, 200)
+      const answer = run('-Action', 'Status', '-SessionId', state.sessionId, '-SessionRoot', state.sessionRoot)
+      assert.equal(answer.state, 'cancelled')
+      assert.equal(answer.confirmed, false)
+    }, undefined, undefined, questionPath)
+  })
+}
+test('일반 질문의 ID 불일치·문자열 선택 모드·중복 값은 표시 전에 거절한다', () => {
+  const questionPath = path.join(mkdtempSync(path.join(os.tmpdir(), 'gscode-invalid-question-')), 'question.json')
+  const valid = { id: 'deploy_confirm', title: '올릴까요?', multiSelect: false, options: [
+    { label: '올리기', value: 'send', description: '' },
+    { label: '취소', value: 'cancel', description: '' },
+  ] }
+  for (const invalid of [
+    { ...valid, id: 'inquiry_confirm' },
+    { ...valid, multiSelect: 'false' },
+    { ...valid, options: [valid.options[0], valid.options[0]] },
+  ]) {
+    writeFileSync(questionPath, JSON.stringify(invalid), 'utf8')
+    assert.throws(() => run('-Action', 'Start', '-QuestionId', 'deploy_confirm', '-QuestionPath', questionPath))
+  }
+})
 for (const scenario of scenarios) {
   test(`${scenario.name}: 실제 선택 화면과 입력받은 선택지를 제공하고 선택·직접 입력을 한 번에 저장한다`, async () => {
     const optionsPath = scenario.optionsPath ?? path.join(mkdtempSync(path.join(os.tmpdir(), 'gscode-case-')), 'options.json')

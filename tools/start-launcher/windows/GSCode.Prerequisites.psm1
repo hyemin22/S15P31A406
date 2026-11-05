@@ -59,90 +59,19 @@ function Test-GSCodeDesktopInstalled {
   return Test-GSCodeDesktopApp 'codex'
 }
 
-function Open-GSCodeDesktopStore {
-  try {
-    Start-Process -FilePath (Get-GSCodeChatGptStoreUri) -ErrorAction Stop
-  } catch {
-    throw 'Microsoft Store를 열지 못했어요. PC의 Store 사용 정책을 확인한 뒤 시작 도우미를 다시 실행해 주세요.'
-  }
-}
-
-function Show-GSCodeDesktopInstallDialog($Dialog) {
-  $null = $Dialog.ShowDialog()
-}
-
-function Wait-GSCodeDesktopInstall {
-  Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -AssemblyName System.Drawing
-  [Windows.Forms.Application]::EnableVisualStyles()
-  $form = New-Object Windows.Forms.Form
-  $timer = New-Object Windows.Forms.Timer
-  try {
-    $form.Text = 'GSCode 시작 준비'
-    $form.ClientSize = New-Object Drawing.Size(540, 240)
-    $form.AutoScaleMode = [Windows.Forms.AutoScaleMode]::Dpi
-    $form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::FixedDialog
-    $form.StartPosition = [Windows.Forms.FormStartPosition]::CenterScreen
-    $form.MaximizeBox = $false
-    $form.Font = New-Object Drawing.Font('맑은 고딕', 10)
-    $form.Tag = 'waiting'
-    $title = New-Object Windows.Forms.Label
-    $title.Text = '열린 Microsoft Store에서 앱을 설치해 주세요'
-    $title.Location = New-Object Drawing.Point(24, 22)
-    $title.Size = New-Object Drawing.Size(492, 30)
-    $description = New-Object Windows.Forms.Label
-    $description.Text = '스토어에서 설치·동의를 진행하면 자동으로 다음 단계로 넘어가요.' + [Environment]::NewLine + '스토어에는 앱 이름이 ChatGPT로 표시될 수 있어요.'
-    $description.Location = New-Object Drawing.Point(24, 62)
-    $description.Size = New-Object Drawing.Size(492, 56)
-    $progress = New-Object Windows.Forms.ProgressBar
-    $progress.Location = New-Object Drawing.Point(24, 132)
-    $progress.Size = New-Object Drawing.Size(492, 14)
-    $progress.Style = [Windows.Forms.ProgressBarStyle]::Marquee
-    $reopen = New-Object Windows.Forms.Button
-    $reopen.Text = '스토어 다시 열기'
-    $reopen.Location = New-Object Drawing.Point(24, 174)
-    $reopen.Size = New-Object Drawing.Size(165, 38)
-    $reopen.Add_Click({
-      try { Open-GSCodeDesktopStore } catch {
-        $null = [Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, '스토어 연결 확인', [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Warning)
-      }
-    })
-    $cancel = New-Object Windows.Forms.Button
-    $cancel.Text = '설치 그만두기'
-    $cancel.Location = New-Object Drawing.Point(351, 174)
-    $cancel.Size = New-Object Drawing.Size(165, 38)
-    $cancel.DialogResult = [Windows.Forms.DialogResult]::Cancel
-    $form.CancelButton = $cancel
-    $form.Controls.AddRange(@($title, $description, $progress, $reopen, $cancel))
-    $timer.Interval = 3000
-    $timer.Add_Tick({
-      try {
-        if (Test-GSCodeDesktopInstalled) {
-          $form.Tag = 'installed'
-          $form.DialogResult = [Windows.Forms.DialogResult]::OK
-          $form.Close()
-        }
-      } catch {
-        $form.Tag = 'failed'
-        $form.DialogResult = [Windows.Forms.DialogResult]::Abort
-        $form.Close()
-      }
-    })
-    $form.Add_Shown({ $timer.Start() })
-    Show-GSCodeDesktopInstallDialog $form
-    if ($form.Tag -eq 'failed') { throw '앱 설치 상태를 확인하지 못했어요. PC 설치 정책을 확인한 뒤 다시 실행해 주세요.' }
-    return $form.Tag -eq 'installed'
-  } finally {
-    $timer.Stop()
-    $timer.Dispose()
-    $form.Dispose()
-  }
-}
-
 function Invoke-GSCodeDesktopInstall {
-  Write-Host 'Microsoft Store에서 앱을 설치해 주세요. 설치가 끝나면 자동으로 이어갑니다.'
-  Open-GSCodeDesktopStore
-  if (-not (Wait-GSCodeDesktopInstall)) { throw '앱 설치를 중단했어요. 다시 준비하려면 시작 도우미를 실행해 주세요.' }
+  $winget = Get-GSCodeWinget
+  Write-Host 'ChatGPT를 설치하고 있어요. 열린 설치 창에서 Microsoft Store 약관·동의를 진행해 주세요.'
+  # Store 약관 입력을 숨기지 않고, user/machine 범위를 강제하지 않는다.
+  try {
+    $process = Start-Process -FilePath $winget.Source -ArgumentList 'install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade' -WindowStyle Normal -Wait -PassThru
+  } catch {
+    throw 'ChatGPT 설치를 실행하지 못했어요. Windows 앱 설치 관리자의 실행 상태를 확인한 뒤 다시 실행해 주세요.'
+  }
+  try {
+    if ($process.ExitCode -eq 3010) { throw 'ChatGPT 설치 후 Windows 재시작이 필요해요. 재시작한 뒤 설치를 다시 실행해 주세요.' }
+    if ($process.ExitCode -ne 0) { throw 'ChatGPT 설치가 취소되었거나 완료되지 않았어요. 설치 창의 안내와 Microsoft Store 연결 상태를 확인한 뒤 다시 실행해 주세요.' }
+  } finally { $process.Dispose() }
 }
 
 function Install-GSCodePrerequisites([string]$DownloadDirectory, [switch]$IncludeDesktop, [ValidateSet('codex', 'claude')][string]$Client = 'codex', [switch]$IncludeDocker) {
@@ -183,7 +112,7 @@ function Install-GSCodeClaudePrerequisites([string]$DownloadDirectory, [switch]$
     Invoke-GSCodeClaudeDesktopInstall
     if (-not (Test-GSCodeClaudeDesktopInstalled)) { throw 'Claude 앱 설치 후 실행 등록을 확인하지 못했어요. 다시 로그인한 뒤 실행해 주세요.' }
   }
-  Write-Host 'Claude Code와 Git 준비를 마쳤어요. GSCode 설치를 이어갈게요.'
+  Write-Host 'Claude 앱과 Git 준비를 마쳤어요. GSCode 설치를 이어갈게요.'
 }
 
 function Get-GSCodeDockerState {
@@ -209,8 +138,10 @@ function Get-GSCodeDockerState {
 function Invoke-GSCodeDockerInstall {
   $winget = Get-GSCodeWinget
   Write-Host 'Docker Desktop을 설치해요. 회사의 사용 가능 여부를 확인하고 설치·이용 조건은 직접 동의해 주세요.'
-  & $winget.Source install --id Docker.DockerDesktop --exact --source winget --scope user --interactive --no-upgrade
+  # WinGet은 Docker의 machine 설치기만 제공한다. 약관 자동 동의가 포함된 기본 인수는 대체한다.
+  & $winget.Source install --id Docker.DockerDesktop --exact --source winget --scope machine --interactive --no-upgrade --override 'install --backend=wsl-2 --no-windows-containers'
   if ($LASTEXITCODE -eq 3010) { throw 'Docker 설치 뒤 Windows 재시작이 필요해요. 재시작한 뒤 설치 도우미에서 이어가 주세요.' }
+  if ($LASTEXITCODE -in @(-1978335216, 2316632080)) { throw 'Docker에 맞는 설치 파일을 찾지 못했어요 (0x8A150010). 최신 시작 도우미와 지원 Windows·CPU 종류를 확인해 주세요.' }
   if ($LASTEXITCODE -ne 0) { throw 'Docker 설치를 마치지 못했어요. 설치·조직 정책·Windows 재시작 여부를 확인해 주세요.' }
 }
 

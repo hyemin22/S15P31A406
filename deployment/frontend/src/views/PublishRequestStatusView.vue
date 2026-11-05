@@ -14,6 +14,7 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
+import PublishSecurityScanCard from '@/components/project/PublishSecurityScanCard.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -262,6 +263,8 @@ onMounted(load)
             </dl>
           </x-box>
         </x-page-contents>
+
+        <PublishSecurityScanCard :publish-request-id="detail.publishRequestId" />
 
         <x-page-contents v-if="detail.ragResult?.status === 'FAIL'" data-testid="rag-fail">
           <x-box title="거버넌스 보안 검사">

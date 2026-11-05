@@ -4,11 +4,19 @@
 
 > 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
+## 미설치 PC의 Docker·Git·WSL 준비 (1.1.5, S15P31A406-470)
+
+Docker를 처음 설치할 때 1.1.4의 사용자 범위 필터가 WinGet 패키지의 `machine` 범위와 맞지 않아 `0x8A150010`(맞는 설치 파일 없음)으로 실패했습니다. 1.1.5부터 Docker는 `machine`, Git·Claude는 제공되는 `user` 범위를 사용합니다. Docker 설치의 UAC·이용 조건은 직접 확인하며, WinGet 기본 인수의 약관 자동 동의는 전달하지 않습니다. 지원 범위에 맞는 설치기가 없으면 취소로 단정하지 않고 오류 코드와 범위·Windows·CPU 확인을 안내합니다.
+
+WSL은 WinGet을 거치지 않고 공식 `wsl --install --no-distribution --web-download`를 사용합니다. 재부팅이 필요하면 설치를 멈추고 재실행을 안내합니다. `prerequisite_install_test.ps1 -MakensisPath <경로>`는 실제 NSIS 매크로·호출문과 PowerShell 명령을 패키지 범위를 재현한 EXE로 실행해 Docker·Git·Claude의 최초 설치 명령·성공·재부팅·취소·실패를 검사합니다. `wsl_runtime_test.ps1`은 WSL 미설치·설치 실패·권한 취소·재부팅·재실행을 검사합니다. 실제 프로그램 설치와 깨끗한 PC의 UAC·재부팅 검증은 별도 수동 QA입니다.
+
+`claude_prerequisites_test.ps1`도 독립 CLI 설치 기대값을 제거하고 데스크톱 앱·Git의 미설치와 재사용을 검사합니다. NSIS fixture는 임시 폴더·테스트 레지스트리·별도 설치 잠금을 사용하므로 사용자 설치 창과 경쟁하지 않습니다.
+
 ## 데스크톱 앱 기준 설치·확인 (S15P31A406-509)
 
 ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니다. 독립 `codex`·`claude` 명령이 없어도 앱이 설치되어 있으면 재사용하며, CLI 다운로드·설치·버전 검사를 요구하지 않습니다. ChatGPT는 `OpenAI.Codex` 앱 패키지, Claude는 앱 패키지 또는 공식 데스크톱 실행 파일로 확인합니다. URL 등록만 남은 상태는 앱 설치로 취급하지 않습니다.
 
-ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·동의를 기다립니다. 설치 후 앱을 다시 탐지하며 취소·Store 실행 실패·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
+1.1.5부터 ChatGPT가 없으면 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`를 실행합니다. Microsoft Store 제품에 일반 WinGet 패키지의 `--scope user`·`--scope machine` 옵션을 강제하지 않습니다. 약관·동의는 사용자가 열린 설치 창에서 직접 진행하며, 설치기는 종료를 기다린 뒤 앱을 다시 탐지합니다. 취소·실행 실패·재부팅 필요·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
 
 연결 설정은 앱이 읽는 GSCode 전용 사용자 설정에 준비합니다. ChatGPT의 `config.toml`에 전용 로컬 마켓·플러그인·MCP를, Claude Code 탭의 `.claude.json`·`.claude/settings.json`에 전용 MCP·마켓·플러그인을 선언합니다. 사용자가 실행한 설치기의 서버 주소로 GSCode 전용 연결을 자동 전환하고 백업·롤백·변경 계획 재검증을 유지합니다. 다른 AI 설정·인증·프로젝트·PLAN은 보존합니다. 설정 준비와 실제 인증 완료는 다릅니다. 앱이 열려 있으면 다시 시작하고 앱에서 플러그인 로딩·로그인·연결 동의를 완료합니다.
 
@@ -16,7 +24,7 @@ ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·
 
 509는 470의 WSL2·Docker 변경을 병합한 상태로 검사합니다. 설치기는 WSL 버전·Windows 기능과 로컬 Docker Desktop WSL2 Linux 엔진까지 확인합니다. 포털은 AI 앱·Git·WSL2·Docker 설치 상태를 표시하며, 이전 도우미에 WSL 항목이 없으면 해당 항목만 미확인으로 표시합니다. 사용자 TOML의 들여쓰기·인용 키·주석·여러 줄 문자열·중첩 배열은 구분하여 보존하고, 자동 변경할 수 없는 GSCode 설정 표현은 기존 파일을 유지한 채 안내합니다.
 
-검증은 `desktop_apps_test.ps1`, `desktop_settings_test.ps1`, `prerequisites_test.ps1` 및 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`를 사용합니다. 앱 미설치/CLI 없음부터 Store 진입·완료·취소·실패·재시도와 설정 보존을 검사합니다. NSIS fixture에서는 Store 호출만 기록기로 바꿉니다. 실제 사용자 앱을 제거하거나 설치하지 않습니다. 실제 사내 PC의 Store 설치·로그인·조직 정책은 별도 QA입니다.
+검증은 `desktop_apps_test.ps1`, `desktop_settings_test.ps1`, `prerequisites_test.ps1` 및 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`를 사용합니다. 앱 재사용·미설치/CLI 없음·설치 인수·취소·실행 실패·재부팅·설치 후 재탐지와 설정 보존을 검사합니다. NSIS fixture에서는 실제 `ExecWait`에 전달하는 winget 실행 파일만 인수·종료 코드 기록기로 대체합니다. 실제 사용자 앱을 제거하거나 설치하지 않습니다. 실제 사내 PC의 Store 설치·로그인·조직 정책은 별도 QA입니다.
 
 ## 공통 Windows 설치 프로그램 (S15P31A406-412)
 
@@ -35,7 +43,7 @@ ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·
 
 NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
 
-도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.3이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.5이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
 
 ### WSL2·Docker 필수 준비 (1.1.0, S15P31A406-470)
 
@@ -169,7 +177,7 @@ Claude도 프로젝트명·PLAN 인계와 준비 상태 복원·취소에 같은
 - Git은 공식 안내의 WinGet Git.Git(사용자 범위)로 준비합니다. WinGet이 없으면 공식 앱 설치 관리자 설치 화면을 열고 완료 후 이어갑니다.
 - Codex CLI는 공식 PowerShell 설치 파일의 유효한 OpenAI 게시자 서명을 확인한 뒤 검증한 0.163.0을 설치합니다. 서명 확인·다운로드·설치에 실패하거나 취소되면 완료로 표시하지 않습니다. 설치 직후와 새 Codex 창에서 PATH를 다시 읽습니다.
 - Codex가 오래되어 plugin add를 지원하지 않으면 업데이트 안내를 따릅니다. 확인한 CLI는 0.163.0이며 실제 지원 명령을 검사합니다.
-- GitLab 접근 실패: 초대 수락과 사용자의 Git 로그인을 확인합니다. 플랫폼 서비스 계정의 토큰을 사용하지 않습니다.
+- GitLab 접근은 초대 메일 안내 전에 플랫폼이 반환한 실제 Clone 주소에 사용자 Git 인증으로 `git ls-remote`만 실행해 확인합니다. 브라우저 로그인과 Git 인증은 구분하며, 성공하면 초대 안내를 생략합니다. 실패하면 인증 필요·권한 또는 주소 미확인·통신 오류에 따라 안내하고 초대 미수락으로 단정하지 않습니다. 접근 확인만 요청한 경우 Clone·파일 변경·도우미 실행·개발·배포 없이 결과와 안내만 전달합니다. 플랫폼 서비스 계정의 토큰은 사용하지 않습니다. 세부 기준은 [저장소 접근 확인](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/repository-access.md)을 따릅니다.
 - Codex 기획이 열리기 전에 실제 MCP 도구 연결을 검사합니다. 저장된 OAuth 등록만으로 연결 성공을 판정하지 않습니다. 인증 만료는 브라우저 로그인·연결 동의를 한 번 진행하고 새 연결에서 다시 검사합니다. 취소·재인증 실패·서버 장애·필수 도구 누락이면 기획을 열지 않고 재시도 방법을 안내합니다.
 - 회사 정책으로 실행·설치가 막히면 담당자에게 문의합니다. PC 전체 실행 정책이나 관리자 권한을 변경하지 않습니다.
 - 다른 서버·다른 도우미가 같은 실행 주소를 사용하면 덮어쓰지 않고 중단합니다.
@@ -202,6 +210,12 @@ GUIDE-04는 지원 환경·플러그인 버전·다운로드 경로를, GUIDE-05
 실행 주소는 gscode://plan?requestId=<UUID>&idea=<인코딩한 1~500자>&saveOnly=true|false 또는 gscode://project?projectId=<양수>입니다. 최대 6000자이고 알려지지 않은 필드·중복 필드·실행 명령·로컬 경로·저장소 URL은 받지 않습니다. 도우미 실행 주소에는 인증 정보가 없습니다.
 
 ## 사용자 확인 흐름 (2026-10-28)
+
+사용자 앱의 기본 로컬 실행 환경은 PC의 Node.js·npm과 fullstack용 JDK입니다. 버전은 앱의 `.nvmrc`·Gradle toolchain을 따르며 현재 템플릿은 Node.js 24·JDK 21입니다. 화면은 Node.js 개발 서버로, 백엔드는 JDK·Gradle Wrapper로 직접 실행하고 가능한 기능·코드 검사를 로컬에서 확인합니다. 정적 앱에 JDK·백엔드를 추가 요구하지 않습니다.
+
+앱 전용 저장의 로컬 검증에 Zonky Embedded PostgreSQL을 선택한 경우에는 [로컬 개발용 DB와 배포용 DB](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/local-database.md)를 따릅니다. PostgreSQL 16·고정 개발 경로·재시작 후 데이터 보존을 확인하고, 같은 Flyway 구조를 사용하되 로컬 DB 파일·가상 데이터·Zonky 자동 기동은 배포에서 격리합니다. 개발 DB는 PC에 남고 확인용·운영은 플랫폼 DB를 사용하며 자동 동기화하지 않습니다. 템플릿에 이 실행 코드가 이미 구현됐다는 의미는 아닙니다.
+
+사용자 앱의 개발·검증은 로컬 Docker를 전제하지 않습니다. AI는 저장·보존·예약 중복 차단 등을 확인하려고 Docker를 자동 설치·기동·복구·재시도하지 않습니다. 가능한 코드 검사를 수행하고 DB 의존 검사는 로컬 미실행·차단으로 남긴 뒤, 동의받은 확인용 앱에서 실제 동작을 검증합니다. 플랫폼 CI의 필수 검사와 영속 저장 요구는 유지합니다. 상세 기준은 [로컬 실행·검사 범위](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/verification-scope.md#올리기-전에는-기존-코드-검사-따르기)를 따릅니다.
 
 아이디어 → 기획 초안 → 데이터·보안 주의사항 한 문장과 생성 승인 → 저장소 생성 → 개발 단계 디자인·레이아웃 시안 승인 → 구현·검사 → 확인용 배포 승인·요청 → 확인용 화면 검토 → 공개 요청 승인·제출 순서입니다.
 
@@ -292,4 +306,19 @@ Git 설치 여부와 GitLab 계정·저장소 권한은 별개입니다. 현재 
 
 ## Codex 복수 선택이 채팅 입력으로 돌아갈 때 (0.5.3)
 
-선택 화면 준비 시 임시 JSON을 Move/Replace하던 방식이 쓰기만 허용된 작업 폴더에서 Access denied로 실패할 수 있었다. 0.5.3은 같은 파일에 배타 잠금을 걸어 상태와 답변을 쓰고, 읽기와 겹치면 최대 2초 재시도해 부분 JSON을 읽지 않는다. 파일 이름 변경·삭제 권한을 추가하지 않는다. Codex 어댑터는 권한 오류를 도구 없음으로 보지 않고 허용된 작업 위치와 필요한 실행 승인을 확인한다. 일반적인 단일 선택은 기본 질문 도구, 복수 선택은 체크박스 화면을 유지하며 Claude의 질문 UI에는 적용하지 않는다.
+선택 화면 준비 시 임시 JSON을 Move/Replace하던 방식이 쓰기만 허용된 작업 폴더에서 Access denied로 실패할 수 있었다. 0.5.3은 같은 파일에 배타 잠금을 걸어 상태와 답변을 쓰고, 읽기와 겹치면 최대 2초 재시도해 부분 JSON을 읽지 않는다. 파일 이름 변경·삭제 권한을 추가하지 않는다. Codex 어댑터는 권한 오류를 도구 없음으로 보지 않고 허용된 작업 위치와 필요한 실행 승인을 확인한다. 이는 당시 임시 선택 페이지의 수정 이력이다. 현재 사용자 흐름에서는 별도 선택 페이지를 사용하지 않고 채팅 UI의 누적 선택으로 처리한다.
+### 기획서·진행 안내·선택 질문 기준
+
+기획서는 비개발자가 검토할 목적·기능·자료·확인 사항을 짧은 표로 작성한다. 규칙 원문·목록·버전과 구현 메타데이터는 사용자 기획서에서 제외하고 필요한 최소 기술 기록만 분리한다. 진행 안내도 업무 동작과 확인한 결과·미확인 사항으로 설명한다. 앱이 자동 표시하는 도구 실행 카드는 스킬의 문장 규칙과 별개다.
+
+선택 질문은 채팅 질문 UI를 실제로 호출한다. 0.5.16부터 복수 선택은 동봉된 `gscode-choice.select_multiple` MCP를 우선 사용한다. MCP·호스트 모두 복수 선택을 지원하지 않으면 항목 선택 후 추가 선택/선택 완료/선택 수정으로 누적한다. 별도 선택 페이지·HTTP 서버는 사용하지 않는다. 질문 도구 자체가 없으면 제한을 알리고 미확정으로 기다린다. 문의·진단은 수정·재시작·재배포를 새로 승인하지 않으며, 관리자 문의 전에 반드시 수정·재시도하는 단계를 추가하지 않는다.
+
+## 복수 선택 MCP 배포 (0.5.16)
+
+- 기존 기획·배포 흐름의 선택 UI 보완이며 별도 업무 API·승인 절차를 추가하지 않는다.
+- `plugins/gscode/mcp/choice-server.ps1`과 `mcp.json`·`.mcp.json`을 시작 도우미 묶음에 포함한다. Windows PowerShell 5.1 기본 실행 환경을 사용하며 외부 패키지 설치가 없다.
+- Codex는 플러그인의 stdio 서버를 로드한다. Claude 설치 시 원격 `gscode` 항목만 제외하고 로컬 `gscode-choice` 항목은 보존한다. 현업자가 별도 `mcp add` 명령을 실행할 필요는 없다.
+- 질문과 `{id, label}` 후보 2~50개를 받아 호스트에 MCP form elicitation을 요청한다. 표시 이름을 실제 ID로 매핑해 반환하며 취소·거절·유효하지 않은 응답·미지원은 선택 완료로 처리하지 않는다. 이름이 같은 부서는 부서 경로 등으로 구분한다.
+- 파일 저장·외부 통신·로컬 HTTP·브라우저 페이지·플랫폼 변경은 수행하지 않는다. 자료 원문·토큰·대화 전체를 질문에 전달하지 않는다. 공개 대상 선택은 공개 요청 최종 동의를 대신하지 않는다.
+- 업데이트 후 도구가 보이지 않는 기존 채팅은 앱 재실행 후 확인한다. 서버 등록과 실제 UI 표시는 별도로 검증하며 호스트 미지원 시 채팅 누적 선택으로 돌아간다.
+- 개발 검증: `python development-guardrail/tests/gscode-plan/test_choice_mcp.py`, `:deployment:verifyLauncherBundle`, `PluginBundleTest`, 시작 도우미 `claude_test.ps1`.

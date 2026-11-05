@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.securityscan
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Pattern
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.RagResult
 import kr.co.gscode.deployment.publish.domain.TrivyFinding
 import kr.co.gscode.deployment.publish.domain.TrivyResult
@@ -41,6 +42,50 @@ data class SecurityScanWebhookRequest(
         const val REQUIRED = "필수 값입니다."
     }
 }
+
+/**
+ * 현업자가 보는 Trivy 검사 결과의 상태입니다(DEP-17·DEP-18). 검사 결과 자체의 판정은 [TrivyResult.status]입니다.
+ */
+enum class SecurityScanState {
+    /** 아직 검사 중입니다. 확인용 배포는 빌드가 끝나지 않았고, 공개 요청은 심사 중인데 결과가 오지 않았습니다. */
+    RUNNING,
+
+    /** 결과가 있습니다([TrivyResult.status]가 `ERROR`면 검사하지 못한 것입니다). */
+    DONE,
+
+    /** 검사하지 않았습니다. 확인용 배포는 보안 검사 단계 전에 실패·취소됐고, 공개 요청은 결과 없이 끝났습니다(이 기능 전의 요청 등). */
+    NOT_RUN,
+
+    /** 보안 검사 단계는 실행됐지만 빌드 로그에서 결과를 찾지 못했습니다(이 기능 전의 빌드, 중단, 보관 기간이 지난 로그). 확인용 배포에만 있습니다. */
+    UNAVAILABLE,
+}
+
+/**
+ * DEP-17 확인용 배포의 Trivy 검사 결과입니다. Jenkins 빌드 로그에 남은 결과 줄([TrivyResultLog])을 읽습니다.
+ * Jenkins 빌드 주소는 현업자에게 보여 주지 않으므로 `result.buildUrl`은 늘 null입니다.
+ */
+data class DevSecurityScanResponse(
+    val deploymentId: String,
+    /** Jenkins 앱 Job의 빌드 번호입니다. 앱 빌드를 시작하기 전이면 null입니다. */
+    val buildNumber: Int?,
+    val state: SecurityScanState,
+    /** [state]가 [SecurityScanState.DONE]일 때만 있습니다. */
+    val result: TrivyResult?,
+)
+
+/**
+ * DEP-18 공개 요청의 Trivy 검사 결과입니다. 공개 요청 때 다시 돌려 DB(`publish_request.trivy_result`)에 남긴 결과를 그대로 줍니다(ADR 0047 결정 2).
+ * 승인자가 보는 결과(APR-02)와 같고, Jenkins 빌드 주소만 뺍니다.
+ */
+data class PublishSecurityScanResponse(
+    val publishRequestId: Long,
+    val projectId: Long,
+    /** 공개 요청의 상태입니다. 심사 중(`PENDING`)일 때만 결과를 기다립니다. */
+    val requestStatus: PublishRequestStatus,
+    val state: SecurityScanState,
+    /** [state]가 [SecurityScanState.DONE]일 때만 있습니다. */
+    val result: TrivyResult?,
+)
 
 /** APR-06 보안 검사 다시 하기 결과입니다. 결과는 1~2분 뒤 APR-02로 봅니다. */
 data class SecurityScanStartedResponse(

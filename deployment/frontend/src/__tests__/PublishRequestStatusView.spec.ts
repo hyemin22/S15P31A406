@@ -11,7 +11,9 @@ vi.mock('@/auth/runtime', () => ({
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import type { TrivyResult } from '../api/approval'
 import type { PublishRequestDetail } from '../api/publishRequest'
+import type { PublishSecurityScan } from '../api/securityScan'
 import { imageVersion } from '../api/publishRequest'
 import router from '../router'
 import PublishRequestStatusView from '../views/PublishRequestStatusView.vue'
@@ -63,8 +65,59 @@ function jsonResponse(status: number, body: unknown): Response {
   })
 }
 
-async function mountStatus(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
-  vi.stubGlobal('fetch', fetchMock)
+const NOT_RUN_SCAN: PublishSecurityScan = {
+  publishRequestId: 12,
+  projectId: 3,
+  requestStatus: 'CANCELED',
+  state: 'NOT_RUN',
+  result: null,
+}
+
+const TRIVY_FAIL: TrivyResult = {
+  status: 'FAIL',
+  scanId: '0123456789abcdef0123456789abcdef',
+  scannedAt: '2026-11-04T15:00:00+09:00',
+  trivyVersion: '0.76.1',
+  dbUpdatedAt: '2026-11-04T06:00:00+09:00',
+  summary: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+  findings: [
+    {
+      id: 'CVE-2026-0001',
+      severity: 'HIGH',
+      target: 'frontend/package-lock.json',
+      package: 'example-lib',
+      installedVersion: '1.2.0',
+      fixedVersion: '1.2.1',
+      title: '원격 코드 실행',
+      blocking: true,
+    },
+  ],
+  buildUrl: null,
+  error: null,
+}
+
+/** 보안 검사 결과(DEP-18) 응답을 차례로 줍니다. 응답이 바닥나면 마지막 응답을 계속 줍니다. */
+function scanResponses(...scans: Array<PublishSecurityScan | Response>) {
+  return vi.fn<typeof fetch>(async () => {
+    const next = scans.length > 1 ? scans.shift()! : scans[0]!
+    return next instanceof Response ? next.clone() : jsonResponse(200, { data: next })
+  })
+}
+
+/**
+ * 보안 검사 결과(DEP-18) 요청은 scanMock이 받고, 나머지(DEP-14, DEP-05)는 fetchMock이 받습니다.
+ * 기존 테스트가 요청 상세 · 취소의 호출 순서와 횟수를 그대로 보도록 나눕니다.
+ */
+async function mountStatus(
+  fetchMock: ReturnType<typeof vi.fn<typeof fetch>>,
+  scanMock: ReturnType<typeof vi.fn<typeof fetch>> = scanResponses(NOT_RUN_SCAN),
+) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) =>
+      String(input).endsWith('/security-scan') ? scanMock(input, init) : fetchMock(input, init),
+    ),
+  )
   const wrapper = mount(PublishRequestStatusView, {
     props: { publishRequestId: 12 },
     global: { plugins: [router] },
@@ -82,7 +135,108 @@ function buttonByText(wrapper: Awaited<ReturnType<typeof mountStatus>>, text: st
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('PublishRequestStatusView 보안 검사(DEP-18)', () => {
+  it('실패 기준에 해당하는 취약점이 있으면 요청은 접수되었고 승인자가 함께 본다고 알리고 취약점을 보여 준다', async () => {
+    const scanMock = scanResponses({
+      ...NOT_RUN_SCAN,
+      requestStatus: 'PENDING',
+      state: 'DONE',
+      result: TRIVY_FAIL,
+    })
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+      scanMock,
+    )
+
+    expect(scanMock).toHaveBeenCalledWith(
+      '/api/v1/publish-requests/12/security-scan',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    const card = wrapper.get('[data-testid="publish-security-scan"]')
+    expect(card.text()).toContain('보안 검사(Trivy)')
+    expect(card.text()).toContain('실패 기준 해당')
+    const notice = card.get('[data-testid="publish-scan-blocking-notice"]')
+    expect(notice.text()).toContain('승인자가 함께 볼 취약점 1건')
+    expect(notice.text()).toContain('공개 요청은 접수되었습니다.')
+    expect(card.text()).toContain('CVE-2026-0001')
+    expect(card.text()).toContain('example-lib')
+    expect(card.text()).toContain('1.2.0 → 1.2.1')
+    expect(card.text()).toContain('실패 기준')
+    expect(card.find('a').exists()).toBe(false)
+  })
+
+  it('검사 중이면 안내하고, 10초마다 다시 읽어 결과가 나오면 보여 준다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const running = {
+      ...NOT_RUN_SCAN,
+      requestStatus: 'PENDING' as const,
+      state: 'RUNNING' as const,
+    }
+    const scanMock = scanResponses(running, {
+      ...running,
+      state: 'DONE',
+      result: { ...TRIVY_FAIL, status: 'PASS', summary: {}, findings: [] },
+    })
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+      scanMock,
+    )
+
+    const card = () => wrapper.get('[data-testid="publish-security-scan"]')
+    expect(card().text()).toContain('검사 중')
+    expect(card().text()).toContain('취약점을 검사하는 중입니다')
+
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+
+    expect(scanMock).toHaveBeenCalledTimes(2)
+    expect(card().text()).toContain('취약점 없음')
+    expect(card().text()).toContain('알려진 취약점이 없습니다.')
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(scanMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('검사하지 못했으면 이유를 보여 주고 승인자가 다시 검사한다고 알린다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+      scanResponses({
+        ...NOT_RUN_SCAN,
+        requestStatus: 'PENDING',
+        state: 'DONE',
+        result: {
+          ...TRIVY_FAIL,
+          status: 'ERROR',
+          summary: {},
+          findings: [],
+          error: '취약점 DB를 받지 못했습니다.',
+        },
+      }),
+    )
+
+    const card = wrapper.get('[data-testid="publish-security-scan"]')
+    expect(card.text()).toContain('검사하지 못함')
+    expect(card.text()).toContain('취약점 DB를 받지 못했습니다.')
+    expect(card.text()).toContain('승인자가 다시 검사합니다')
+    expect(card.findAll('button')).toHaveLength(0)
+  })
+
+  it('결과를 볼 수 없는 사람(ERR-COMMON-03)에게는 카드를 그리지 않는다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+      scanResponses(
+        jsonResponse(403, {
+          error: { code: 'ERR-COMMON-03', message: '요청한 자원에 대한 접근 권한이 없습니다.' },
+        }),
+      ),
+    )
+
+    expect(wrapper.find('[data-testid="publish-security-scan"]').exists()).toBe(false)
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  })
 })
 
 describe('PublishRequestStatusView', () => {

@@ -450,6 +450,73 @@ class DevDeployStatusFlowTest(
         logs(DeploymentId.create(projectId), ownerId).andExpect { error(404, "ERR-DEP-01") }
     }
 
+    @Test
+    fun `보안 검사 결과는 담당 현업자와 관리자가 빌드 로그의 마지막 결과 줄로 본다`() {
+        val id = requestDev()
+        // 빌드 중에는 사용자 코드가 결과 줄을 흉내 낼 수 있으므로 로그를 읽지 않고 검사 중으로 둡니다.
+        jenkins.putRun(appJob, id.value, PipelineRun(PipelineStatus.IN_PROGRESS, buildNumber = 7))
+        jenkins.putLog(appJob, id.value, BuildLog(7, "${TRIVY_MARKER}{\"status\":\"PASS\"}\n", truncated = false))
+        securityScan(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.state") { value("RUNNING") }
+            jsonPath("$.data.result") { value(null) }
+        }
+
+        jenkins.putRun(appJob, id.value, finishedRun(PipelineStatus.FAILED, StageStatus.FAILURE))
+        jenkins.putLog(
+            appJob,
+            id.value,
+            BuildLog(
+                7,
+                "npm test\n${TRIVY_MARKER}{\"status\":\"PASS\"}\n[gscode] 취약점: HIGH 1건\n${TRIVY_MARKER}$FAIL_RESULT\n" +
+                    "[gscode] 보안 검사에서 고칠 버전이 있는 CRITICAL·HIGH 취약점 1건을 찾았습니다.\n",
+                truncated = true,
+            ),
+        )
+        securityScan(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.deploymentId") { value(id.value) }
+            jsonPath("$.data.buildNumber") { value(7) }
+            jsonPath("$.data.state") { value("DONE") }
+            jsonPath("$.data.result.status") { value("FAIL") }
+            jsonPath("$.data.result.summary.HIGH") { value(1) }
+            jsonPath("$.data.result.findings[0].id") { value("CVE-2026-0001") }
+            jsonPath("$.data.result.findings[0].package") { value("example-lib") }
+            jsonPath("$.data.result.findings[0].fixedVersion") { value("1.2.5") }
+            jsonPath("$.data.result.findings[0].blocking") { value(true) }
+            jsonPath("$.data.result.trivyVersion") { value("0.76.1") }
+            // Jenkins 빌드 주소는 현업자에게 보여 주지 않습니다.
+            jsonPath("$.data.result.buildUrl") { value(null) }
+        }
+        assertEquals(512 * 1024, jenkins.lastLogMaxBytes)
+        securityScan(id, adminId).andExpect { status { isOk() } }
+        securityScan(id, otherId).andExpect { error(403, "ERR-COMMON-03") }
+        securityScan(DeploymentId.create(projectId), ownerId).andExpect { error(404, "ERR-DEP-01") }
+        mockMvc.get("/api/v1/deployments/not-an-id/security-scan") { auth(ownerId) }.andExpect { error(404, "ERR-DEP-01") }
+    }
+
+    @Test
+    fun `보안 검사 단계를 실행하지 않은 빌드는 NOT_RUN, 결과 줄을 찾지 못하면 UNAVAILABLE이다`() {
+        val id = requestDev()
+        jenkins.putLog(appJob, id.value, BuildLog(7, "${TRIVY_MARKER}{\"status\":\"PASS\"}\n", truncated = false))
+        // 테스트 단계에서 실패해 보안 검사를 하지 않았으면, 사용자 코드가 찍은 결과 줄이 있어도 믿지 않습니다.
+        jenkins.putRun(appJob, id.value, finishedRun(PipelineStatus.FAILED, StageStatus.NOT_RUN))
+        securityScan(id, ownerId).andExpect { jsonPath("$.data.state") { value("NOT_RUN") } }
+        // 보안 검사 단계가 생기기 전의 빌드입니다.
+        jenkins.putRun(appJob, id.value, succeededRun(image("a")))
+        securityScan(id, ownerId).andExpect { jsonPath("$.data.state") { value("NOT_RUN") } }
+
+        jenkins.putRun(appJob, id.value, finishedRun(PipelineStatus.SUCCEEDED, StageStatus.SUCCESS))
+        jenkins.putLog(appJob, id.value, BuildLog(7, "[gscode] 보안 검사를 통과했습니다.\n", truncated = false))
+        securityScan(id, ownerId).andExpect {
+            jsonPath("$.data.state") { value("UNAVAILABLE") }
+            jsonPath("$.data.result") { value(null) }
+        }
+        // 로그 앞부분이 잘려 결과 줄 가운데부터 읽었거나 깨진 줄이면 찾지 못한 것으로 봅니다.
+        jenkins.putLog(appJob, id.value, BuildLog(7, "${TRIVY_MARKER}{\"status\":\n", truncated = true))
+        securityScan(id, ownerId).andExpect { jsonPath("$.data.state") { value("UNAVAILABLE") } }
+    }
+
     private fun requestDev(): DeploymentId {
         mockMvc
             .post("/api/v1/projects/$projectId/deployments/dev") {
@@ -501,6 +568,26 @@ class DevDeployStatusFlowTest(
                 """.trimIndent()
         }
 
+    private fun securityScan(
+        id: DeploymentId,
+        memberId: Long,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/deployments/${id.value}/security-scan") { auth(memberId) }
+
+    /** 보안 검사 단계까지 결과가 있는 끝난 빌드입니다. [securityScan]이 보안 검사 단계의 결과입니다. */
+    private fun finishedRun(
+        status: PipelineStatus,
+        securityScan: StageStatus,
+    ) = PipelineRun(
+        status = status,
+        buildNumber = 7,
+        report =
+            PipelineReport(
+                stages =
+                    listOf("Verify", "Build", "Lint", "Test", "Push Image").map { StageReport(it, StageStatus.SUCCESS, 1000) } +
+                        StageReport("Security Scan", securityScan, if (securityScan == StageStatus.NOT_RUN) null else 1000),
+            ),
+    )
+
     private fun cancel(
         id: DeploymentId,
         memberId: Long,
@@ -547,6 +634,18 @@ class DevDeployStatusFlowTest(
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
 
     private companion object {
+        const val TRIVY_MARKER = "[gscode-trivy-result] "
+
+        /** infra/jenkins/ci/trivy.sh의 trivy_result가 남기는 모양입니다. */
+        val FAIL_RESULT =
+            """
+            {"status":"FAIL","scannedAt":"2026-11-05T10:00:00+09:00","trivyVersion":"0.76.1","dbUpdatedAt":"2026-11-05T00:00:00Z",
+            "summary":{"CRITICAL":0,"HIGH":1,"MEDIUM":0,"LOW":0,"UNKNOWN":0},
+            "findings":[{"id":"CVE-2026-0001","severity":"HIGH","target":"frontend/package-lock.json","package":"example-lib",
+            "installedVersion":"1.2.0","fixedVersion":"1.2.5","title":"title of CVE-2026-0001","blocking":true}],
+            "buildUrl":"https://jenkins.example.com/job/apps/job/oil-stock/7/","error":null}
+            """.trimIndent().replace("\n", "")
+
         const val ARGOCD_TOKEN = "test-argocd-webhook-token"
     }
 }
