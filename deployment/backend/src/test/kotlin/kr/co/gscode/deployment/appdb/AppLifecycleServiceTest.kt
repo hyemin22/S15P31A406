@@ -46,6 +46,7 @@ class AppLifecycleServiceTest(
     @Autowired private val argo: FakeArgoCdClient,
 ) {
     private val calls = mutableListOf<String>()
+    private var namespacePending = false
     private var owner = 0L
     private var template = 0L
     private val purge =
@@ -58,6 +59,7 @@ class AppLifecycleServiceTest(
             }
 
             override fun removeNamespace(appId: Long) {
+                if (namespacePending) throw AppLifecyclePendingException("Argo CD가 앱 자원을 아직 제거하고 있습니다")
                 calls += "namespace $appId"
             }
 
@@ -95,10 +97,11 @@ class AppLifecycleServiceTest(
             )
         template = id("INSERT INTO template(name,repo_url) VALUES ('fullstack','templates/fullstack') RETURNING template_id")
         calls.clear()
+        namespacePending = false
     }
 
     @Test
-    fun `기존 공개 주소가 테스트 DB를 잘못 쓰고 있으면 이전 공개 DB만 백업하고 삭제하지 않는다`() {
+    fun `기존 공개 주소가 테스트 DB를 잘못 쓰고 있으면 실행 정지 전 사전 점검에서 거절하고 삭제하지 않는다`() {
         val id = app("mismatched-db")
         jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE'),(?,'DEV','ACTIVE')", id, id)
         val dev = checkNotNull(databases.findActive(id, AppDbEnv.DEV))
@@ -126,7 +129,11 @@ class AppLifecycleServiceTest(
                     ),
                 )
             argo.applications[directory.releaseApplication(release)] = ArgoApplication("Synced", commit.sha, "Healthy")
-            assertFailsWith<IllegalStateException> { service().quiesce(id, operation(id, "STOP_STARTED")) }
+            val operation = operation(id, "STOP_STARTED")
+            val rejected = assertFailsWith<BusinessException> { service().precheckStop(id, operation) }
+            assertEquals(ErrorCode.APP_DB_BACKUP_TARGET_MISMATCH, rejected.errorCode)
+            // 사전 점검을 거치지 않은 지난 작업도 실행 정지 뒤 단계에서 지우지 않는다.
+            assertFailsWith<BusinessException> { service().quiesce(id, operation) }
             assertEquals(2, databases.findLive(id).size)
             assertTrue(calls.none { it.startsWith("protect") })
         } finally {
@@ -145,6 +152,35 @@ class AppLifecycleServiceTest(
         )
         service().quiesce(id, operation(id, "STOP_STARTED"))
         assertEquals("CANCELED", jdbc.queryForObject("SELECT develop_deploy_status::text FROM app WHERE app_id=?", String::class.java, id))
+    }
+
+    @Test
+    fun `프로젝트 삭제는 Namespace 정리를 기다리지 않고 나머지 자원을 지운 뒤 정리기가 이어서 지운다`() {
+        val id = app("project-delete")
+        namespacePending = true
+
+        service().purgeForProjectDeletion(apps.findById(id).orElseThrow())
+
+        assertEquals(listOf("job project-delete-$id", "artifacts $id", "files $id"), calls)
+        jdbc.update("UPDATE app SET status='DISPOSED' WHERE app_id=?", id)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,detail) VALUES (?,'PURGED',?)",
+            id,
+            PendingNamespaceCleanup.PROJECT_DELETION,
+        )
+        val old = app("project-delete-old")
+        jdbc.update("UPDATE app SET status='DISPOSED' WHERE app_id=?", old)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,detail,created_at) VALUES (?,'PURGED',?,now() - interval '2 days')",
+            old,
+            PendingNamespaceCleanup.PROJECT_DELETION,
+        )
+        namespacePending = false
+        calls.clear()
+
+        PendingNamespaceCleanup(jdbc, purge).cleanup()
+
+        assertEquals(listOf("namespace $id"), calls)
     }
 
     @Test

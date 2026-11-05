@@ -4,6 +4,7 @@ import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.app.client.DeploymentInfoProperties
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.client.DeploymentPendingException
+import kr.co.gscode.management.lifecycle.client.DeploymentRejectedException
 import kr.co.gscode.management.lifecycle.client.HttpDeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.client.RestartBlocker
 import org.junit.jupiter.api.AfterEach
@@ -98,6 +99,21 @@ class HttpDeploymentRuntimeClientTest {
         FakeDeploymentPlatform.respondRuntimeBody = { null }
         FakeDeploymentPlatform.respondRuntime = { 500 }
         assertFailsWith<HttpServerErrorException> { client.quiesceApp(7, 3) }
+    }
+
+    @Test
+    fun `중단 사전 점검의 409 ERR-ADB-15는 거절 이유로 바꾸고 그 밖의 409는 그대로 던진다`() {
+        client.precheckStop(7, 3)
+        assertEquals(listOf("stop-precheck"), FakeDeploymentPlatform.runtimeCalls.map { it.action })
+
+        FakeDeploymentPlatform.respondRuntimeBodyStatus = { 409 }
+        FakeDeploymentPlatform.respondRuntimeBody = {
+            """{"error":{"code":"ERR-ADB-15","message":"중단 백업이 실제 데이터를 담지 못합니다."}}"""
+        }
+        assertEquals("중단 백업이 실제 데이터를 담지 못합니다.", assertFailsWith<DeploymentRejectedException> { client.precheckStop(7, 3) }.reason)
+
+        FakeDeploymentPlatform.respondRuntimeBody = { """{"error":{"code":"ERR-SVC-01","message":"운영 관리 작업이 진행 중입니다."}}""" }
+        assertFailsWith<HttpClientErrorException.Conflict> { client.precheckStop(7, 3) }
     }
 
     @Test

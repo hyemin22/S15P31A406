@@ -1,0 +1,59 @@
+package kr.co.gscode.deployment.appdb
+
+import jakarta.annotation.PreDestroy
+import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Component
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * 프로젝트 삭제(PROJ-09)가 요청 안에서 기다리지 않은 앱 Namespace를 이어서 지운다([AppLifecycleService.purgeForProjectDeletion], S15P31A406-350).
+ * 최근 하루 안에 프로젝트 삭제로 지운 앱만 1분마다 다시 시도한다. Namespace 삭제는 이미 지웠으면 그대로 끝나므로 여러 번 불러도 같다.
+ */
+@Component
+class PendingNamespaceCleanup(
+    private val jdbc: JdbcTemplate,
+    private val purgeResources: AppPurgeResources,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "namespace-cleanup").apply { isDaemon = true } }
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun start() {
+        worker.scheduleWithFixedDelay({
+            runCatching { cleanup() }.onFailure { log.error("앱 Namespace 정리 대상 조회 실패", it) }
+        }, 60, 60, TimeUnit.SECONDS)
+    }
+
+    fun cleanup() {
+        jdbc
+            .queryForList(
+                "SELECT DISTINCT e.app_id FROM lifecycle_event e JOIN app a ON a.app_id = e.app_id " +
+                    "WHERE a.status = 'DISPOSED' AND e.event_type = 'PURGED' AND e.detail = ? AND e.created_at > now() - interval '1 day'",
+                Long::class.java,
+                PROJECT_DELETION,
+            ).filterNotNull()
+            .forEach { appId ->
+                try {
+                    purgeResources.removeNamespace(appId)
+                } catch (e: AppLifecyclePendingException) {
+                    log.debug("앱 Namespace 정리를 기다립니다. appId={} reason={}", appId, e.reason)
+                } catch (e: Exception) {
+                    log.warn("앱 Namespace를 지우지 못했습니다. 다음 주기에 다시 시도합니다. appId={}", appId, e)
+                }
+            }
+    }
+
+    @PreDestroy
+    fun close() {
+        worker.shutdownNow()
+    }
+
+    companion object {
+        /** 프로젝트 삭제가 남기는 `PURGED` 기록의 `detail`([kr.co.gscode.deployment.project.service.ProjectService.delete]) */
+        const val PROJECT_DELETION = "프로젝트 삭제"
+    }
+}

@@ -349,7 +349,12 @@ class ProjectService(
         lifecycle.purgeForProjectDeletion(app)
         thumbnailService.discard(app)
         app.dispose()
-        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,actor_id,detail) VALUES (?,'PURGED',?,'프로젝트 삭제')", projectId, memberId)
+        jdbc.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,actor_id,detail) VALUES (?,'PURGED',?,?)",
+            projectId,
+            memberId,
+            kr.co.gscode.deployment.appdb.PendingNamespaceCleanup.PROJECT_DELETION,
+        )
         accessCache.appsChanged()
     }
 
