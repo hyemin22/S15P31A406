@@ -84,7 +84,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
     @BeforeEach
     fun setup() {
-        jdbc.execute("TRUNCATE lifecycle_event, notification, app, template, member RESTART IDENTITY CASCADE")
+        jdbc.execute("TRUNCATE lifecycle_event, notification, publish_request, app, template, member RESTART IDENTITY CASCADE")
         ownerId =
             checkNotNull(
                 jdbc.queryForObject(
@@ -145,6 +145,29 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         executor().poll()
         assertEquals(2, calls)
         assertEquals(listOf("DISPOSE_STARTED", "DISPOSED", "PURGED"), events())
+    }
+
+    @Test
+    fun `공개 승인 전환 중이면 자원을 지우지 않고 실패로 닫는다`() {
+        jdbc.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+            appId,
+            ownerId,
+        )
+        starter.start(appId, Operation.DISPOSE, null, "삭제")
+        executor().poll()
+        assertEquals(0, calls)
+        assertEquals("STOPPED", jdbc.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, appId))
+        assertNull(states.findRunningOperation(appId))
+        assertEquals(
+            listOf("DISPOSE_FAILED", "CHECK_PROMOTION", "공개 승인한 앱 DB를 전환하는 중이라 삭제할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요"),
+            jdbc.queryForObject(
+                "SELECT ARRAY[event_type::text, failed_step, detail] FROM lifecycle_event WHERE app_id = ? ORDER BY lifecycle_event_id DESC LIMIT 1",
+                { rs, _ -> (rs.getArray(1).array as Array<*>).map { it as String } },
+                appId,
+            ),
+        )
     }
 
     @Test

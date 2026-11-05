@@ -25,12 +25,21 @@ class DisposeProcedure(
     override val operation = Operation.DISPOSE
     override val steps =
         listOf(
+            OperationStep("CHECK_PROMOTION", ::checkPromotion),
             OperationStep("DELETE_RESOURCES") { operation ->
                 log.callStep(operation, "앱 전용 리소스를 모두 삭제하지 못했습니다", { StepResult.Retry(it) }) {
                     deploymentRuntimeClient.purgeApp(operation.appId, operation.startedEventId)
                 }
             },
         )
+
+    /**
+     * 중단 앱을 공개 승인해 앱 DB를 전환하는 중(`PROMOTING`)이면 자원을 지우기 전에 실패로 닫는다(S15P31A406-525).
+     * 전환이 끝나면 앱이 다시 운영되므로 지우지 않아야 한다. 중단·재시작의 전환 확인과 같은 계약이다.
+     * 삭제 작업이 시작된 뒤에는 배포 플랫폼이 승인을 거절하므로 새 전환이 생기지 않는다.
+     */
+    private fun checkPromotion(operation: RunningOperation): StepResult =
+        if (appRuntimeRepository.findOpenReviewStatus(operation.appId) == PROMOTING) StepResult.Fail(PROMOTING_FAILURE) else StepResult.Next
 
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.DISPOSED)
@@ -45,5 +54,10 @@ class DisposeProcedure(
             NotificationRecipients(owners = listOf(app.owner)),
         )
         return Completion(purged = true)
+    }
+
+    private companion object {
+        const val PROMOTING = "PROMOTING"
+        const val PROMOTING_FAILURE = "공개 승인한 앱 DB를 전환하는 중이라 삭제할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요"
     }
 }

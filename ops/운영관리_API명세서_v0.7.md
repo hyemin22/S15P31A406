@@ -313,7 +313,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | --- | --- |
 | 중단 | `CANCEL_REVIEW` · `CONFIRM_TARGET` · `PRECHECK` |
 | 중단 복구 | `CHECK_PROMOTION` · `RESTORE_DATA` · `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
-| 영구 삭제 | `DELETE_RESOURCES` 실패 시 진행 중으로 재시도 |
+| 영구 삭제 | `CHECK_PROMOTION`(공개 승인 전환 중, S15P31A406-525). `DELETE_RESOURCES` 실패 시 진행 중으로 재시도 |
 | 백업 복구 | `PRECHECK` · `RESTORE_DATA` |
 
 지난 기록에는 중단의 `PRECHECK`·`BACKUP`·`STOP_SERVING`, 재시작의 `RESUME_SERVING`, 보관의 `DELETE_RESOURCES`, 보관 복구의 `REDEPLOY` 등, 비활성화의 `DELETE_RESOURCES`·`TAG_BACKUP`이 남아 있을 수 있습니다. 서빙 전환·재개 단계는 인증 서버가 맡아 없앴습니다(S15P31A406-237).
