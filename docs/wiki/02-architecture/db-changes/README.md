@@ -38,6 +38,7 @@
 | [0024](0024-2026-11-04-inquiry-attachment.md) | 2026-11-04 | 문의 첨부(`inquiry_attachment`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-04 `db-init.sh --seed`, 정예준, 0022 다음 · 0023 미적용) |
 | [0025](0025-2026-11-04-publish-review-results.md) | 2026-11-04 | 공개 요청 보안 검사 결과(`publish_request.trivy_result`, `publish_request.rag_result`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-04 `db-init.sh --seed`, 정예준, 0024 다음 · 0023 미적용) |
 | [0026](0026-2026-11-04-lifecycle-safety-and-collection-health.md) | 2026-11-04 | 수집 점검·앱 DB 복구 상태와 Lifecycle 안전성 | 운영 관리(확정 필요) | 📅 미적용 |
+| [0027](0027-2026-11-05-collection-gap-anchor.md) | 2026-11-05 | 수집 공백 판정이 범위 직전 점검을 기준점으로 읽음(`ops_access_collection_gaps`) | 나건우 (raddu) | 📅 미적용(0026과 함께) |
 
 ## 작성 규칙
 
