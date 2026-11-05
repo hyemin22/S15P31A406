@@ -397,6 +397,8 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE). 자기 앱의 검증 잡이 끝나면 다른 검증을 기다리지 않고 바로 시작합니다. master에서는 Dockerfile 검사 잡(`image-*`)을 돌리지 않습니다(S15P31A406-477).
 3. **deploy**: verify·release가 모두 성공한 뒤에만, 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
 
+플랫폼 이미지 저장소는 수명 주기 정책으로 저장소마다 최근 10개만 남깁니다(`ecr.tf`, 변수 `platform_ecr_keep_images`, S15P31A406-519). 운영은 저장소마다 가장 최근 이미지를 쓰므로 운영 중인 이미지와 그 전 릴리스 9개가 남습니다. 롤백은 배포 정의 저장소 `platform/values.yaml`의 태그를 이 안의 태그로 되돌립니다. 그보다 오래된 태그로는 되돌릴 수 없고, 이미지를 다시 만들어야 합니다.
+
 Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
 
 | 변수 | 값 | 마스킹 |
@@ -785,7 +787,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 > 운영 상태(2026-11-03): 1~3을 마쳤습니다. 릴리스(!379) 뒤 소급 적용을 실행했을 때 승인 요청 12건 모두 이미 태그가 있었습니다(새 배포 플랫폼의 재시도가 먼저 붙임).
 
-배포 플랫폼은 공개 승인한 ECR 산출물에 `release-{공개 요청 ID}` 태그를 붙입니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md) 흐름 5). ECR 수명 주기 정책([`ecr.tf`](../../../infra/terraform/platform/ecr.tf))은 이 태그가 붙은 이미지를 지우지 않으므로, 확인용 배포가 30번을 넘어도 롤백(DEP-12·13)할 버전이 남습니다. 이 기능 전에 승인한 요청에는 태그가 없으므로 한 번 소급해 붙입니다.
+배포 플랫폼은 공개 승인한 ECR 산출물에 `release-{공개 요청 ID}` 태그를 붙입니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md) 흐름 5). 앱 저장소의 ECR 수명 주기 정책([`ecr.tf`](../../../infra/terraform/platform/ecr.tf), 최근 30개 보관)은 이 태그가 붙은 이미지를 지우지 않으므로, 확인용 배포가 30번을 넘어도 롤백(DEP-12·13)할 버전이 남습니다. 이 기능 전에 승인한 요청에는 태그가 없으므로 한 번 소급해 붙입니다.
 
 1. **권한**: 배포 플랫폼 역할(`module.s3_pod_identity["guides"]`)의 정책 `app-db`에 앱 저장소(`apps/*`)의 `ecr:BatchGetImage`·`ecr:PutImage`가 있어야 합니다([`app-db.tf`](../../../infra/terraform/platform/app-db.tf)의 `ProtectAndDeleteAppImages`). 운영에 이미 있는지 먼저 봅니다. 없으면 그 정책만 적용합니다.
 
@@ -905,7 +907,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
 - 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
-- ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445).
+- 앱 저장소의 ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445). 플랫폼 저장소(최근 10개 보관)는 운영 중인 태그가 저장소마다 가장 최근 이미지임을 2026-11-05에 확인했습니다(S15P31A406-519).
 
 ## 12. 문제 해결
 
