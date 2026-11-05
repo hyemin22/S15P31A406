@@ -13,6 +13,7 @@ import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.health.service.HealthCheckProperties
 import kr.co.gscode.management.health.service.HealthCheckScheduler
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -26,7 +27,6 @@ import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * 헬스체크(기능 명세서 9.1.4)와 장애·복구 알림(9.1.5)을 실제 PostgreSQL과 로컬 HTTP 서버(가짜 앱 백엔드)로 검증합니다.
@@ -199,10 +199,8 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
             checkNotNull(jdbcTemplate.dataSource).connection.use { other ->
                 other.autoCommit = false
                 other.createStatement().use { it.execute("SELECT 1 FROM app WHERE app_id = $appId FOR UPDATE") }
-                val started = System.nanoTime()
-                scheduler().checkAll()
-                // 잠금을 기다렸다면 잠금을 푼 뒤에야 끝난다.
-                assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(5))
+                // 잠금을 기다리면 잠금을 풀 때까지 끝나지 않으므로 시간 안에 끝나지 않으면 실패한다.
+                assertTimeoutPreemptively(Duration.ofSeconds(10)) { scheduler().checkAll() }
                 assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
                 other.rollback()
             }
