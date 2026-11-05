@@ -40,6 +40,8 @@ const COMMENT_MAX_LENGTH = 2000
 const ALREADY_DECIDED = 'ERR-APR-01'
 // 보안 검사 결과가 나오기 전이거나 검사하지 못한 요청을 승인하면 받는 오류 코드(409)
 const SECURITY_REVIEW_NOT_READY = 'ERR-APR-03'
+// 보안 검사(Trivy)가 실패 기준에 해당하는 요청을 승인하면 받는 오류 코드(409)
+const SECURITY_SCAN_FAILED = 'ERR-APR-05'
 
 const detail = ref<ApprovalDetail | null>(null)
 const loaded = ref(false)
@@ -84,7 +86,7 @@ const title = computed(() =>
   detail.value ? `${detail.value.projectName} ${imageVersion(detail.value.imageName)}` : '',
 )
 
-/** 보안 검사 결과가 나오기 전이거나 검사하지 못해 승인할 수 없는 까닭(ADR 0047). 보완 요청은 막지 않습니다. */
+/** 보안 검사 결과가 나오기 전이거나 검사하지 못했거나 Trivy가 실패 기준에 해당해 승인할 수 없는 까닭(ADR 0047). 보완 요청은 막지 않습니다. */
 const approvalBlockReason = computed(() =>
   detail.value?.approvalBlock ? APPROVAL_BLOCK_REASONS[detail.value.approvalBlock] : '',
 )
@@ -166,7 +168,11 @@ async function submit(decision: ReviewDecision) {
       errorMessage.value = SAVE_FAILED
       return
     }
-    if (error.code === ALREADY_DECIDED || error.code === SECURITY_REVIEW_NOT_READY) {
+    if (
+      error.code === ALREADY_DECIDED ||
+      error.code === SECURITY_REVIEW_NOT_READY ||
+      error.code === SECURITY_SCAN_FAILED
+    ) {
       // 다른 승인자가 먼저 판정했거나 보안 검사 결과가 바뀌었습니다. 상세를 다시 불러와 보여 줍니다.
       await reload(publishRequestId)
     }

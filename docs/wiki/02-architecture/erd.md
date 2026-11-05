@@ -245,7 +245,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 #### 공개 요청 보안 검사 결과
 
-공개 요청(DEP-02)마다 Trivy 취약점 검사와 거버넌스 RAG 기획서 검사 결과를 JSON으로 남깁니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 5, [0025](db-changes/0025-2026-11-04-publish-review-results.md)). 결과는 공개 요청을 막지 않고 승인자가 승인 상세(APR-02)에서 봅니다. 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN`·`FAIL`이고, RAG가 켜져 있으면 `rag_result`가 있을 때만 받습니다.
+공개 요청(DEP-02)마다 Trivy 취약점 검사와 거버넌스 RAG 기획서 검사 결과를 JSON으로 남깁니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 5, [0025](db-changes/0025-2026-11-04-publish-review-results.md)). 결과는 공개 요청을 막지 않고 승인자가 승인 상세(APR-02)에서 봅니다. 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN`이고, RAG가 켜져 있으면 `rag_result`가 있을 때만 받습니다(Trivy `FAIL`은 승인하지 않음, S15P31A406-522).
 
 | 컬럼 | 비어 있으면 | 모양 |
 | --- | --- | --- |

@@ -128,10 +128,7 @@ class AppLifecycleService(
                 ) == true
             if (!referenced) gitLab.deleteProject(path)
         }
-        val images =
-            jdbc.queryForList("SELECT image_name FROM publish_request WHERE app_id = ?", String::class.java, appId) +
-                listOfNotNull(app.developImageName, app.deployImageName)
-        purgeResources.removeArtifacts(appId, images.filterNotNull())
+        purgeResources.removeArtifacts(appId, purgeResources.imagesOf(app))
         purgeResources.removeFiles(appId, app.pipelineJobName)
     }
 

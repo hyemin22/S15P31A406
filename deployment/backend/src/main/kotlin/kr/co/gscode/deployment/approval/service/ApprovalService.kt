@@ -101,7 +101,7 @@ class ApprovalService(
      * 승인은 판정을 PROMOTING(승인됨·반영 중)으로 기록하고 바로 돌려주며(APR-03 202), 실제 반영은 커밋된 뒤 별도 스레드가 합니다.
      * 배포 정의 저장소 커밋이 하나에 몇 초씩 걸려, 기다리면 승인 요청이 화면의 제한 시간을 넘기기 때문입니다.
      * 승인은 공개 요청 보안 검사(Trivy·거버넌스 RAG) 결과가 나온 뒤에만 받습니다(ERR-APR-03, [SecurityScanService.requireReviewResults], ADR 0047 결정 4).
-     * 결과가 `FAIL`이어도 승인할 수 있고, 보완 요청은 결과와 관계없이 받습니다. 보완 요청은 바로 끝나므로 CHANGE_REQUIRED를 돌려줍니다.
+     * Trivy가 실패 기준에 해당(`FAIL`)하면 승인하지 않고(ERR-APR-05), RAG가 `FAIL`인 것은 승인할 수 있습니다. 보완 요청은 결과와 관계없이 받습니다. 보완 요청은 바로 끝나므로 CHANGE_REQUIRED를 돌려줍니다.
      * 판정 결과는 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]). 승인은 반영을 마칠 때 알립니다.
      *
      * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 반영합니다. 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록한 뒤,

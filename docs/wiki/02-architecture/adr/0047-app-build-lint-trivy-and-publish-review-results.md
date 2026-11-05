@@ -3,7 +3,7 @@
 - 상태: 제안 (판정 원칙·검사 시점·결과 저장·세부 기준은 2026-11-04 팀 합의, 리뷰 뒤 채택)
 - 날짜: 2026-11-04
 - 결정자: 정예준, 팀 논의
-- 관련: S15P31A406-505(설계), S15P31A406-76(구현), 거버넌스 RAG S15P31A406-489, [ADR 0044](0044-governance-rag-plan-review-local-embedding.md)(결정 1·2 일부 변경), [ADR 0040](0040-rules-from-git-separate-from-jenkins.md), [ADR 0011](0011-promote-dev-pod-on-approval.md), [ADR 0013](0013-ci-disposable-build-containers.md), [ADR 0029](0029-thumbnail-capture-token-playwright.md), 개발 규칙 G-01·G-07·G-08·G-15
+- 관련: S15P31A406-505(설계), S15P31A406-76(구현), S15P31A406-522(2026-11-05 결정 2·4 변경: Trivy `FAIL`이면 승인하지 않음), 거버넌스 RAG S15P31A406-489, [ADR 0044](0044-governance-rag-plan-review-local-embedding.md)(결정 1·2 일부 변경), [ADR 0040](0040-rules-from-git-separate-from-jenkins.md), [ADR 0011](0011-promote-dev-pod-on-approval.md), [ADR 0013](0013-ci-disposable-build-containers.md), [ADR 0029](0029-thumbnail-capture-token-playwright.md), 개발 규칙 G-01·G-07·G-08·G-15
 
 ## 배경
 
@@ -62,7 +62,7 @@
 
 - 공개 요청(DEP-02)을 저장한 뒤 배포 플랫폼이 새 Jenkins Job(`gscode-security-scan`)을 실행한다. 썸네일 Job(ADR 0029)처럼 앱 Job과 따로이고, 공개할 이미지(`publish_request.image_name`)와 그 커밋의 의존성 잠금 파일을 결정 1과 같은 기준으로 검사한다. Lint와 비밀정보 검사는 다시 하지 않는다(코드가 확인용 배포 때와 같다).
 - 결과는 새 웹훅(HOOK-05)으로 받아 `publish_request.trivy_result`에 기록한다. 컬럼이 비어 있으면(`NULL`) 검사 중이고, 검사 중이라는 상태(`RUNNING`)를 따로 저장하지 않는다. 결과는 컬럼이 비어 있을 때만 기록해 먼저 온 결과가 남는다. 검사 실행마다 새 `SCAN_ID`를 Job에 넘기고 결과와 함께 저장하지만, 로그·추적에만 쓰고 결과를 거르는 데 쓰지 않는다.
-- 이 검사는 공개 요청을 막지 않는다. 확인용 배포 뒤 새로 알려져 실패 기준에 해당하는 취약점이 있으면 승인 상세에서 눈에 띄게 보여 주고, 승인자가 보완 요청할지 정한다.
+- 이 검사는 공개 요청을 막지 않는다. 확인용 배포 뒤 새로 알려져 실패 기준에 해당하는 취약점이 있으면 승인 상세에서 눈에 띄게 보여 주고, 그 요청은 승인할 수 없다(결정 4). 승인자는 보완 요청으로 돌려보내고, 요청자는 요청을 취소(DEP-05)하고 의존성을 올려 확인용 배포부터 다시 한다(2026-11-05 변경, S15P31A406-522).
 - Job 실행 호출이 실패하면 바로 `ERROR`(검사를 시작하지 못함)로 기록한다. Job은 어떤 이유로 실패하든 가능한 한 `ERROR` 결과를 보낸다. 시간 제한은 두지 않는다. 결과가 오지 않으면 검사 중으로 남는다.
 - `ERROR`는 시스템 문제이므로 승인할 수 없다(결정 4). 시스템을 고친 뒤 승인 상세의 「보안 검사 다시 하기」(APR-06, 승인자)로 결과를 비우고 Trivy Job을 다시 실행해 결과를 받는다. 결과가 없거나(검사 중) `ERROR`일 때만 받고, 결과(`PASS`·`WARN`·`FAIL`)가 있으면 거절한다.
 
@@ -77,9 +77,10 @@
 
 ### 4. 승인은 Trivy와 거버넌스 RAG 결과가 모두 나온 뒤에만 한다
 
-- 배포 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN`·`FAIL` 중 하나이고, RAG가 켜져 있으면 `rag_result`가 있을 때만 받는다. 결과가 없거나(검사 중) `ERROR`면 ERR-APR-03(409)으로 거절한다. 결과가 `FAIL`이어도 결과가 있으면 승인할 수 있다.
+- 배포 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN` 중 하나이고, RAG가 켜져 있으면 `rag_result`가 있을 때만 받는다. 결과가 없거나(검사 중) `ERROR`면 ERR-APR-03(409), Trivy가 `FAIL`이면 ERR-APR-05(409)로 거절한다. RAG 결과가 `FAIL`인 것은 승인할 수 있다(결정 3).
+- Trivy `FAIL`을 막는 까닭(2026-11-05 변경, S15P31A406-522): `FAIL`은 확인용 배포라면 빌드를 실패시켰을 기준(고칠 버전이 있는 Critical·High)이라 현업자가 버전을 올려 고칠 수 있다. 공개 시점에 새로 알려졌다는 이유로 승인자 판단에 맡기면 확인용 배포보다 운영 공개의 기준이 느슨해진다. RAG `FAIL`은 법률 검토·동의서처럼 사람이 판단할 여지가 있어 지금처럼 승인자에게 맡긴다.
 - 보완 요청(APR-04)은 결과와 관계없이 받는다. 결과를 기다리지 않고 돌려보낼 수 있어야 하기 때문이다.
-- 승인 상세는 결과가 나오기 전과 `ERROR`일 때 승인 버튼을 막고 이유를 보여 준다. `ERROR`이면 「보안 검사 다시 하기」를 보여 준다.
+- 승인 상세는 결과가 나오기 전, `ERROR`, Trivy `FAIL`일 때 승인 버튼을 막고 이유를 보여 준다(`approvalBlock`의 `TRIVY_RUNNING`·`TRIVY_ERROR`·`RAG_MISSING`·`TRIVY_FAIL`). `ERROR`이면 「보안 검사 다시 하기」를 보여 주고, `FAIL`은 다시 검사해도 같으므로 보완 요청을 안내한다. 결과가 빠진 것을 먼저 알리도록 RAG 결과가 없으면 Trivy가 `FAIL`이어도 `RAG_MISSING`을 준다.
 - RAG가 꺼진 환경(로컬 등)에서는 `rag_result`가 비어 있고 승인 조건에서 뺀다. 운영에서는 판정 LLM을 붙인 뒤 RAG를 켠다(ADR 0044).
 - 이 결정 전에 만들어진 심사 중 요청은 두 컬럼이 비어 있어 검사 중으로 보인다. 승인자가 「보안 검사 다시 하기」로 Trivy 결과를 받고, RAG가 켜져 있으면 같은 요청에서 기획서도 다시 판정해 결과를 남긴 뒤 승인한다(RAG를 켜기 전에 들어온 요청도 같다).
 
@@ -102,7 +103,9 @@
   "findings": [
     { "id": "CVE-2026-0001", "severity": "HIGH", "target": "frontend/package-lock.json",
       "package": "example-lib", "installedVersion": "1.2.0", "fixedVersion": null,
-      "title": "취약점 제목", "blocking": false }
+      "title": "취약점 제목",
+      "description": "취약점 설명",  // 500자까지. S15P31A406-521에 더함(그 전 결과에는 없음)
+      "blocking": false }
   ],
   "buildUrl": "Jenkins 빌드 주소",
   "error": null                // ERROR의 이유
@@ -127,10 +130,10 @@
 ## 영향
 
 - **Jenkins**: 앱 파이프라인에 Lint·Security Scan 단계를 더하고 Verify에 비밀정보 검사를 더한다. Trivy 이미지와 캐시 볼륨, 새 Job(`gscode-security-scan`)이 늘어난다. Jenkins 이미지를 다시 배포해야 반영된다(ADR 0040).
-- **배포 백엔드**: `PipelineReport`·DEP-06·DEP-09가 새 단계와 `warnings`를 읽는다. DEP-02는 RAG `FAIL`을 거절하지 않고 결과를 저장한 뒤 Trivy Job을 실행한다. 새 웹훅(HOOK-05)으로 Trivy 결과를 받는다(먼저 온 결과가 남음). APR-02가 두 결과를 돌려주고, APR-03은 결과가 나오기 전과 `ERROR`일 때 거절한다(ERR-APR-03). 「보안 검사 다시 하기」(APR-06)를 더한다. API 명세와 MCP 설명(`request_release_deploy`)을 함께 고친다.
-- **포털**: 승인 상세에 「보안 검사(Trivy)」와 「거버넌스 보안 검사」 결과를 보여 주고, 실패 기준 해당·RAG `FAIL`을 눈에 띄게 표시한다. 결과가 나오기 전과 `ERROR`일 때는 승인 버튼을 막는다. 요청자 화면은 요청 뒤 결과를 안내한다.
+- **배포 백엔드**: `PipelineReport`·DEP-06·DEP-09가 새 단계와 `warnings`를 읽는다. DEP-02는 RAG `FAIL`을 거절하지 않고 결과를 저장한 뒤 Trivy Job을 실행한다. 새 웹훅(HOOK-05)으로 Trivy 결과를 받는다(먼저 온 결과가 남음). APR-02가 두 결과를 돌려주고, APR-03은 결과가 나오기 전과 `ERROR`일 때(ERR-APR-03), Trivy `FAIL`일 때(ERR-APR-05) 거절한다. 「보안 검사 다시 하기」(APR-06)를 더한다. API 명세와 MCP 설명(`request_release_deploy`)을 함께 고친다.
+- **포털**: 승인 상세에 「보안 검사(Trivy)」와 「거버넌스 보안 검사」 결과를 보여 주고, 실패 기준 해당·RAG `FAIL`을 눈에 띄게 표시한다. 결과가 나오기 전과 `ERROR`, Trivy `FAIL`일 때는 승인 버튼을 막는다. 요청자 화면은 요청 뒤 결과를 안내하고, Trivy `FAIL`이면 승인받을 수 없으니 취소하고 고쳐 다시 요청하라고 알린다.
 - **Lint 설정 보호**: 템플릿 버전별 Lint 설정 내용을 Jenkins가 알고 있어야 한다. 템플릿의 Lint 설정을 바꾸면 `infra/jenkins`의 허용 목록도 함께 고친다.
 - **gscode-deploy 스킬**: RAG `FAIL`을 공개 요청 실패가 아니라 「승인자가 함께 볼 항목」으로 안내하고, 확인용 배포 실패 중 Lint·Trivy 실패를 규칙 ID로 고치게 한다.
 - **문서**: [가드레일 설계 「검사」](../guardrail-design.md#검사-checks), [API 명세 공개 요청 보안 검사](../api-spec.md#공개-요청-보안-검사-dep-02-s15p31a406-489), [ERD](../erd.md), [화면 SEC-01·승인 상세](../../01-project/screens.md)를 구현과 함께 고친다.
 - 빌드 시간이 Lint와 Trivy만큼 늘어난다. 취약점 DB 갱신에 외부 네트워크(취약점 DB 배포처)가 필요하다.
-- 확인용 배포 뒤 새로 알려진 취약점이 있어도 공개를 자동으로 막지 않는다. 그 판단은 승인자가 한다.
+- 확인용 배포 뒤 새로 알려진 취약점이 있어도 공개 요청 자체는 받는다. 다만 실패 기준에 해당하면 승인할 수 없어, 요청자가 고쳐 다시 요청해야 공개된다(S15P31A406-522).

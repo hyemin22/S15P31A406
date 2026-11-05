@@ -48,8 +48,9 @@ class SecurityScanService(
     private val writes = TransactionTemplate(transactionManager)
 
     /**
-     * 승인할 수 없는 까닭입니다. Trivy 결과가 `PASS`·`WARN`·`FAIL`이고, RAG가 켜져 있으면 RAG 결과도 있을 때 null입니다.
-     * 결과가 `FAIL`이어도 결과가 있으면 승인할 수 있습니다(승인자가 판단).
+     * 승인할 수 없는 까닭입니다. Trivy 결과가 `PASS`·`WARN`이고, RAG가 켜져 있으면 RAG 결과도 있을 때 null입니다.
+     * Trivy가 `FAIL`(실패 기준 해당)이면 승인할 수 없습니다. 빠진 결과를 먼저 알리도록 RAG 결과가 없는 것을 `FAIL`보다 앞에 둡니다.
+     * RAG 결과가 `FAIL`인 것은 막지 않습니다(승인자가 근거를 보고 판단, ADR 0047 결정 2).
      */
     fun approvalBlock(request: PublishRequest): ApprovalBlock? {
         val trivy = request.trivyResult
@@ -57,15 +58,21 @@ class SecurityScanService(
             trivy == null -> ApprovalBlock.TRIVY_RUNNING
             !trivy.hasResult -> ApprovalBlock.TRIVY_ERROR
             publishSecurityCheck.isEnabled && request.ragResult == null -> ApprovalBlock.RAG_MISSING
+            trivy.status == TrivyStatus.FAIL -> ApprovalBlock.TRIVY_FAIL
             else -> null
         }
     }
 
-    /** APR-03. 결과가 나오기 전이거나 검사하지 못했으면 ERR-APR-03(409)입니다. 보완 요청(APR-04)은 막지 않습니다. */
+    /**
+     * APR-03. 결과가 나오기 전이거나 검사하지 못했으면 ERR-APR-03(409), Trivy가 실패 기준에 해당하면 ERR-APR-05(409)입니다.
+     * 보완 요청(APR-04)은 막지 않습니다.
+     */
     fun requireReviewResults(request: PublishRequest) {
         val block = approvalBlock(request) ?: return
-        log.info("보안 검사 결과가 없어 승인하지 않습니다. publishRequestId={} block={}", request.id, block)
-        throw BusinessException(ErrorCode.SECURITY_REVIEW_NOT_READY)
+        log.info("보안 검사 결과로 승인하지 않습니다. publishRequestId={} block={}", request.id, block)
+        throw BusinessException(
+            if (block == ApprovalBlock.TRIVY_FAIL) ErrorCode.SECURITY_SCAN_FAILED else ErrorCode.SECURITY_REVIEW_NOT_READY,
+        )
     }
 
     /**

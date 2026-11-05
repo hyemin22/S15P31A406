@@ -149,8 +149,10 @@ describe('ApprovalReviewView 보안 검사', () => {
     wrapper.unmount()
   })
 
-  it('실패 기준에 해당하는 취약점과 RAG FAIL 기능을 눈에 띄게 보여 주고, 결과가 있으면 승인할 수 있다', async () => {
-    stubApi([{ ...PENDING, trivyResult: TRIVY_FAIL, ragResult: RAG_FAIL, approvalBlock: null }])
+  it('실패 기준에 해당하는 취약점과 RAG FAIL 기능을 눈에 띄게 보여 주고, Trivy가 실패 기준에 해당하면 승인 버튼을 막는다', async () => {
+    const fetchMock = stubApi([
+      { ...PENDING, trivyResult: TRIVY_FAIL, ragResult: RAG_FAIL, approvalBlock: 'TRIVY_FAIL' },
+    ])
     const wrapper = await mountReview()
 
     const trivy = wrapper.find('[data-testid="trivy-result"]')
@@ -176,10 +178,37 @@ describe('ApprovalReviewView 보안 검사', () => {
     expect(rag.text()).toContain('개인정보 처리 지침 - 내려받기 (governance/privacy.md)')
     expect(rag.text()).toContain('통과한 기능: 판매 차트')
 
+    expect(wrapper.get('[data-testid="approval-block-reason"]').text()).toBe(
+      '보안 검사(Trivy)에서 실패 기준에 해당하는 취약점이 나와 승인할 수 없습니다. 보완 요청으로 버전을 올리게 해 주세요.',
+    )
+    const approve = wrapper.findAll('button').find((b) => b.text() === '승인')!
+    expect(approve.attributes('aria-disabled')).toBe('true')
+    await approve.trigger('click')
+    await flushPromises()
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/approvals/101/approve', expect.anything())
+    const requestChanges = wrapper.findAll('button').find((b) => b.text() === '보완 요청')!
+    expect(requestChanges.attributes('disabled')).toBeUndefined()
+    // 다시 검사해도 같은 결과라 「보안 검사 다시 하기」를 두지 않습니다.
+    expect(wrapper.findAll('button').some((b) => b.text() === '보안 검사 다시 하기')).toBe(false)
+    expect(wrapper.text()).toContain('실패 기준 해당')
+    expect(wrapper.text()).toContain('확인 필요')
+    wrapper.unmount()
+  })
+
+  it('RAG가 FAIL이어도 Trivy가 실패 기준에 해당하지 않으면 승인할 수 있다', async () => {
+    stubApi([
+      {
+        ...PENDING,
+        trivyResult: { ...TRIVY_FAIL, status: 'WARN', findings: [] },
+        ragResult: RAG_FAIL,
+        approvalBlock: null,
+      },
+    ])
+    const wrapper = await mountReview()
+
     expect(wrapper.find('[data-testid="approval-block-reason"]').exists()).toBe(false)
     const approve = wrapper.findAll('button').find((b) => b.text() === '승인')!
     expect(approve.attributes('aria-disabled')).toBeUndefined()
-    expect(wrapper.text()).toContain('실패 기준 해당')
     expect(wrapper.text()).toContain('확인 필요')
   })
 
