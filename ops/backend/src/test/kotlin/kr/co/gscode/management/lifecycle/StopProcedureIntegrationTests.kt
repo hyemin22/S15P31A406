@@ -481,8 +481,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             projectId: Long,
             operationId: Long,
         ) {
-            if (failing.any("precheck rejected"::startsWith)) throw DeploymentRejectedException(PRECHECK_REJECTED)
-            if (failing.any("precheck"::startsWith)) error("precheck 실패")
+            if ("precheck rejected" in failing) throw DeploymentRejectedException(PRECHECK_REJECTED)
+            if ("precheck" in failing) error("precheck 실패")
         }
 
         override fun quiesceApp(
