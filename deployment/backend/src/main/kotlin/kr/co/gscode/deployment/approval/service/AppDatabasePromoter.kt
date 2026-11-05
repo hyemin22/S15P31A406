@@ -102,29 +102,11 @@ class AppDatabasePromoter(
     /** 작업을 별도 스레드에서 돌립니다. 테스트는 작업을 모았다가 직접 실행하도록 바꿉니다. */
     var dispatch: (Runnable) -> Unit = { executor.execute(it) }
 
-    /** DB 선택을 제거해 테스트 DB를 그대로 공개하는 우회 경로를 막는다. */
-    fun validateSelection(request: PublishRequest) {
-        if (!appDatabaseService.isEnabled ||
-            request.app.type != AppType.FE_BE ||
-            request.requestedDataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)
-        ) {
-            return
-        }
-        val appId = checkNotNull(request.app.id)
-        val usesDatabase =
-            appDatabaseRepository.findActive(appId, AppDbEnv.PROD) != null ||
-                appDatabaseRepository.findActive(appId, AppDbEnv.DEV) != null
-        if (usesDatabase) {
-            throw BusinessException(
-                ErrorCode.INVALID_REQUEST,
-                listOf(
-                    kr.co.gscode.deployment.global.error.ErrorResponse
-                        .FieldError("dataSourceIds", "기존 앱 DB 데이터를 보존하려면 앱 전용 DB 선택을 유지해야 합니다."),
-                ),
-            )
-        }
-    }
-
+    /**
+     * 이 요청의 승인이 비동기 전환인지입니다. 기능 플래그가 켜져 있고, 백엔드가 있는 앱이 「앱 전용 DB」를 요청했을 때입니다.
+     * 다만 지금 공개된 버전과 같은 버전의 요청은 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 쓰므로 전환하지 않습니다(S15P31A406-423, 데이터 유실 방지).
+     * 쓰고 있는 공개 DB가 없으면(같은 버전으로 앱 DB를 처음 요청) 공개 DB를 만들어야 하므로 전환합니다.
+     */
     fun applies(request: PublishRequest): Boolean =
         appDatabaseService.isEnabled &&
             request.app.type == AppType.FE_BE &&
@@ -276,6 +258,7 @@ class AppDatabasePromoter(
         }
     }
 
+    /** 멈춘 전환 하나를 이어 가거나 실패로 끝냅니다. 테스트가 직접 부릅니다. */
     fun resume(publishRequestId: Long) {
         val target = load(publishRequestId) ?: return
         log.warn("멈춘 공개 승인 전환을 정리합니다. publishRequestId={} step={}", publishRequestId, target.step)

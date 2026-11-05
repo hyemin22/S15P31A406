@@ -134,7 +134,6 @@ class ApprovalService(
         if (decision == ReviewDecision.APPROVE) securityScanService.requireReviewResults(request)
         if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)
 
-        if (decision == ReviewDecision.APPROVE) appDatabasePromoter.validateSelection(request)
         val decidedAt = OffsetDateTime.now()
         if (decision == ReviewDecision.APPROVE) {
             if (appDatabasePromoter.applies(request)) {
