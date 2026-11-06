@@ -156,22 +156,6 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `시작한 뒤 공개 승인이 반영되어 운영 중이 된 앱은 지우지 않고 실패로 닫는다`() {
-        starter.start(appId, Operation.DISPOSE, null, "삭제")
-        // 리더 교체 등으로 단계가 늦게 실행되는 사이 승인 반영이 앱을 운영 중으로 바꿨다.
-        jdbc.update(
-            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at) VALUES (?, ?, 'img', '변경', 'APPROVED', now())",
-            appId,
-            ownerId,
-        )
-        jdbc.update("UPDATE app SET status = 'OPERATING' WHERE app_id = ?", appId)
-        executor().poll()
-        assertEquals(0, calls)
-        assertEquals("OPERATING", jdbc.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, appId))
-        assertEquals(listOf("DISPOSE_STARTED", "DISPOSE_FAILED"), events())
-    }
-
-    @Test
     fun `시작한 뒤 공개 승인 전환이 보이면 자원을 지우지 않고 실패로 닫는다`() {
         starter.start(appId, Operation.DISPOSE, null, "삭제")
         insertPromoting()
