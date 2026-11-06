@@ -174,13 +174,19 @@ class RestartProcedure(
         operationId: Long,
     ): StepResult {
         if (app.hasExecution) {
-            for (env in app.environments) {
-                try {
-                    deploymentRuntimeClient.setExecution(app.appId, env, running = false, operationId)
-                } catch (e: Exception) {
-                    log.error("재시작 실패 뒤 실행을 다시 멈추지 못했습니다. appId={}, env={}", app.appId, env, e)
+            val running =
+                app.environments.filter { env ->
+                    try {
+                        deploymentRuntimeClient.setExecution(app.appId, env, running = false, operationId)
+                        false
+                    } catch (e: Exception) {
+                        log.error("재시작 실패 뒤 실행을 다시 멈추지 못했습니다. appId={}, env={}", app.appId, env, e)
+                        true
+                    }
                 }
-            }
+            // 실행을 멈추지 못한 채 실패로 닫으면 중단 상태인데 pod가 계속 돌며 앱 DB를 쓴다. 작업을 열어 두고 같은 단계를 다시 실행해
+            // 멈출 때까지 되돌리기를 다시 시도한다. 오래 이어지면 작업 지연 알림이 관리자에게 간다(9.3.10, S15P31A406-527).
+            if (running.isNotEmpty()) return StepResult.Retry("$detail. ${running.joinToString()} 환경의 실행을 다시 멈추지 못해 다시 시도합니다")
         }
         return StepResult.Fail(detail)
     }

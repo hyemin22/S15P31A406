@@ -458,6 +458,26 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `기동하지 못해 실행을 다시 멈추려다 실패하면 실패로 닫지 않고 멈출 때까지 다시 시도한다`() {
+            val appId = insertApp(prod = true)
+
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "UNHEALTHY")
+            failing += "execution PROD false"
+            pollAfter(Duration.ofSeconds(20))
+
+            // 실행이 켜진 채 중단 상태로 닫지 않는다.
+            assertEquals(listOf("execution PROD true"), calls)
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            failing.clear()
+            pollAfter(Duration.ofMinutes(2))
+
+            assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
         fun `기준 환경이 장애가 되면 실행을 다시 멈춘다`() {
             val appId = insertApp(prod = true)
 

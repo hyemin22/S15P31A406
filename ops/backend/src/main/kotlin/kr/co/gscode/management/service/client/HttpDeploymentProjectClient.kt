@@ -54,7 +54,10 @@ class HttpDeploymentProjectClient(
 
     private companion object {
         val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
-        val READ_TIMEOUT: Duration = Duration.ofSeconds(5)
+
+        // 배포 플랫폼은 앱 행을 잠근 채 GitLab 권한을 옮기고 커밋합니다. 짧게 끊으면 응답만 놓치고 담당자는 나중에 바뀌어
+        // 기록·알림이 빠지고 화면은 「그대로 두었습니다」라고 잘못 안내하므로 넉넉히 기다립니다(S15P31A406-527).
+        val READ_TIMEOUT: Duration = Duration.ofSeconds(30)
     }
 }
 

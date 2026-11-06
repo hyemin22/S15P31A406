@@ -108,8 +108,35 @@ class ExternalNotificationDispatcherTest {
         assertEquals(listOf(ChannelResult("FAKE", ChannelStatus.SENT, null)), dispatcher(teams, outlook, fake).sendOnce(message, "FAKE"))
     }
 
+    @Test
+    fun `재시도를 기다리는 동안 실행기를 잡지 않고 정한 간격 뒤에 다시 맡긴다`() {
+        val executor = CountingExecutor()
+        val scheduled = mutableListOf<Pair<Duration, () -> Unit>>()
+        val channel = RecordingChannel("TEAMS", failTimes = 1)
+        val dispatcher = ExternalNotificationDispatcher(listOf(channel), executor, properties) { delay, task -> scheduled += delay to task }
+
+        dispatcher.onNotificationSent(NotificationSentEvent(message))
+
+        // 첫 시도가 실패하면 기다리지 않고 돌아오고, 재시도는 예약만 해 둡니다.
+        assertEquals(1, executor.count)
+        assertEquals(1, channel.attempts)
+        assertEquals(listOf(properties.retry.delay), scheduled.map { it.first })
+        scheduled.single().second()
+        assertEquals(2, executor.count)
+        assertEquals(listOf(message), channel.sent)
+    }
+
+    @Test
+    fun `채널마다 따로 실행기에 맡긴다`() {
+        val executor = CountingExecutor()
+        ExternalNotificationDispatcher(listOf(RecordingChannel("TEAMS"), RecordingChannel("OUTLOOK")), executor, properties)
+            .onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(2, executor.count)
+    }
+
     private fun dispatcher(vararg channels: ExternalNotificationChannel) =
-        ExternalNotificationDispatcher(channels.toList(), SyncTaskExecutor(), properties)
+        ExternalNotificationDispatcher(channels.toList(), SyncTaskExecutor(), properties) { _, task -> task() }
 
     /** 받은 알림을 기록합니다. [failTimes]만큼 먼저 [failure]로 실패합니다. */
     private class RecordingChannel(
