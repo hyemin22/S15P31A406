@@ -66,3 +66,4 @@
 | [0049](0049-wsl-docker-local-runtime.md) | C# Tray를 철회하고 기존 도우미와 Docker Desktop·WSL2를 사용한다 | 사용자 요청으로 구현, MR·팀 검토 전 (S15P31A406-470) |
 | [0050](0050-desktop-app-prerequisites-without-cli.md) | Windows AI 준비는 데스크톱 앱을 기준으로 확인하고 독립 CLI 설치·탐지 의존성을 제거한다 | 채택 (S15P31A406-509) |
 | [0051](0051-lifecycle-safety-and-collection-health.md) | 접속 수집 정상 여부 분리와 Lifecycle 데이터 보존 | 사용자 요청으로 구현·운영 적용 전 |
+| [0052](0052-template-e2e-playwright.md) | 표준 템플릿의 E2E 테스트는 Playwright로 하고, 통합 테스트용 DB 환경은 템플릿에 더하지 않는다 | 💬 제안 (팀 검토 전, 0029의 Playwright 범위 확장) |
