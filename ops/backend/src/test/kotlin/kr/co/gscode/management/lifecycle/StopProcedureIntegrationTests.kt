@@ -21,6 +21,7 @@ import kr.co.gscode.management.lifecycle.service.LifecycleStateService
 import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
+import kr.co.gscode.management.lifecycle.service.StartResult
 import kr.co.gscode.management.lifecycle.service.StopProcedure
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
@@ -295,11 +296,24 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `공개 승인한 앱 DB를 전환하는 중이면 실행을 멈추거나 DB를 지우지 않고 실패로 닫는다`() {
+        fun `공개 승인을 반영하는 중이면 중단을 시작하지 않는다`() {
             val appId = insertApp(prod = true)
             insertPromotingReview(appId)
 
-            stop(appId)
+            assertEquals(StartResult.Promoting, operationStarter.start(appId, Operation.STOP, adminId, "미사용"))
+
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+            assertEquals(emptyList<String>(), calls)
+        }
+
+        @Test
+        fun `시작한 뒤 공개 승인 전환이 보이면 실행을 멈추거나 DB를 지우지 않고 실패로 닫는다`() {
+            val appId = insertApp(prod = true)
+            operationStarter.start(appId, Operation.STOP, adminId, "미사용")
+            // 리더가 바뀌어 다시 실행하는 등 시작 뒤에 전환이 보이는 경우에도 단계가 막는다.
+            insertPromotingReview(appId)
+
+            executor().poll()
 
             assertEquals(emptyList<String>(), calls)
             assertFailed(appId, "CANCEL_REVIEW", "공개 승인한 앱 DB를 전환하는 중이라 중단할 수 없습니다. 전환이 끝난 뒤 다시 중단하세요")

@@ -148,14 +148,17 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `공개 승인 전환 중이면 자원을 지우지 않고 실패로 닫는다`() {
-        jdbc.update(
-            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
-                "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
-            appId,
-            ownerId,
-        )
+    fun `공개 승인을 반영하는 중이면 삭제를 시작하지 않는다`() {
+        insertPromoting()
+        assertEquals(StartResult.Promoting, starter.start(appId, Operation.DISPOSE, null, "삭제"))
+        assertNull(states.findRunningOperation(appId))
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `시작한 뒤 공개 승인 전환이 보이면 자원을 지우지 않고 실패로 닫는다`() {
         starter.start(appId, Operation.DISPOSE, null, "삭제")
+        insertPromoting()
         executor().poll()
         assertEquals(0, calls)
         assertEquals("STOPPED", jdbc.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, appId))
@@ -175,6 +178,15 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         starter.start(appId, Operation.DISPOSE, null, "삭제")
         assertIs<StartResult.Busy>(starter.start(appId, Operation.RESTART, null, null))
         assertEquals(0, calls)
+    }
+
+    private fun insertPromoting() {
+        jdbc.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+            appId,
+            ownerId,
+        )
     }
 
     private fun executor() =

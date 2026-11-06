@@ -138,6 +138,10 @@ describe('ProjectTransferView', () => {
     expect(wrapper.find('#app-domain-status').text()).toBe('지금 서비스 주소를 그대로 씁니다.')
     expect((wrapper.find('#template-1').element as HTMLInputElement).checked).toBe(true)
     expect(wrapper.text()).toContain('지금 운영 중인 앱입니다')
+    // 이관은 이전 앱의 앱 DB 데이터를 옮기지 않고 지우므로 미리 알린다(S15P31A406-526).
+    expect(wrapper.text()).toContain(
+      '앱 DB에 저장한 데이터와 중단 백업은 새 프로젝트로 옮기지 않고',
+    )
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
       '/api/v1/projects/domain-check?domain=oil-stock',
     )

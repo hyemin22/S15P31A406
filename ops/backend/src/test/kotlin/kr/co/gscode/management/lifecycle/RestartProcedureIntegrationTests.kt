@@ -19,6 +19,7 @@ import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
 import kr.co.gscode.management.lifecycle.service.RestartProcedure
 import kr.co.gscode.management.lifecycle.service.RestoredBackupCleanup
+import kr.co.gscode.management.lifecycle.service.StartResult
 import kr.co.gscode.management.lifecycle.service.StartupCheck
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
@@ -262,15 +263,19 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `공개 승인한 앱 DB를 전환하는 중이면 DB 복원과 실행 재개 없이 실패로 닫는다`() {
+        fun `공개 승인을 반영하는 중이면 재시작을 시작하지 않는다`() {
             val appId = stoppedDatabaseApp()
-            jdbcTemplate.update(
-                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
-                    "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
-                appId,
-                ownerId,
-            )
-            restart(appId)
+            insertPromoting(appId)
+            assertEquals(StartResult.Promoting, operationStarter.start(appId, Operation.RESTART, adminId, null))
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
+        fun `시작한 뒤 공개 승인 전환이 보이면 DB 복원과 실행 재개 없이 실패로 닫는다`() {
+            val appId = stoppedDatabaseApp()
+            operationStarter.start(appId, Operation.RESTART, adminId, null)
+            insertPromoting(appId)
+            executor.poll()
             cleanup().cleanup()
             assertEquals(emptyList(), calls)
             assertFailed(appId, "CHECK_PROMOTION", "공개 승인한 앱 DB를 전환하는 중이라 재시작할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요")
@@ -706,6 +711,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     private fun cleanup() = RestoredBackupCleanup({ true }, jdbcClient, backup, events, TransactionTemplate(transactionManager))
+
+    private fun insertPromoting(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+            appId,
+            ownerId,
+        )
+    }
 
     private fun restart(appId: Long) {
         operationStarter.start(appId, Operation.RESTART, adminId, null)

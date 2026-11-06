@@ -74,7 +74,11 @@ class ProjectTransferApiTest(
         manifests.reset()
         staticFiles.reset()
         gitLab.reset()
-        listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        // 이관은 이전 앱의 최종 정리 기록(PURGED)을 남깁니다. 감사 기록은 지울 수 없어 TRUNCATE로 비웁니다.
+        jdbcTemplate.execute("TRUNCATE lifecycle_event")
+        listOf("app_db_recovery", "publish_request", "app_data_source", "app", "template", "member").forEach {
+            jdbcTemplate.update("DELETE FROM $it")
+        }
     }
 
     @Test
@@ -120,6 +124,15 @@ class ProjectTransferApiTest(
         // 이전 프로젝트의 이미지 저장소도 지웁니다. 새 프로젝트는 확인용 배포 때 새 ID의 저장소에 빌드합니다.
         assertEquals(listOf("apps/oil-stock-$sourceId"), ecr.deleted.map { it.repositoryName() })
         assertEquals(listOf("platform/deployment-backend"), ecr.repositories)
+        // 이전 앱의 나머지 전용 자원(앱 DB·백업·Jenkins Job 등)도 프로젝트 삭제와 같이 지우고 최종 정리 기록을 남깁니다(S15P31A406-526).
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM lifecycle_event WHERE app_id = ? AND event_type = 'PURGED'",
+                Int::class.java,
+                sourceId,
+            ),
+        )
     }
 
     @Test

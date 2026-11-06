@@ -171,7 +171,8 @@ class LifecycleActionService(
     ): OperationStartedResponse =
         when (val result = operationStarter.start(projectId, operation, actorId, reason, startable)) {
             is StartResult.Started -> OperationStartedResponse(projectId, operation, result.eventId, result.startedAt)
-            is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
+            is StartResult.Busy, is StartResult.NotStartable, StartResult.Promoting ->
+                throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
             StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         }
 
