@@ -113,10 +113,7 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <form
-      class="transfer__grid"
-      @submit.prevent="submit"
-    >
+    <form class="transfer__grid" @submit.prevent="submit">
       <SectionCard title="새 프로젝트">
         <ProjectBasicFields
           v-model:name="name"
@@ -153,11 +150,12 @@ onMounted(load)
               프로젝트에서 확인용 배포와 공개 요청을 다시 합니다.
             </li>
             <li>사용 데이터 권한은 새 프로젝트의 공개 요청이 승인될 때 다시 받습니다.</li>
+            <li>
+              앱 DB에 저장한 데이터와 중단 백업은 새 프로젝트로 옮기지 않고 함께 지워지며 되돌릴 수
+              없습니다.
+            </li>
           </ul>
-          <p
-            v-if="source.status === 'OPERATING'"
-            class="transfer__warning"
-          >
+          <p v-if="source.status === 'OPERATING'" class="transfer__warning">
             <x-icon icon="alert-triangle" class="transfer__warning-icon" />
             지금 운영 중인 앱입니다. 새 프로젝트를 다시 공개할 때까지 사용자가 앱을 쓸 수 없습니다.
           </p>
