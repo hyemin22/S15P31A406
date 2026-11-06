@@ -170,7 +170,14 @@ class ReviewResultWebhookTest(
 
         decide("request-changes", requestId, """{"reason": "사용 데이터 범위를 줄여 주세요."}""")
 
-        // 처음 한 번과 재시도 한 번(max-retries=1)
+        // 처음 한 번과 재시도 한 번(max-retries=1). 재시도는 예약한 뒤 다른 스레드에서 보내므로 끝날 때까지 기다립니다(S15P31A406-527).
+        val deadline =
+            System.nanoTime() +
+                java.time.Duration
+                    .ofSeconds(5)
+                    .toNanos()
+        while (received.size < 2 && System.nanoTime() < deadline) Thread.sleep(10)
+        Thread.sleep(100)
         assertEquals(listOf(OUTLOOK_PATH, OUTLOOK_PATH), received.map { it.path })
         assertEquals(
             "CHANGE_REQUIRED",
