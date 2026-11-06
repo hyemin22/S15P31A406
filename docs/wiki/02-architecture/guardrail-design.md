@@ -10,7 +10,7 @@
 - **정책 원본은 가드레일 저장소에**: 판정에 쓰는 정책은 사용자 저장소에 복사하지 않습니다. Jenkins가 공유 라이브러리로 가드레일 저장소의 원본을 읽고, AI는 MCP 도구 `get_rules`로 같은 버전의 규칙을 받습니다. AI에게는 규칙을 주고, 검사가 위반을 찾는 방법은 주지 않습니다.
 - **비밀정보는 commit 전에**: 비밀정보 위반만 commit 전에 막고, 나머지 위반은 경고로 둡니다. 프론트엔드 코드와 `VITE_` 환경 변수에도 비밀정보를 넣지 않습니다.
 - **환경 고정, 템플릿 2종**: 개발 환경은 Vue 3 + TypeScript, Spring Boot + Kotlin, PostgreSQL로 고정합니다. 템플릿은 정적 앱(`type: frontend`)과 FE+BE+DB(`type: fullstack`) 두 가지이며, 프로젝트를 만들 때 고르고 `gscode.yaml`의 `type`에 기록합니다.
-- **프론트엔드는 정적 배포**: 두 템플릿 모두 프론트엔드 빌드 결과물을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest를 S3에 배포해 CloudFront로 제공합니다. 백엔드만 컨테이너로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)).
+- **앱 형태마다 산출물 하나**: 정적 앱은 빌드 결과물을 OCI 아티팩트로 ECR에 보관하고 같은 파일을 S3에 올리며, Nginx 정적 게이트웨이가 S3에서 제공합니다. FE+BE+DB 앱은 Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나로 배포합니다([ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)를 일부 대체).
 - **플러그인으로 전달**: 기획 스킬, 배포 스킬, MCP 연결을 GSCode 플러그인 하나로 묶어 Claude Code와 Codex에 설치합니다. 규칙은 플러그인이나 템플릿에 복사하지 않고 중앙에 두며, 강제는 CI가 합니다.
 - **기획 스킬**: 아이디어 정리와 MCP 조사만 합니다. 비슷한 앱이 있는지, 쓸 데이터가 실제로 어디 있는지 찾고, 기술은 다루지 않습니다.
 - **초안 먼저**: 기획서 초안을 먼저 보여 주고, 질문은 한 세션에 6개를 넘기지 않습니다.
@@ -301,7 +301,7 @@ employee-management/
     └── build.gradle.kts
 ```
 
-현재 `fullstack` 템플릿은 FE+BE+DB 템플릿의 1차 뼈대입니다. 백엔드에 DB 연결이 없으며, DB 연결은 #36에서 추가합니다. 그 전까지는 완성된 FE+BE+DB 템플릿으로 안내하지 않습니다.
+`fullstack` 템플릿의 백엔드에는 앱 전용 DB(Flyway 마이그레이션 전용 모드, [ADR-0035](adr/0035-app-database-rds-iam-versioned-clone.md)), 공용 데이터 DB 읽기, Athena 조회·오브젝트 스토리지([ADR-0043](adr/0043-athena-s3-pod-identity-session-policy.md)) 연결이 들어 있습니다. 앱 DB를 켜지 않은 앱은 DB 설정 없이 뜹니다. 자세한 사용법은 템플릿의 `README.md`에 있습니다.
 
 ### 배포 과정
 
@@ -382,7 +382,7 @@ Vite의 `VITE_` 환경 변수는 빌드할 때 JS 번들에 그대로 들어가�
 | `data` | 앱 코드가 쓰는 회사 데이터의 선언입니다. 개발 중인 AI가 회사 규칙 G-02에 따라 채웁니다(10.27, S15P31A406-268). 형식은 G-02의 예시를 따릅니다. 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터이며, 공개 요청에서 승인한 데이터가 등록됩니다. 이 선언은 그 후보입니다. | 배포 스킬 (공개 요청의 사용 데이터 후보). 선언하지 않은 접근을 막는 CI 검사는 구현 전입니다 |
 | `resources` | FE+BE+DB 앱에만 둡니다. 백엔드 컨테이너의 CPU·메모리 한도이며, 지우지 않습니다. 정적 앱은 실행 컨테이너가 없으므로 이 항목을 생략합니다. 생략 방식과 `resources.cpu` 구조는 플랫폼의 파서·검증 규칙에 맞춥니다. 지금 배포는 앱별 값을 넘기지 않고 배포 정의 저장소 앱 차트(`charts/gscode-app`)의 기본값을 씁니다. 템플릿 값은 차트 기본값(CPU 예약 100m·상한 500m, 메모리 예약 256Mi·상한 512Mi)과 같게 둡니다. CPU 예약을 250m에서 100m로 낮춰 서비스 노드 1대에 들어가는 앱이 6~7개에서 약 12개(메모리 예약 기준)로 늘었습니다(S15P31A406-383). | 배포 (Helm 차트 기본값) |
 
-DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원이므로, 이 항목에 넣지 않고 따로 관리합니다. DB 저장공간은 DB 발급 방식(#36)에서, S3 용량·전송량은 배포 설정(#35)에서 정합니다.
+DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원이므로, 이 항목에 넣지 않고 따로 관리합니다. DB 저장공간은 앱 DB마다 한도를 두는 방식으로 정했고([ADR-0035 「용량 관리」](adr/0035-app-database-rds-iam-versioned-clone.md#13-용량-관리)), S3 용량·전송량은 배포 설정(#35)에서 정합니다.
 
 다음 값은 넣지 않습니다.
 
@@ -596,7 +596,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하지 않은 항목입니다.
 
 - [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, `AGENTS.md`·`CLAUDE.md`는 10.29에 더했습니다(S15P31A406-369). 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
-- [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
+- [x] ~~**FE+BE+DB 앱의 DB**~~ → SQLite는 쓰지 않고, 운영 RDS(PostgreSQL 16)에 앱 DB를 버전마다 하나씩 만들어 RDS IAM 인증으로 접속합니다. 스키마는 Flyway로만 바꾸고 배포 때 마이그레이션 전용 Job이 돌립니다([ADR-0035](adr/0035-app-database-rds-iam-versioned-clone.md)). `fullstack` 템플릿에 반영했습니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
 - [x] ~~**AI 규칙 범위**~~ → `AGENTS.md`·`CLAUDE.md`에는 규칙을 넣지 않고 `get_rules` 호출 안내만 둡니다. 규칙은 `policies/`의 G-01~G-12가 원본입니다(10.22, S15P31A406-170). 만들 스킬의 범위는 [스킬 검증 설계](skill-evaluation.md)를 따릅니다.
 - [ ] **Hook·검사 실행 시점**: commit 전 비밀정보 검사는 정했습니다. AI 작업 완료, 특정 파일 수정 후 같은 나머지 시점에 무엇을 실행할지 정해야 합니다.

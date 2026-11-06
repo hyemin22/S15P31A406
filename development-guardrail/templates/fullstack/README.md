@@ -1,12 +1,10 @@
 # GSCode 앱
 
-GSCode 표준 템플릿 가운데 FE+BE+DB 앱(`type: fullstack`)으로 만든 앱입니다. 화면은 S3·CloudFront로, 백엔드는 컨테이너로 배포됩니다.
-
-> 이 템플릿은 FE+BE+DB 템플릿의 1차 뼈대입니다. 아직 DB 연결이 없으며, DB 연결은 #36에서 추가합니다.
+GSCode 표준 템플릿 가운데 FE+BE+DB 앱(`type: fullstack`)으로 만든 앱입니다. 배포하면 화면 빌드 결과물을 백엔드(Spring Boot)에 담은 컨테이너 이미지 하나로 실행됩니다.
 
 | 경로 | 내용 |
 | --- | --- |
-| `gscode.yaml` | 앱 형태, 백엔드 컨테이너의 CPU·메모리 한도, 쓰는 데이터. 플랫폼이 읽습니다. |
+| `gscode.yaml` | 앱 형태, 앱 컨테이너의 CPU·메모리 한도, 지원하는 플랫폼 기능, 쓰는 데이터. 플랫폼이 읽습니다. |
 | `AGENTS.md`, `CLAUDE.md` | AI 코딩 도구(Codex, Claude Code)가 읽는 안내. 코드를 고치기 전에 회사 규칙을 GSCode MCP(`get_rules`)로 확인하게 합니다. |
 | `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
 | `backend/` | API 서버 (Spring Boot + Kotlin, 포트 8080) |
@@ -41,7 +39,7 @@ cd backend && ./gradlew build && cd ..
 
 ## 바꾸지 않는 것
 
-- `gscode.yaml`의 `type`과 `resources`
+- `gscode.yaml`의 `type`, `resources`, `capabilities`
 - 폴더 구조 (`frontend/`, `backend/`)와 백엔드 포트 8080
 - 헬스체크 주소 `/actuator/health`와 지표 주소 `/actuator/prometheus`. 운영 관리가 이 두 주소로 앱의 상태와 TPS·응답 시간·CPU·메모리를 확인합니다. 지표 이름을 바꾸거나 지표를 끄지 않습니다.
 - 지표의 공통 태그(`management.metrics.tags`)는 pod 이름(`pod`) 하나만 둡니다. 지우거나 다른 공통 태그를 더하지 않습니다.

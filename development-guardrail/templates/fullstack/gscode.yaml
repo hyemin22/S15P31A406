@@ -3,9 +3,9 @@
 
 type: fullstack # frontend(정적 앱) | fullstack(FE+BE+DB)
 
-# 백엔드(Spring Boot) 컨테이너에 적용하는 CPU·메모리 한도입니다.
-# 프론트엔드는 S3·CloudFront로 제공하므로 이 한도와 관계가 없습니다.
-# DB 저장공간은 이 항목에 넣지 않고, DB를 발급하는 방식(#36)에서 따로 정합니다.
+# 앱 컨테이너(Spring Boot)에 적용하는 CPU·메모리 한도입니다.
+# 화면(frontend/) 빌드 결과물도 이 컨테이너가 함께 제공합니다.
+# DB 저장공간은 이 항목에 넣지 않습니다. 앱 DB의 용량 한도는 플랫폼이 따로 관리합니다.
 resources:
   cpu:
     request: 100m

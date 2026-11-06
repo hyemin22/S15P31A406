@@ -1,6 +1,6 @@
 # GSCode 앱
 
-GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱입니다. 화면은 Vue로 빌드한 정적 파일이며, 배포하면 S3에 올라가 CloudFront로 제공됩니다.
+GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱입니다. 화면은 Vue로 빌드한 정적 파일이며, 배포하면 S3에 올라가 GSCode 플랫폼이 제공합니다.
 
 | 경로 | 내용 |
 | --- | --- |
