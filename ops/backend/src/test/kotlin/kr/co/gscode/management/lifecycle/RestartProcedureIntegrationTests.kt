@@ -126,28 +126,31 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         ownerId = insertMember("DEVELOPER", "owner")
         templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
-        executor =
-            OperationExecutor(
-                { true },
-                lifecycleStateRepository,
-                operationResultRecorder,
-                listOf(
-                    RestartProcedure(
-                        RecordingDeployment(),
-                        StartupCheck(appHealthService, RecordingDeployment(), clock),
-                        appRuntimeRepository,
-                        notificationSender,
-                        entityManager,
-                        clock,
-                        backup,
-                        progress,
-                        appHealthService,
-                    ),
-                ),
-                { it.run() },
-                clock,
-            )
+        executor = newExecutor()
     }
+
+    /** 새 실행기와 절차. 리더가 바뀐 것처럼 재시도 대기와 절차의 메모리를 비우고 처음 단계부터 다시 실행한다. */
+    private fun newExecutor() =
+        OperationExecutor(
+            { true },
+            lifecycleStateRepository,
+            operationResultRecorder,
+            listOf(
+                RestartProcedure(
+                    RecordingDeployment(),
+                    StartupCheck(appHealthService, RecordingDeployment(), clock),
+                    appRuntimeRepository,
+                    notificationSender,
+                    entityManager,
+                    clock,
+                    backup,
+                    progress,
+                    appHealthService,
+                ),
+            ),
+            { it.run() },
+            clock,
+        )
 
     @Test
     fun `일시적인 DB 복원 잠금 충돌은 작업을 닫거나 실행을 재개하지 않는다`() {
@@ -475,6 +478,46 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
+        fun `실행을 다시 멈추는 중에 늦게 정상이 된 헬스로 성공 처리하지 않고 되돌리기를 마친다`() {
+            val appId = insertApp(dev = true, prod = true)
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "UNHEALTHY")
+            failing += "execution DEV false"
+            pollAfter(Duration.ofSeconds(20))
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            // PROD는 정지를 요청했지만 늦게 도착한 정상 응답이 남아 있다.
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            failing.clear()
+            pollAfter(Duration.ofMinutes(2))
+
+            assertEquals(
+                listOf("execution DEV true", "execution PROD true", "execution PROD false", "execution DEV false", "execution PROD false"),
+                calls,
+            )
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
+        fun `실행을 다시 멈추는 중에 리더가 바뀌어도 실행을 다시 켜지 않고 되돌리기를 마친다`() {
+            val appId = insertApp(dev = true, prod = true)
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "UNHEALTHY")
+            failing += "execution DEV false"
+            pollAfter(Duration.ofSeconds(20))
+            failing.clear()
+
+            // 새 리더는 처음 단계부터 다시 실행한다.
+            newExecutor().poll()
+
+            assertEquals(
+                listOf("execution DEV true", "execution PROD true", "execution PROD false", "execution DEV false", "execution PROD false"),
+                calls,
+            )
+            assertFailed(appId, "STARTUP_TIMEOUT", "재시작에 실패해 실행을 다시 멈추던 중이었습니다")
         }
 
         @Test
