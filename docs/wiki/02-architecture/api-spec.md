@@ -363,6 +363,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 공통 NSIS EXE(`format=exe`) 또는 기존 ZIP(기본). 파일 다운로드이므로 MCP 제외(S15P31A406-214·412). |
 | GUIDE-05 | 설치기 다운로드 티켓 발급 | POST | `/api/v1/plugins/{pluginId}/download-tickets` | 로그인(Bearer) | 선택 | | 검증한 공통 EXE 한 릴리스에 대한 120초 권한. PC 설치용이므로 MCP 제외(S15P31A406-500). |
 | GUIDE-05 | 브라우저 설치기 다운로드 | POST | `/api/v1/plugins/gscode/installer` | 설치기 전용 단기 티켓 | 선택 | | 폼 본문의 ticket을 검증하고 EXE를 반환. 액세스 토큰·티켓을 URL에 넣지 않는다. PC 설치용이므로 MCP 제외(S15P31A406-500). |
+| GUIDE-05 | 설치기 Git 작성자 조회 | POST | `/api/v1/plugins/gscode/installer-identity` | 작성자 설정 전용 단기 티켓 | 선택 | | 폼 본문의 ticket으로 다운로드 회원의 이름·이메일만 반환. 설치기 전용이므로 @McpExcluded(S15P31A406-470). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 지금 개발 규칙(G-01~)의 목록과 요약을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
@@ -375,6 +376,8 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 티켓은 EXE 한 릴리스의 도우미 버전·원본 ZIP 해시·EXE 해시와 유효기간을 묶으며 다른 릴리스·용도로 사용할 수 없습니다. 동일한 공유 키를 사용하는 모든 pod에서 검증하고 120초 안의 재시도는 허용합니다(일회용 티켓 아님). 만료·변조·다른 릴리스는 ERR-PLUGIN-03(403), 키 미설정·설치 파일 검증 실패는 ERR-PLUGIN-02(503)입니다. 발급·다운로드·오류는 no-store이며 인증값·티켓을 로그에 쓰지 않습니다. [상세 계약·측정](../03-conventions/launcher-download.md), [ADR 0046](adr/0046-launcher-download-ticket-cache.md)을 따릅니다. 기존 GET 파일 API는 이전 클라이언트 호환을 위해 유지합니다.
 
 GUIDE-05의 선택 쿼리는 `format=zip|exe`(기본 zip), `client=codex|claude`(ZIP 기본 codex), `includeDocker=true|false`(ZIP 기본 false)입니다. 기존 ZIP은 client별 CMD와 고정한 설치 옵션을 유지합니다. 공통 EXE는 도구·Docker 선택에 관계없이 같은 파일이며 NSIS에서 설치 항목을 고릅니다. 등록하지 않은 format은 400(ERR-COMMON-01)입니다. 두 형식 모두 실제 파일 전체의 SHA-256을 X-Content-SHA256으로 반환합니다.
+
+로그인 EXE 다운로드는 공용 바이너리 바이트·체크섬을 유지하면서 파일명에 작성자 설정 티켓을 붙입니다(`GSCode-Setup-<버전>--<티켓>.exe`). 티켓은 회원 ID·만료·nonce에 HMAC 서명하며 현재 설치기 SHA-256에 묶입니다. 파일명에 이름·이메일·SSO 액세스 토큰은 포함하지 않습니다. 다운로드 티켓은 120초, 작성자 티켓은 900초입니다. 작성자 조회는 폼 본문의 `ticket`만 받고 쿼리는 거절합니다. 반환은 `data: {name, email}`이며 UTF-8 JSON과 `Cache-Control: no-store`를 사용합니다. 서명·만료·설치기 불일치 또는 비활성 회원은 403(ERR-PLUGIN-03)입니다. 사용자 지정 회원 ID·이름·메일은 받지 않고, 공용 EXE·S3 캐시에 개인정보를 저장하지 않습니다. 저장소 Git 설정·재부팅 캐시의 처리는 [시작 도우미](../03-conventions/start-launcher.md)를 따릅니다.
 
 `format=exe`는 로컬 `gscode.launcher.installer-path`가 지정되면 EXE·같은 이름의 JSON을 읽고, 미지정 시 LAUNCHER_S3_BUCKET(미설정 환경은 RULES_BUCKET)의 `launchers/production/<도우미 버전>/<원본 ZIP SHA-256>/`에서 읽습니다. S3는 release.json 완료 마커를 먼저 확인합니다. 환경 주소·두 버전·원본 ZIP·EXE 체크섬이 모두 일치해야 인증된 사용자에게 제공합니다. 미설정·누락·미완료·손상·불일치는 ERR-PLUGIN-02(503)입니다. 파일명은 `GSCode-Setup-<도우미 버전>.exe`, Content-Type은 application/vnd.microsoft.portable-executable입니다. 요청 중 컴파일하지 않으며 S3 URL·AWS 자격 증명을 브라우저에 노출하지 않습니다. 공개 API 계약과 MCP 제외 사유는 유지합니다.
 

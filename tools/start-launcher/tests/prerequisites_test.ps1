@@ -4,7 +4,7 @@ $passed = 0
 function Check([string]$Name, [scriptblock]$Action) { try { & $Action; $script:passed++; Write-Host ('PASS ' + $Name) } catch { throw ($Name + ': ' + $_.Exception.Message) } }
 function Equal($Actual, $Expected) { if ($Actual -cne $Expected) { throw "Expected [$Expected], got [$Actual]" } }
 
-Check 'ChatGPT는 msstore에서 범위 강제 없이 설치하고 약관 입력 창의 종료를 기다림' {
+Check 'ChatGPT는 msstore 범위 강제 없이 약관 자동 동의·무인 설치하고 종료를 기다림' {
   $module = Import-Module $modulePath -Force -PassThru
   $result = & $module {
     $script:request = $null
@@ -18,9 +18,9 @@ Check 'ChatGPT는 msstore에서 범위 강제 없이 설치하고 약관 입력 
     return $script:request
   }
   Equal $result.file 'fixture-winget.exe'
-  Equal $result.arguments 'install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade'
-  Equal ($result.arguments -match '--scope|--accept-.*agreements|--silent|--disable-interactivity') $false
-  Equal $result.window 'Normal'
+  Equal $result.arguments 'install --id 9PLM9XGG6VKS --exact --source msstore --silent --accept-source-agreements --accept-package-agreements --no-upgrade'
+  Equal ($result.arguments -match '--scope') $false
+  Equal $result.window 'Hidden'
   Equal $result.wait $true
   Equal $result.passThru $true
 }

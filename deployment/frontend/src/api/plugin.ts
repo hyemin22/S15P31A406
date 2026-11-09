@@ -51,7 +51,8 @@ export async function downloadInstaller(
     !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token) ||
     token.length > 2048 ||
     typeof filename !== 'string' ||
-    !/^GSCode-Setup-\d+\.\d+\.\d+\.exe$/.test(filename) ||
+    !/^GSCode-Setup-\d+\.\d+\.\d+(?:--[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43})?\.exe$/.test(filename) ||
+    filename.length > 200 ||
     typeof sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(sha256) ||
     typeof expiresAt !== 'string' ||

@@ -81,6 +81,8 @@ npm run build       # 타입 체크 + 빌드
 
 인증 서버(`auth`), 배포 플랫폼(`deployment/backend`), 운영 관리(`ops/backend`), 공통 모듈(`common/auth-token`)은 저장소 루트의 Gradle 멀티 프로젝트입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)). Gradle wrapper는 루트에 하나만 있습니다.
 
+Gradle 배포본을 처음 받는 CI·Docker 빌드에서 일시적인 응답 지연으로 즉시 실패하지 않도록, 루트 Wrapper의 네트워크 제한 시간은 60초이고 다운로드 실패 시 최대 3회 재시도합니다. 재시도 간 대기는 1초부터 두 배씩 늘어납니다. 설정은 `gradle/wrapper/gradle-wrapper.properties`에서 관리하며, 재시도 후에도 다운로드하지 못하면 빌드를 실패로 처리합니다([Gradle Wrapper 재시도 설정](https://docs.gradle.org/current/userguide/gradle_wrapper.html#sec:download_retries)).
+
 ```sh
 ./gradlew build                  # 백엔드 전체: 컴파일 + ktlint + 테스트
 ./gradlew :deployment:bootRun    # 모듈 하나 실행 (auth, deployment, ops)

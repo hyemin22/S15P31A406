@@ -47,7 +47,7 @@ function Assert-GSCodeSetupTarget([string]$SourceRoot, [string]$InstallRoot, [sw
     $null = Assert-GSCodeSetupPath ([IO.Path]::GetDirectoryName($file))
     if ((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'GSSETUP: 설치 위치에 연결 파일이 있어요.' }
   }
-  foreach ($name in @('bundle.json', 'launcher.json', 'installation.json', 'Uninstall.exe')) {
+  foreach ($name in @('bundle.json', 'launcher.json', 'installation.json', 'git-identity.json', 'Uninstall.exe')) {
     $file = Join-Path $target $name
     if ((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'GSSETUP: 설치 위치에 연결 파일이 있어요.' }
   }
@@ -97,10 +97,10 @@ function Write-GSCodeSetupInspection([string]$InstallRoot, [string]$Path) {
 
 function Get-GSCodeSetupReport {
   Update-GSCodeToolPath
-  $report = Get-GSCodeCheckReport
+  $wsl = Get-GSCodeWslState
+  $report = Get-GSCodeCheckReport -WslState $wsl
   $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue
   $docker = Get-GSCodeContainerRuntime
-  $wsl = Get-GSCodeWslState
   return [ordered]@{
     git = $report.tools.git
     codexDesktop = $report.tools.codexDesktop

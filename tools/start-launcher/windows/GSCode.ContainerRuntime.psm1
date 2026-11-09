@@ -38,7 +38,7 @@ function Test-GSCodeDockerWslBackend {
     if (Test-Path -LiteralPath $path -PathType Leaf) {
       $settings = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
       $property = $settings.PSObject.Properties['wslEngineEnabled']
-      # 키가 없으면 기본값을 단정하지 않고 뒤의 실행 중 WSL·엔진 검사로 확인한다.
+      # 키가 없으면 기본값을 단정하지 않고 뒤의 실제 엔진 커널로 확인한다.
       return ($null -eq $property -or $property.Value -eq $true)
     }
   }
@@ -55,12 +55,11 @@ function Get-GSCodeContainerRuntime {
   if (-not (Test-Path -LiteralPath $docker -PathType Leaf)) { return [pscustomobject]$result }
   try {
     if (-not (Test-GSCodeDockerWslBackend)) { return [pscustomobject]$result }
-    $osType = Invoke-GSCodeContainerProbe $docker '--host npipe:////./pipe/dockerDesktopLinuxEngine info --format {{.OSType}}'
-    if ($osType -eq 'linux') {
-      $system = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { 'Sysnative' } else { 'System32' }
-      $distros = Invoke-GSCodeContainerProbe (Join-Path $env:WINDIR ($system + '/wsl.exe')) '--list --running --quiet'
-      $result.running = @($distros -split '\r?\n' | Where-Object { $_.Trim() -eq 'docker-desktop' }).Count -gt 0
-    }
+    # WSL 목록은 실제 Docker 엔진이 응답해도 전용 배포판을 누락할 수 있다.
+    # 고정된 로컬 엔진의 OS·커널을 함께 읽어 Hyper-V/LinuxKit와 Windows 엔진을 구분한다.
+    $server = Invoke-GSCodeContainerProbe $docker '--host npipe:////./pipe/dockerDesktopLinuxEngine info --format "{{.OSType}}|{{.KernelVersion}}"'
+    $details = @($server -split '\|', 2)
+    $result.running = ($details.Count -eq 2 -and $details[0] -ceq 'linux' -and $details[1] -match '(?i)\bmicrosoft\b.*\bWSL2\b')
   } catch { $result.running = $false }
   return [pscustomobject]$result
 }

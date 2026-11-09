@@ -19,9 +19,10 @@ function Test-GSCodeCheckCommand([string]$Name, [string[]]$Paths) {
   return $false
 }
 
-function Get-GSCodeCheckWslStatus {
+function Get-GSCodeCheckWslStatus($State = $null) {
   try {
-    switch ((Get-GSCodeWslState).state) {
+    if ($null -eq $State) { $State = Get-GSCodeWslState }
+    switch ($State.state) {
       'ready' { return 'detected' }
       'notReady' { return 'notDetected' }
       'unsupported' { return 'notDetected' }
@@ -30,7 +31,7 @@ function Get-GSCodeCheckWslStatus {
   } catch { return 'unknown' }
 }
 
-function Get-GSCodeCheckReport {
+function Get-GSCodeCheckReport($WslState = $null) {
   $local = $env:LOCALAPPDATA
   $programs = $env:ProgramFiles
   $profileDirectory = $env:USERPROFILE
@@ -44,7 +45,7 @@ function Get-GSCodeCheckReport {
     git = Get-GSCodeCheckStatus {
       Test-GSCodeCheckCommand 'git' @("$local/Programs/Git/cmd/git.exe", "$programs/Git/cmd/git.exe")
     }
-    wsl = Get-GSCodeCheckWslStatus
+    wsl = Get-GSCodeCheckWslStatus $WslState
     docker = Get-GSCodeCheckStatus {
       Test-GSCodeCheckCommand 'docker' @("$local/Programs/DockerDesktop/resources/bin/docker.exe", "$programs/Docker/Docker/resources/bin/docker.exe")
     }

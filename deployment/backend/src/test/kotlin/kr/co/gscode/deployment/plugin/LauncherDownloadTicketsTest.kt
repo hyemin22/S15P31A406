@@ -13,6 +13,26 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LauncherDownloadTicketsTest {
+    @Test
+    fun installerIdentityIsCallerBoundArtifactBoundAndShortLivedWithoutChangingSharedBytes() {
+        val download = tickets.issue(artifact, 42)
+        val grant = tickets.verify(download.ticket)
+        val identity = checkNotNull(grant.identityTicket)
+        assertEquals(42, tickets.verifyIdentity(identity, artifact.sha256))
+        assertTrue(download.filename.startsWith("GSCode-Setup-1.0.0--"))
+        assertTrue(download.filename.length < 200)
+        assertEquals(artifact.sha256, download.sha256)
+        assertFalse(download.toString().contains(identity))
+        assertFalse(grant.toString().contains(identity))
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity, "c".repeat(64)) }
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(download.ticket, artifact.sha256) }
+        assertFailsWith<BusinessException> { tickets.verify(identity) }
+        val other = checkNotNull(tickets.verify(tickets.issue(artifact, 43).ticket).identityTicket)
+        assertEquals(43, tickets.verifyIdentity(other, artifact.sha256))
+        clock.now = clock.now.plusSeconds(LauncherDownloadTickets.IDENTITY_SECONDS)
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity, artifact.sha256) }
+    }
+
     private val clock = TicketClock()
     private val key = "fixture-download-signing-key-32-bytes-minimum"
     private val artifact = InstallerDownload(ByteArray(128), "1.0.0", "a".repeat(64), "b".repeat(64), false, 0.0, 0.0)

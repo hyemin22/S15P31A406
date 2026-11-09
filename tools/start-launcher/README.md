@@ -11,8 +11,12 @@
 - 1.1.1: 486의 서버 전환 동의·선택한 AI의 설정 백업/복구·설치 확인 수정을 WSL 흐름에 통합했습니다. setup_connection_test.ps1·setup_state_test.ps1로 기존/새 서버·취소·복원·사용자 설정 보존을 검증합니다.
 - 1.1.2: 서버 변경 확인창 없이 설치 파일의 설정으로 업데이트하고, 로컬 포털 gscode.localhost의 설치 확인 응답을 허용합니다. nsis_test.ps1 -ConnectionOnly는 자동 전환·실패 복구·사용자 파일 보존만 집중 검사합니다.
 - 1.1.3: 웹 설치 확인에도 WSL2 항목을 추가했습니다. 설치기와 동일한 버전·Windows 기능 기준을 사용하며, 이전 도우미의 응답에 WSL이 없으면 해당 항목만 미확인으로 표시합니다.
+- 1.1.6: 재부팅이 필요하면 EXE·설치 위치·AI 선택을 보관하고 현재 사용자 RunOnce에 한 번 등록합니다. 지금/나중 재부팅 선택 후 같은 계정으로 로그인하면 설치기가 다시 열립니다. setup_resume_test.ps1과 nsis_test.ps1 -ResumeOnly는 캐시·복원·격리 등록·완료 후 정리를 검사하며 실제 재부팅은 하지 않습니다(S15P31A406-470 후속).
+- Docker 공식 설치기의 「Close and restart」도 이어가도록 설치기를 열기 전에 재개를 등록합니다. nsis_test.ps1의 가짜 외부 설치기는 진입 시 등록을 확인하고 성공·실패·재부팅 시작(1641)을 재현합니다. 실제 Docker 설치나 재부팅은 수행하지 않습니다.
+- 첫 설치 중 AI 앱이 설정을 생성하면 백업 직전에 연결 계획을 다시 조회합니다. setup_backup_test.ps1은 실제 설치 진입점의 최초 백업과 안전한 실패 진단을, nsis_test.ps1 -FirstInstallOnly는 외부 준비 중 생긴 설정을 보존하면서 설치가 완료되는지 검사합니다.
 - tests/setup_test.ps1·nsis_test.ps1: 독립 버전·다중 도구 기록·경로 검증과 실제 NSIS의 격리 설치·실패 복구·재설치·제거를 검사합니다.
 - tests/nsis_ui_test.ps1: nsis_test가 출력한 fixture에서 자동 확인·신규 설치·복구 기본 선택·제거의 실제 화면 이동을 검사합니다. Windows 대화형 세션에서 실행합니다.
+- 구성 요소 선택 화면은 시스템 조회를 기다리지 않고 표시합니다. 실제 상태 확인은 설치 시작 후 NSIS 작업 스레드에서 먼저 수행하며, 이미 설치된 프로그램은 재사용합니다. `setup_probe_test.ps1`은 WSL 중복 조회 제거를, `nsis_test.ps1 -ComponentsOnly`와 `nsis_components_test.ps1`은 복구 화면 전환·지연 중 응답·조회 실패 시 설치 차단을 검사합니다(S15P31A406-470).
 - tests/setup_clients_test.ps1: 새 PowerShell의 실제 NSIS 설정 진입점으로 두 앱의 설정·재실행·등록·기존 설정 보존을 검사합니다. nsis_test.ps1의 -RealClients는 실제 설치 EXE와 설치된 앱 탐지까지 포함하며 두 검사 모두 임시 AI 설정을 사용합니다.
 
 - windows/: Windows PowerShell 5.1 설치·실행·기획서 전달·Clone. 한국어 문자열은 PowerShell 5.1이 읽도록 UTF-8 BOM을 유지합니다.
@@ -28,6 +32,14 @@ API의 다운로드 ZIP은 Gradle이 원본을 빌드 리소스로 포함해 만
 
 1.1.4 (509)의 AI 준비는 데스크톱 앱만 확인합니다. 독립 CLI 설치·탐지 대신 `GSCode.Apps.psm1`과 `GSCode.AppSettings.psm1`을 사용합니다. `desktop_apps_test.ps1`은 앱 설치/미설치·CLI 없음을, `desktop_settings_test.ps1`은 설정 준비·보존·전환 롤백을 검사합니다. 470의 WSL2·Docker 필수 준비와 설치기의 주소로 자동 전환하는 정책을 유지합니다. 자세한 변경 계약은 [ADR 0050](../../docs/wiki/02-architecture/adr/0050-desktop-app-prerequisites-without-cli.md)을 참고하세요.
 
-1.1.5 (509)는 NSIS·ZIP 설치에서 ChatGPT를 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`로 설치합니다. user/machine 범위를 강제하지 않으며 열린 설치 창에서 사용자가 약관·동의를 진행합니다. 설치 종료 후 앱을 재탐지하고 취소·실패·재부팅 필요 시 다음 설정으로 진행하지 않습니다. `prerequisites_test.ps1`과 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`로 인수와 실패 분기를 검사합니다. NSIS 테스트는 winget 실행 파일만 fixture 기록기로 대체하고 실제 사용자 앱은 설치·제거하지 않습니다.
+1.1.5 (509)는 NSIS·ZIP 설치에서 ChatGPT를 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`로 설치합니다. user/machine 범위를 강제하지 않습니다. 1.1.7부터 아래 자동화 정책을 적용합니다. 설치 종료 후 앱을 재탐지하고 취소·실패·재부팅 필요 시 다음 설정으로 진행하지 않습니다. `prerequisites_test.ps1`과 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`로 인수와 실패 분기를 검사합니다. NSIS 테스트는 winget 실행 파일만 fixture 기록기로 대체하고 실제 사용자 앱은 설치·제거하지 않습니다.
 
 `tests/status_file_test.ps1`은 상태 조회의 일시 잠금·원자적 교체·지속 잠금 실패와 원본 보존을 실제 파일 핸들로 검사합니다.
+
+1.1.7 (470)은 Docker 엔진·WinGet 준비를 최대 5분 자동 확인하고 Git을 기본 옵션으로 무인 설치합니다. ChatGPT는 숨은 프로세스에서 --silent --accept-source-agreements --accept-package-agreements를 적용해 터미널 Y 입력을 없앱니다. 로그인 다운로드의 단기 티켓으로 받은 이름·이메일은 GSCode 저장소의 로컬 Git 작성자 설정에 사용하며 전역·직접 지정 설정을 보존합니다. git_identity_test.ps1은 실제 Git 보존 검사를, prerequisite_automation_test.ps1과 nsis_test.ps1 -AutoPrerequisitesOnly는 준비·시간 초과를 검사합니다. 전달과 재부팅 캐시 계약은 docs/wiki/03-conventions/start-launcher.md를 따릅니다.
+
+1.1.8은 Setup-Support의 로그인 정보·Docker·WinGet 액션에 필요한 모듈을 직접 불러옵니다. setup_support_actions_test.ps1은 새 PowerShell에서 실제 진입점과 import를 실행해 모듈 의존성 누락의 재발을 검사합니다. 조회만 fixture로 대체하고 OS 설치·사용자 설정은 변경하지 않습니다.
+
+1.1.9는 WSL 재부팅 요구를 보관한 뒤 Docker를 --quiet로 먼저 설치하고 재부팅 선택을 한 번 안내합니다. Docker 이용 조건은 앱 첫 실행에서 확인합니다. nsis_test.ps1 -CombinedRestartOnly는 WSL 3010 이후 Docker 설치·요청 횟수·외부 오류·재개를 확인합니다. Windows가 설치 전 재부팅을 강제하는 환경은 추가 재부팅이 필요할 수 있습니다.
+
+1.1.10은 Windows 기본 WSL 설치/업데이트에 숨긴 실제 콘솔을 제공하고, 초기 프로그램·연결·파일 검증·로그인 준비를 Preflight 한 프로세스로 합칩니다. wsl_bootstrap_test.ps1과 setup_support_actions_test.ps1로 실제 콘솔 핸들·새 프로세스 준비·변조 차단을 검사합니다. 구성 요소 화면 전환과 재부팅 합산·설정 복원 동작을 유지합니다.

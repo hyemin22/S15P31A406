@@ -7,6 +7,16 @@ function Get-GSCodeWslPath {
 }
 
 function Invoke-GSCodeWslCommand([string]$Arguments, [int]$TimeoutSeconds = 15) {
+  if ($Arguments -match '^--(?:install|update)(?:\s|$)') {
+    # Windows 기본 WSL 부트스트랩은 실제 콘솔이 필요하다. 출력 리다이렉션/CREATE_NO_WINDOW에서는 설치 전 종료할 수 있다.
+    # 별도 콘솔을 숨겨 생성하고 종료 코드만 받는다. 버전 조회는 아래의 읽기 전용 캡처를 사용한다.
+    $process = Start-Process -FilePath (Get-GSCodeWslPath) -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+    try {
+      $null = $process.Handle
+      if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { return [pscustomobject]@{ code = 1; output = '' } }
+      return [pscustomobject]@{ code = $process.ExitCode; output = '' }
+    } finally { $process.Dispose() }
+  }
   $start = New-Object Diagnostics.ProcessStartInfo
   $start.FileName = Get-GSCodeWslPath
   $start.Arguments = $Arguments
@@ -115,6 +125,14 @@ function Invoke-GSCodeWslElevation {
 
 function Initialize-GSCodeWsl {
   $state = Get-GSCodeWslState
+  if ($state.state -eq 'unknown') {
+    # 재시작 직후 Windows 기능 조회 공급자가 준비 중인 경우를 짧게 재확인한다.
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ($state.state -eq 'unknown' -and [DateTime]::UtcNow -lt $deadline) {
+      Start-Sleep -Milliseconds 250
+      $state = Get-GSCodeWslState
+    }
+  }
   if ($state.state -eq 'ready') { return 0 }
   if ($state.state -eq 'unsupported') { return 1633 }
   if ($state.state -eq 'unknown') { return 1 }
