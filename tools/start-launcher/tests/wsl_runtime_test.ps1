@@ -86,6 +86,19 @@ Assert-Equal (Initialize-GSCodeWsl) 1
 Assert-Equal (& $wsl { $script:elevatedCalls }) 0
 Write-Host 'PASS 다운로드·상태 조회 실패를 성공/재부팅으로 오인하지 않음'
 
+& $wsl {
+  $script:startupQueries = 0; $script:elevatedCalls = 0
+  function script:Get-GSCodeWslState {
+    $script:startupQueries++
+    if ($script:startupQueries -eq 1) { return [pscustomobject]@{state='unknown'} }
+    return [pscustomobject]@{state='ready';version='2.6.1';feature='enabled'}
+  }
+}
+Assert-Equal (Initialize-GSCodeWsl) 0
+Assert-Equal (& $wsl { $script:startupQueries }) 2
+Assert-Equal (& $wsl { $script:elevatedCalls }) 0
+Write-Host 'PASS 재시작 직후 일시적인 조회 실패는 재확인하고 설치·UAC를 반복하지 않음'
+
 # 별도 프로세스가 잡은 시스템 잠금과 경쟁시켜 실제 관리자 설치 함수 진입을 막는다.
 $signal = Join-Path $env:TEMP ('gscode-wsl-lock-' + [Guid]::NewGuid().ToString('N'))
 $job = Start-Job -ArgumentList $signal -ScriptBlock {
@@ -122,7 +135,7 @@ Import-Module (Join-Path $root 'windows/GSCode.ContainerRuntime.psm1') -Force
 $docker = Get-Module GSCode.ContainerRuntime
 & $docker {
   $script:desktop = Join-Path $env:TEMP 'Docker Desktop.exe'
-  $script:osType = 'linux'; $script:distros = "Ubuntu`r`ndocker-desktop"
+  $script:osType = 'linux'; $script:kernel = '6.18.54.1-microsoft-standard-WSL2'
   $script:wslEnabled = $true
   $script:probes = @()
   function script:Get-GSCodeDockerDesktopPath { return $script:desktop }
@@ -130,17 +143,24 @@ $docker = Get-Module GSCode.ContainerRuntime
   function script:Test-GSCodeDockerWslBackend { return $script:wslEnabled }
   function script:Invoke-GSCodeContainerProbe($File, $Arguments) {
     $script:probes += $Arguments
-    if ($Arguments -like '*info*') { return $script:osType }
-    return $script:distros
+    if ($Arguments -like '*info*') { return ($script:osType + '|' + $script:kernel) }
+    throw 'Docker 준비 확인에서 WSL 배포판 목록을 조회하지 않아야 한다'
   }
 }
 Assert-Equal ((Get-GSCodeContainerRuntime).running) $true
-Assert-Equal (& $docker { $script:probes[0] }) '--host npipe:////./pipe/dockerDesktopLinuxEngine info --format {{.OSType}}'
+Assert-Equal (& $docker { $script:probes[0] }) '--host npipe:////./pipe/dockerDesktopLinuxEngine info --format "{{.OSType}}|{{.KernelVersion}}"'
+Assert-Equal (& $docker { $script:probes.Count }) 1
+Write-Host 'PASS WSL 목록이 비어도 로컬 엔진의 실제 WSL2 커널로 준비 상태 확인'
 & $docker { $script:wslEnabled = $false }
 Assert-Equal ((Get-GSCodeContainerRuntime).running) $false
 & $docker { $script:wslEnabled = $true }
-& $docker { $script:distros = 'Ubuntu' }
+& $docker { $script:kernel = '6.6.0-linuxkit' }
 Assert-Equal ((Get-GSCodeContainerRuntime).running) $false
+& $docker { $script:kernel = '6.6.0-microsoft-standard' }
+Assert-Equal ((Get-GSCodeContainerRuntime).running) $false
+& $docker { $script:kernel = '' }
+Assert-Equal ((Get-GSCodeContainerRuntime).running) $false
+& $docker { $script:kernel = '6.18.54.1-microsoft-standard-WSL2' }
 & $docker { $script:osType = 'windows'; $script:probes = @() }
 Assert-Equal ((Get-GSCodeContainerRuntime).running) $false
 Assert-Equal (& $docker { $script:probes.Count }) 1

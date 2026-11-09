@@ -70,10 +70,10 @@ $null = Assert-GSCodeBundle $payload
 # 생성 파일에 들어가는 경로는 관리 파일로만 제한한다. 사용자 작업 폴더는 포함하지 않는다.
 function Quote-Nsis([string]$Value) { return $Value.Replace('$', '$$').Replace('"', '$\"') }
 $backup = @(); $install = @(); $restore = @(); $uninstall = @()
-$files = @($hashes.Keys) + @('bundle.json', 'launcher.json', 'installation.json', 'Uninstall.exe')
+$files = @($hashes.Keys) + @('bundle.json', 'launcher.json', 'installation.json', 'git-identity.json', 'Uninstall.exe')
 $index = 0
 foreach ($relative in $files) {
-  if ($relative -notmatch '^(windows/|plugins/|bundle\.json$|launcher\.json$|installation\.json$|Uninstall\.exe$)' -or $relative.Contains('..')) { throw '관리 파일 경로가 올바르지 않습니다.' }
+  if ($relative -notmatch '^(windows/|plugins/|bundle\.json$|launcher\.json$|installation\.json$|git-identity\.json$|Uninstall\.exe$)' -or $relative.Contains('..')) { throw '관리 파일 경로가 올바르지 않습니다.' }
   $windowsPath = Quote-Nsis ($relative.Replace('/', '\'))
   $separator = $relative.LastIndexOf('/')
   $parent = if ($separator -ge 0) { Quote-Nsis ($relative.Substring(0, $separator).Replace('/', '\')) } else { '' }
@@ -82,7 +82,7 @@ foreach ($relative in $files) {
   $backup += 'CopyFiles /SILENT "$INSTDIR\' + $windowsPath + '" "$PLUGINSDIR\backup\' + $windowsPath + '"'
   $backup += 'IfErrors backup_failed'
   $backup += 'backup_skip_' + $index + ':'
-  if ($relative -notin @('installation.json', 'Uninstall.exe')) {
+  if ($relative -notin @('installation.json', 'git-identity.json', 'Uninstall.exe')) {
     $install += 'SetOutPath "$INSTDIR\' + $parent + '"'
     $install += 'File "' + (Quote-Nsis (Join-Path $payload $relative)) + '"'
     $install += 'IfErrors install_failed'

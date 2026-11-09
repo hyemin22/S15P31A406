@@ -33,6 +33,41 @@ import kotlin.test.assertTrue
 
 @SpringJUnitWebConfig(LauncherDownloadSecurityTest.Config::class)
 class LauncherDownloadSecurityTest {
+    @Test
+    fun installerIdentityUsesOnlyItsScopedTicketAndRejectsMissingExpiredAndQueryTokens() {
+        val tickets = context.getBean(LauncherDownloadTickets::class.java)
+        val artifact = context.getBean(PluginBundleService::class.java).installer("gscode")
+        val token = tickets.issueIdentity(7, artifact.sha256)
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_PATH) {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", token)
+                param("memberId", "999")
+            }.andExpect {
+                status { isOk() }
+                header { string(HttpHeaders.CACHE_CONTROL, "no-store") }
+                jsonPath("$.data.name") { value("테스트 직원") }
+                jsonPath("$.data.email") { value("employee-7@example.test") }
+                jsonPath("$.data.employeeNo") { doesNotExist() }
+            }
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_PATH) {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", "invalid")
+            }.andExpect { status { isForbidden() } }
+        mvc.get(LauncherDownloadTickets.IDENTITY_PATH).andExpect { status { isUnauthorized() } }
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_PATH + "?ticket=" + token) {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+            }.andExpect { status { isBadRequest() } }
+        clock.now = clock.now.plusSeconds(LauncherDownloadTickets.IDENTITY_SECONDS)
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_PATH) {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", token)
+            }.andExpect { status { isForbidden() } }
+    }
+
     @Autowired private lateinit var context: WebApplicationContext
 
     @Autowired private lateinit var clock: TicketClock
@@ -124,7 +159,13 @@ class LauncherDownloadSecurityTest {
     @TestConfiguration(proxyBeanMethods = false)
     @EnableWebMvc
     @EnableWebSecurity
-    @Import(JwtSecurityConfiguration::class, LauncherDownloadSecurity::class, PluginController::class, GlobalExceptionHandler::class)
+    @Import(
+        JwtSecurityConfiguration::class,
+        LauncherDownloadSecurity::class,
+        PluginController::class,
+        LauncherGitIdentityController::class,
+        GlobalExceptionHandler::class,
+    )
     class Config {
         @Bean fun jsonMapper(): JsonMapper = JsonMapper.builder().build()
 
@@ -135,6 +176,27 @@ class LauncherDownloadSecurityTest {
         @Bean fun mcp() = McpResourceProperties(resource = "https://portal.example.test/mcp")
 
         @Bean fun tickets(clock: TicketClock) = LauncherDownloadTickets("fixture-shared-download-key-32-bytes-minimum", clock)
+
+        @Bean
+        fun identities(
+            tickets: LauncherDownloadTickets,
+            bundles: PluginBundleService,
+        ): LauncherGitIdentityService {
+            val members = org.mockito.Mockito.mock(kr.co.gscode.deployment.member.repository.MemberRepository::class.java)
+            org.mockito.Mockito.`when`(members.findById(org.mockito.ArgumentMatchers.anyLong())).thenAnswer { invocation ->
+                val id = invocation.getArgument<Long>(0)
+                java.util.Optional.of(
+                    kr.co.gscode.deployment.member.domain.Member(
+                        id,
+                        "테스트 직원",
+                        kr.co.gscode.deployment.member.domain.MemberRole.DEVELOPER,
+                        kr.co.gscode.deployment.member.domain.MemberStatus.ACTIVE,
+                        "employee-$id@example.test",
+                    ),
+                )
+            }
+            return LauncherGitIdentityService(tickets, members, bundles)
+        }
 
         @Bean fun bundles(
             mapper: JsonMapper,

@@ -67,6 +67,7 @@ val verifyLauncherBundle =
                         "windows/GSCode.SetupConnection.psm1",
                         "windows/Setup-Support.ps1",
                         "windows/GSCode.Setup.psm1",
+                        "windows/GSCode.SetupResume.psm1",
                         "windows/Prepare-Wsl.ps1",
                         "windows/GSCode.Wsl.psm1",
                         "windows/GSCode.ContainerRuntime.psm1",

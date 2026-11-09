@@ -32,7 +32,7 @@ foreach ($scenario in @('ready', 'start', 'install', 'cancel', 'missing-after-in
       function script:Get-GSCodeDockerState { return [pscustomobject]@{ installed = $script:installed; running = $script:running } }
       function script:Invoke-GSCodeDockerInstall { $script:calls += 'install'; if ($script:scenario -eq 'cancel') { throw 'cancelled' }; $script:installed = $script:scenario -ne 'missing-after-install' }
       function script:Start-GSCodeDockerDesktop { $script:calls += 'start'; $script:running = $script:scenario -ne 'timeout' }
-      function script:New-GSCodeDockerTimer { return [pscustomobject]@{ Elapsed = [pscustomobject]@{ TotalSeconds = 61 } } }
+      function script:New-GSCodePrerequisiteTimer { return [pscustomobject]@{ Elapsed = [pscustomobject]@{ TotalSeconds = 301 } } }
       function script:Start-Sleep { param($Seconds) }
       $failed = $false; try { Initialize-GSCodeDocker } catch { $failed = $true }
       return [pscustomobject]@{ failed = $failed; calls = ($script:calls -join ',') }
