@@ -90,7 +90,10 @@ push_container_image() {
     cp "$jar" /w/.gscode-image/app.jar
     cat >/w/.gscode-image/Dockerfile' <"$CI_DIR/app.Dockerfile"
 
-  local args=(buildx build --platform "$platform" --provenance=false --sbom=false -q
+  # app.Dockerfile의 OS 보안 업데이트 층은 하루 한 번 다시 받습니다. 같은 날 빌드는 캐시를 씁니다.
+  # 빌드 출력은 파일(image-build.log)에만 남기고 실패할 때 끝부분을 보여 줍니다. -q는 명령 출력을 빼므로 쓰지 않습니다.
+  local args=(buildx build --platform "$platform" --provenance=false --sbom=false --progress=plain
+    --build-arg "GSCODE_OS_PATCH_DATE=$(date -u +%F)"
     --metadata-file "$CI_STATE/image-metadata.json" -t "$ref")
   if registry_enabled; then
     [ "$insecure" = true ] && args+=(--builder "$(insecure_builder)")
@@ -100,8 +103,16 @@ push_container_image() {
     log "이미지를 만듭니다. (apps/${CI_APP_JOB}:${IMAGE_TAG})"
   fi
   # 컨텍스트는 볼륨에서 tar로 받아 넘깁니다. Jenkins 쪽 파일 시스템에 풀지 않습니다.
-  docker run --rm --label "$BUILD_LABEL" --network none -v "$BUILD_VOLUME:/w:ro" "$IMAGE_HELPER" \
-    tar -C /w/.gscode-image -cf - . | docker "${args[@]}" - >/dev/null
+  local build_log="$CI_STATE/image-build.log"
+  if ! docker run --rm --label "$BUILD_LABEL" --network none -v "$BUILD_VOLUME:/w:ro" "$IMAGE_HELPER" \
+    tar -C /w/.gscode-image -cf - . | docker "${args[@]}" - >/dev/null 2>"$build_log"; then
+    tail -n 40 "$build_log" >&2
+    # app.Dockerfile의 RUN은 대상 아키텍처로 실행되므로, 다른 아키텍처 서버에는 QEMU 에뮬레이션이 있어야 합니다.
+    if grep -q 'exec format error' "$build_log"; then
+      fail "이 서버에서 $platform 이미지의 명령을 실행하지 못했습니다. Jenkins 서버에 QEMU 에뮬레이션(qemu-user-static)이 있는지 확인하세요. (Ansible jenkins 역할)"
+    fi
+    fail "실행 이미지를 만들지 못했습니다. 위 빌드 로그를 확인하세요."
+  fi
   digest=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' "$CI_STATE/image-metadata.json" | head -n 1)
   [ -n "$digest" ] || fail "만든 이미지의 digest를 찾지 못했습니다."
   # 서버 디스크를 아끼려고 올린 이미지는 지웁니다. 로컬 확인에서는 남겨 둡니다.

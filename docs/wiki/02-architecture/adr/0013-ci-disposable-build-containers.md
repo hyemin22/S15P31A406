@@ -29,7 +29,7 @@
 - 사용자 코드를 실행하는 명령(`npm ci`, `vue-tsc`, `vite build`, `vitest`, `gradlew`)은 명령마다 새 컨테이너에서 실행합니다. 컨테이너에는 이 빌드의 볼륨과 이 앱의 캐시 볼륨만 붙이고, Docker 소켓·Credential·Jenkins 작업 공간은 붙이지 않습니다. uid 1000, `--cap-drop ALL`, `no-new-privileges`, CPU 2개, 메모리 4GiB로 실행합니다.
 - 빌드 볼륨은 빌드마다 따로 만들고 끝나면 지웁니다. Gradle·npm 캐시 볼륨은 앱마다 따로 두어 다른 앱과 섞이지 않게 합니다.
 - 소스는 Jenkins가 받습니다(사용자 코드 실행 없음). 심볼릭 링크는 일반 파일로 받아 Jenkins 쪽 파일을 가리킬 수 없게 하고, Verify에서 위반으로 막습니다.
-- 이미지는 Push Image 단계에서 실행 jar와 표준 Dockerfile(`infra/jenkins/ci/app.Dockerfile`)만 담은 컨텍스트로 `docker buildx build --platform linux/arm64`로 만듭니다. Dockerfile에 `RUN`이 없어 로컬(amd64)에서도 에뮬레이션 없이 ARM64 이미지를 만들 수 있습니다. 사용자 저장소의 Dockerfile은 쓰지 않습니다.
+- 이미지는 Push Image 단계에서 실행 jar와 표준 Dockerfile(`infra/jenkins/ci/app.Dockerfile`)만 담은 컨텍스트로 `docker buildx build --platform linux/arm64`로 만듭니다. ~~Dockerfile에 `RUN`이 없어 로컬(amd64)에서도 에뮬레이션 없이 ARM64 이미지를 만들 수 있습니다.~~ → [ADR 0053](0053-app-image-os-security-updates-at-build.md)으로 바뀜: 기반 이미지에 OS 보안 업데이트를 `RUN`으로 넣고, x86_64 Jenkins 서버는 QEMU 에뮬레이션으로 실행합니다. 사용자 저장소의 Dockerfile은 쓰지 않습니다.
 - 정적 앱의 OCI 아티팩트는 ORAS 컨테이너로 올립니다([ADR 0005](0005-static-frontend-s3-cloudfront.md)). ECR 로그인과 S3 업로드도 AWS CLI 컨테이너로 하므로 Jenkins 이미지에 AWS 도구를 넣지 않습니다.
 - ECR 키와 GitLab Clone 토큰은 쓰는 단계에서만 Credential로 꺼냅니다.
 
