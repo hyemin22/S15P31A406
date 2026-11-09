@@ -187,8 +187,6 @@ class AppLifecycleService(
         jenkins.deleteAppJob(app.pipelineJobName)
         resources.removeResources(app)
         if (waitNamespace) purgeResources.removeNamespace(appId)
-        if (provider.isEnabled) provider.deleteApp(appId) else check(databases.findLive(appId).isEmpty())
-        dataLake?.deleteApp(appId)
         // 이미지 저장소를 GitLab 저장소보다 먼저 지워, ECR이 실패(ERR-COMMON-07)하면 저장소가 남아 다시 요청할 수 있게 한다(S15P31A406-520).
         purgeResources.removeImages(app)
         app.repoUrl?.let { path ->
@@ -203,6 +201,10 @@ class AppLifecycleService(
         }
         purgeResources.removeArtifacts(appId, purgeResources.imagesOf(app))
         purgeResources.removeFiles(appId, app.pipelineJobName)
+        // 되살릴 수 없는 앱 데이터는 맨 마지막에 지운다. 앞 단계가 실패해 요청이 502로 끝나고 앱 상태가 그대로 남아도 데이터는 남아,
+        // 다시 요청하면 남은 자원부터 지운다(S15P31A406-531).
+        if (provider.isEnabled) provider.deleteApp(appId) else check(databases.findLive(appId).isEmpty())
+        dataLake?.deleteApp(appId)
     }
 
     private fun <T> locked(

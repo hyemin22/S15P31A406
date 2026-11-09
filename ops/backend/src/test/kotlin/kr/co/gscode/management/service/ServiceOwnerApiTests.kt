@@ -54,6 +54,9 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
     @Autowired
     lateinit var transactionTemplate: TransactionTemplate
 
+    @Autowired
+    lateinit var dataSource: javax.sql.DataSource
+
     private var adminId = 0L
     private var reviewerId = 0L
     private var ownerId = 0L
@@ -241,6 +244,45 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
         assertEquals(listOf("[담당 변경] 앱-sales $ownerId", "[담당 변경] 앱-sales $newOwnerId"), notifications())
     }
 
+    @Test
+    fun `같은 앱의 담당 변경이 겹치면 나중 요청은 409이고 기록은 먼저 요청 하나만 남는다`() {
+        val appId = insertApp()
+        val thirdId = insertMember("DEVELOPER", "third")
+        val direct =
+            object : DeploymentProjectClient {
+                override fun changeOwner(
+                    projectId: Long,
+                    ownerId: Long,
+                ) {
+                    jdbcTemplate.update("UPDATE app SET owner_id = ? WHERE app_id = ?", ownerId, projectId)
+                }
+            }
+        var overlapping: BusinessException? = null
+        val overlapsWhilePending =
+            object : DeploymentProjectClient {
+                override fun changeOwner(
+                    projectId: Long,
+                    ownerId: Long,
+                ) {
+                    // 첫 요청이 PROJ-06 응답을 기다리는 사이 다른 관리자가 같은 앱의 담당자를 바꾼다.
+                    overlapping = assertThrows<BusinessException> { service(direct).changeOwner(projectId, thirdId) }
+                    direct.changeOwner(projectId, ownerId)
+                }
+            }
+
+        service(overlapsWhilePending).changeOwner(appId, newOwnerId)
+
+        assertEquals(ErrorCode.INVALID_SERVICE_STATE, overlapping?.errorCode)
+        assertEquals(listOf("OWNER_CHANGED $adminId owner(회원 ID: $ownerId) → next(회원 ID: $newOwnerId)"), events(appId))
+        assertEquals(
+            newOwnerId,
+            appRepository
+                .findById(appId)
+                .orElseThrow()
+                .owner.id,
+        )
+    }
+
     private fun service(client: DeploymentProjectClient) =
         ServiceOwnerService(
             CurrentMemberService({ adminId }, memberRepository),
@@ -251,6 +293,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
             notificationSender,
             client,
             transactionTemplate,
+            dataSource,
         )
 
     private fun changeOwner(

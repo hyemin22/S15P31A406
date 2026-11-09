@@ -47,6 +47,9 @@ class AppLifecycleServiceTest(
 ) {
     private val calls = mutableListOf<String>()
     private var namespacePending = false
+
+    /** 켜면 이미지 저장소(ECR) 정리가 외부 오류로 실패한다. */
+    private var imagesFail = false
     private var owner = 0L
     private var template = 0L
     private val purge =
@@ -56,6 +59,10 @@ class AppLifecycleServiceTest(
                 images: List<String>,
             ) {
                 calls += "protect $appId"
+            }
+
+            override fun removeImages(app: kr.co.gscode.deployment.project.domain.App) {
+                if (imagesFail) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
             }
 
             override fun removeNamespace(appId: Long) {
@@ -98,6 +105,24 @@ class AppLifecycleServiceTest(
         template = id("INSERT INTO template(name,repo_url) VALUES ('fullstack','templates/fullstack') RETURNING template_id")
         calls.clear()
         namespacePending = false
+        imagesFail = false
+    }
+
+    @Test
+    fun `프로젝트 삭제는 앱 DB를 맨 마지막에 지워, 이미지 저장소 정리가 실패하면 앱 DB는 남는다`() {
+        val id = app("delete-db-last")
+        // 앱 DB 기능이 꺼진 테스트 환경에서는 살아 있는 앱 DB가 있으면 앱 DB 단계에서 멈춘다(IllegalStateException).
+        jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", id)
+        imagesFail = true
+
+        // 이미지 저장소 정리가 앱 DB 단계보다 먼저 실패한다.
+        assertFailsWith<BusinessException> { service().purgeForProjectDeletion(apps.findById(id).orElseThrow()) }
+
+        imagesFail = false
+        calls.clear()
+        assertFailsWith<IllegalStateException> { service().purgeForProjectDeletion(apps.findById(id).orElseThrow()) }
+        // 앱 DB 단계에 오기 전에 나머지 정리가 모두 끝난다.
+        assertEquals(listOf("job delete-db-last-$id", "artifacts $id", "files $id"), calls)
     }
 
     @Test

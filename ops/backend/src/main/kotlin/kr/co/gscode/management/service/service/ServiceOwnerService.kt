@@ -23,6 +23,8 @@ import kr.co.gscode.management.service.dto.ChangeOwnerResponse
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import java.sql.Connection
+import javax.sql.DataSource
 
 /**
  * 담당 현업자를 바꿉니다(OPS-12, 기능 명세서 9.1.8). 담당자 열은 배포 플랫폼이 관리하므로 PROJ-06으로 바꾸고, 운영 관리는 확인·기록·알림을 맡습니다.
@@ -35,6 +37,10 @@ import org.springframework.transaction.support.TransactionTemplate
  * 3. 다시 앱 행을 잠그고 `OWNER_CHANGED`를 기록한 뒤 이전·새 담당자에게 알립니다.
  *
  * 1과 2 사이에 다른 작업이 시작될 수 있는 짧은 틈은 남습니다. 담당자는 이미 배포 플랫폼에서 바뀌었으므로 3은 상태와 관계없이 기록합니다.
+ *
+ * 같은 앱의 담당 변경은 1~3 전체를 앱별 advisory lock으로 하나씩만 처리합니다. 두 요청이 같은 이전 담당자를 읽고 겹치면 나중 기록이
+ * 중간 담당자를 건너뛰어(A → C) 그에게 알림이 빠지기 때문입니다. 앱 행이 아니라 별도 잠금이라 PROJ-06(배포 플랫폼이 앱 행을 잠금)과
+ * 서로 기다리지 않고, 이미 다른 담당 변경이 진행 중이면 409입니다(S15P31A406-531).
  */
 @Service
 class ServiceOwnerService(
@@ -46,6 +52,7 @@ class ServiceOwnerService(
     private val notificationSender: NotificationSender,
     private val deploymentProjectClient: DeploymentProjectClient,
     private val transactionTemplate: TransactionTemplate,
+    private val dataSource: DataSource,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -64,6 +71,14 @@ class ServiceOwnerService(
         ownerId: Long,
     ): ChangeOwnerResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
+        return withOwnerChangeLock(projectId) { change(projectId, ownerId, admin) }
+    }
+
+    private fun change(
+        projectId: Long,
+        ownerId: Long,
+        admin: Member,
+    ): ChangeOwnerResponse {
         val change = checkNotNull(transactionTemplate.execute { check(projectId, ownerId) })
         try {
             deploymentProjectClient.changeOwner(projectId, ownerId)
@@ -130,6 +145,33 @@ class ServiceOwnerService(
         return newOwner
     }
 
+    /** 같은 앱의 담당 변경을 하나씩만 실행한다. 잠금은 DB 세션에 붙으므로 잡고 푸는 동안 같은 연결을 쓴다. 이미 잡혀 있으면 409. */
+    private fun <T> withOwnerChangeLock(
+        projectId: Long,
+        action: () -> T,
+    ): T =
+        dataSource.connection.use { connection ->
+            if (!connection.ownerChangeLock(projectId, acquire = true)) throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
+            try {
+                action()
+            } finally {
+                connection.ownerChangeLock(projectId, acquire = false)
+            }
+        }
+
+    private fun Connection.ownerChangeLock(
+        projectId: Long,
+        acquire: Boolean,
+    ): Boolean =
+        prepareStatement("SELECT ${if (acquire) "pg_try_advisory_lock" else "pg_advisory_unlock"}(?, ?)").use {
+            it.setInt(1, OWNER_CHANGE_LOCK_CLASS)
+            it.setInt(2, Math.toIntExact(projectId))
+            it.executeQuery().use { rs ->
+                rs.next()
+                rs.getBoolean(1)
+            }
+        }
+
     private fun currentOwnerId(projectId: Long): Long? =
         appRepository
             .findById(projectId)
@@ -147,6 +189,9 @@ class ServiceOwnerService(
     )
 
     private companion object {
+        /** 담당 변경 잠금의 첫 키('ownr'). 배포 플랫폼의 앱 작업 잠금(1094995020)·리더 선출 키와 겹치지 않는다. */
+        const val OWNER_CHANGE_LOCK_CLASS = 1870098034
+
         /** 담당 변경을 받는 가동 상태(기능 명세서 0.1) */
         val CHANGEABLE = setOf(AppStatus.DEVELOPING, AppStatus.OPERATING, AppStatus.STOPPED)
     }
