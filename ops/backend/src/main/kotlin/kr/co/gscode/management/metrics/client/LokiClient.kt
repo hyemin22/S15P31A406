@@ -13,7 +13,7 @@ import java.time.Instant
 
 /**
  * Loki HTTP API의 로그 범위 질의(`/loki/api/v1/query_range`)로 최근 로그를 가져옵니다(기능 명세서 9.1.7).
- * 앱 로그 조회(INT-06)는 순간 질의(`/loki/api/v1/query`)로 라벨별 건수도 셉니다.
+ * 앱 로그 조회(INT-06)는 순간 질의(`/loki/api/v1/query`)로 라벨별 건수도 셉니다. 오류(OPS-04)는 같은 범위 질의로 점 간격마다 오류 로그 건수도 셉니다.
  * 주소(`LOKI_URL`)를 비우면 부르지 않고 로그 없음으로 답합니다(로컬).
  */
 @Component
@@ -33,7 +33,7 @@ class LokiClient(
                 .build()
         }
 
-    /** 주소를 설정해 실제로 조회하는지입니다. false면 [queryLogs]·[countBy]가 빈 결과를 줍니다. */
+    /** 주소를 설정해 실제로 조회하는지입니다. false면 [queryLogs]·[countBy]·[countRange]가 빈 결과를 줍니다. */
     val isConfigured: Boolean get() = restClient != null
 
     /**
@@ -132,6 +132,55 @@ class LokiClient(
                         .toDouble()
                         .toLong()
             }
+    }
+
+    /**
+     * LogQL 지표 질의(`sum(count_over_time(...))`)를 [start]부터 [end]까지 [step]마다 계산해 시각별 건수를 돌려준다(OPS-04 오류 로그 건수).
+     *
+     * @param query 시계열 하나로 묶은 LogQL 지표 질의
+     * @return 시각별 건수. 로그가 없는 시각은 빠집니다.
+     * @throws BusinessException 요청이 실패했거나 Loki가 오류로 답했을 때 (502, ERR-COMMON-07)
+     */
+    fun countRange(
+        query: String,
+        start: Instant,
+        end: Instant,
+        step: Duration,
+    ): Map<Instant, Long> {
+        val client = restClient ?: return emptyMap()
+        val body =
+            try {
+                client
+                    .get()
+                    .uri {
+                        it
+                            .path("/loki/api/v1/query_range")
+                            .queryParam("query", "{query}")
+                            .queryParam("start", toNanos(start))
+                            .queryParam("end", toNanos(end))
+                            .queryParam("step", step.seconds)
+                            .build(query)
+                    }.retrieve()
+                    .body(JsonNode::class.java)
+            } catch (e: RestClientException) {
+                log.warn("Loki 건수 조회가 실패했습니다. query={}, reason={}", query, e.message)
+                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+            }
+        if (body?.path("status")?.asString() != "success") {
+            log.warn("Loki가 오류로 답했습니다. query={}, status={}", query, body?.path("status")?.asString())
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+        }
+        // 지표 질의 결과(matrix)의 점은 [초, "값"]입니다.
+        return body
+            .path("data")
+            .path("result")
+            .toList()
+            .flatMap { series ->
+                series.path("values").toList().map { point ->
+                    Instant.ofEpochMilli((point[0].asDouble() * 1000).toLong()) to point[1].asString().toDouble().toLong()
+                }
+            }.groupBy({ it.first }, { it.second })
+            .mapValues { (_, counts) -> counts.sum() }
     }
 
     private fun toNanos(at: Instant): String = "${at.epochSecond}${"%09d".format(at.nano)}"
