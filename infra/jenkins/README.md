@@ -181,6 +181,9 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 
 빌드 도구 이미지는 `ci/lib.sh`에, 실행 이미지는 `ci/app.Dockerfile`에 고정합니다. 템플릿의 Node(`.nvmrc`), Java toolchain을 바꾸면 함께 올립니다.
 
+- 실행 이미지는 만들 때 Ubuntu 보안 업데이트(`apt-get upgrade`)를 넣습니다([ADR 0053](../../docs/wiki/02-architecture/adr/0053-app-image-os-security-updates-at-build.md)). 기반 이미지가 다시 만들어지기 전에 나온 OS 패키지 수정이 Security Scan을 막지 않게 하기 위해서입니다. `push.sh`가 날짜(UTC)를 빌드 인자로 넘겨 이 층은 하루 한 번만 다시 받습니다.
+- 이미지가 ARM64라 x86_64 Jenkins 서버는 QEMU 에뮬레이션(`qemu-user-static`, Ansible `jenkins` 역할이 설치)으로 이 명령을 실행합니다. 그날 첫 빌드는 약 2분 더 걸립니다. 에뮬레이션이 없으면 Push Image가 `exec format error`로 실패하고 QEMU를 확인하라고 알립니다.
+
 - Trivy 이미지(`IMAGE_TRIVY`)는 태그와 digest로 고정합니다. 올릴 때는 `GSCODE_CI_TEST_DOCKER=1`로 테스트를 돌려 템플릿에서 오탐이 없는지 봅니다.
 - ktlint는 `KTLINT_VERSION`(템플릿 `build.gradle.kts`의 `ktlint { version }`과 같은 값)의 CLI jar를 Jenkins `Dockerfile`이 SHA-256을 확인해 받습니다. 템플릿의 ktlint 버전을 바꾸면 세 곳(`lib.sh`, `Dockerfile`의 주소·해시, `lint-config.sha256`)을 함께 고칩니다. 테스트가 버전이 어긋나면 실패합니다.
 

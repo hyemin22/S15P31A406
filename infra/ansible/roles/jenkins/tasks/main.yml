@@ -67,6 +67,33 @@
   register: docker_socket
   failed_when: not docker_socket.stat.exists
 
+# 컨테이너 앱의 실행 이미지(ci/app.Dockerfile)는 ARM64(운영 EKS t4g)이고, 만들 때 OS 보안 업데이트를 RUN으로 넣습니다(ADR 0053).
+# x86_64 서버에서 ARM64 명령을 실행하려면 QEMU 에뮬레이션이 필요합니다. Ubuntu 패키지는 systemd-binfmt로 등록하므로 재부팅 뒤에도 남고,
+# F(fix-binary) 플래그라 Docker 빌드 컨테이너 안에서도 씁니다.
+- name: ARM64 이미지 빌드용 QEMU 에뮬레이션 설치
+  ansible.builtin.apt:
+    name: qemu-user-static
+    state: present
+    update_cache: true
+  register: jenkins_qemu
+  when: ansible_facts['architecture'] != 'aarch64'
+
+- name: QEMU 에뮬레이션 등록
+  ansible.builtin.systemd_service:
+    name: systemd-binfmt
+    state: restarted
+  when: jenkins_qemu is changed and not ansible_check_mode
+
+- name: ARM64 에뮬레이션이 등록됐는지 확인
+  ansible.builtin.command: cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+  register: jenkins_qemu_binfmt
+  changed_when: false
+  failed_when: >-
+    jenkins_qemu_binfmt.rc != 0
+    or 'enabled' not in jenkins_qemu_binfmt.stdout_lines
+    or (jenkins_qemu_binfmt.stdout | regex_search('^flags: \S*F', multiline=True)) is none
+  when: ansible_facts['architecture'] != 'aarch64' and not (ansible_check_mode and jenkins_qemu is changed)
+
 - name: Jenkins 폴더 만들기
   ansible.builtin.file:
     path: "{{ jenkins_dir }}"
