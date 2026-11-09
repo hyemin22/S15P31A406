@@ -5,6 +5,8 @@
 - 결정자: (팀 검토 전)
 - 관련: 개발 가드레일 「Unit, Integration, E2E 기반 테스트 자동화 환경 제공」([requirements.md](../../01-project/requirements.md)), 기능 「테스트 실행」([feature-spec.md](../../01-project/feature-spec.md)), S15P31A406-37, S15P31A406-81, [ADR 0013](0013-ci-disposable-build-containers.md), [ADR 0029](0029-thumbnail-capture-token-playwright.md), [ADR 0047](0047-app-build-lint-trivy-and-publish-review-results.md), [ADR 0049](0049-wsl-docker-local-runtime.md)
 
+> 2026-11-09 사용자 요청으로 로컬 개발 기본 환경은 Docker Desktop의 WSL2 Linux 엔진으로 전환했다([ADR 0049](0049-wsl-docker-local-runtime.md)). 아래의 호스트 직접 실행·Docker 비전제는 결정 당시 배경이며, 현재 스킬은 컨테이너의 개발·검사 경로를 따른다. 모의 API E2E와 실제 로컬 DB 기능 검증은 구분한다.
+
 ## 배경
 
 - 요구명세는 개발 가드레일에 Unit·Integration·E2E 테스트 자동화 환경을 요구합니다. 지금 표준 템플릿(`development-guardrail/templates/frontend`, `fullstack`)에는 단위 테스트만 있습니다. 프론트엔드는 vitest(jsdom), fullstack 백엔드는 JUnit 5와 Spring Boot Test입니다. 템플릿 README는 통합·E2E 테스트를 S15P31A406-37의 남은 일로 적고 있지만, JIRA의 #37은 완료로 처리되어 있습니다.
@@ -22,7 +24,7 @@
 
 ### 통합 테스트용 DB
 
-1. 템플릿에 통합 테스트 DB 환경을 더하기(Zonky Embedded PostgreSQL, 또는 Jenkins가 빌드마다 PostgreSQL 컨테이너를 붙이는 방식): CI에서도 DB 테스트가 돕니다. / 단점: 스택 밖 라이브러리나 파이프라인 구조 변경이 필요합니다. PC에서 Docker를 쓸지(ADR 0049)도 먼저 정해야 합니다.
+1. 템플릿에 통합 테스트 DB 환경을 더하기(Jenkins가 빌드마다 PostgreSQL 컨테이너를 붙이는 방식): CI에서도 DB 테스트가 돕니다. / 단점: 파이프라인 구조 변경이 필요합니다. PC에서 Docker를 쓸지(ADR 0049)도 먼저 정해야 합니다.
 2. **더하지 않기**: 통합 수준의 확인은 지금 있는 Spring Boot 테스트, Jenkins CI의 빌드·테스트, 확인용 배포의 실제 DB 확인으로 나눠 맡깁니다. / 단점: Testcontainers DB 테스트는 계속 CI에서 건너뜁니다.
 
 ### E2E가 부르는 API

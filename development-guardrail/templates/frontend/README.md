@@ -12,22 +12,20 @@ GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱�
 
 ## 로컬에서 실행
 
-Node.js 24가 필요합니다.
+Docker Desktop의 WSL2 Linux 엔진을 사용합니다. 앱별 Compose 또는 기존 개발 구성을 확인하고 프론트엔드 개발 서버을 로컬 컨테이너에서 실행합니다. 템플릿에는 공통 Compose 파일이 아직 포함되지 않았으므로, AI가 승인된 PLAN에 맞는 로컬 구성을 준비한 뒤 실제 파일·서비스 이름과 실행 명령을 이 문서에 기록합니다. 호스트 Node.js·JDK 설치를 필수로 요구하지 않습니다.
 
-```bash
-cd frontend
-npm ci
-npm run dev   # http://localhost:5173
-```
+가상 샘플데이터로 조회·입력 등 주요 기능을 직접 쓸 수 있게 보여 줍니다. 회사 실데이터·비밀값을 복제하지 않고 샘플임을 표시합니다. 저장 기능은 로컬 API와 PostgreSQL을 연결해 새로고침·컨테이너 재시작 후에도 유지되는지 확인합니다. 로컬 시드와 데이터는 배포에 자동 반영하지 않습니다.
 
 ## 커밋 전에
+
+아래 명령은 개발·검사 컨테이너 안에서 실행합니다. 실제 서비스 이름과 작업 폴더는 앱별 로컬 구성을 따릅니다.
 
 ```bash
 cd frontend
 npm run lint
 npx vitest run
 npm run build
-npx playwright test   # E2E: 빌드한 화면을 PC의 Edge로 확인합니다
+npx playwright test   # E2E: 템플릿 설정에 맞는 브라우저 검사 환경에서 실행합니다
 ```
 
 E2E 테스트는 `frontend/e2e/`에 있습니다. 백엔드 없이 빌드 결과(`dist`)를 띄워 확인하고, 화면이 부르는 API의 응답은 테스트에서 `page.route`로 정합니다. 배포 검사(CI)도 같은 테스트를 실행하므로 `@playwright/test` 버전은 바꾸지 않습니다.

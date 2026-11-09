@@ -267,9 +267,9 @@ GUIDE-04는 지원 환경·플러그인 버전·다운로드 경로를, GUIDE-05
 
 사용자 앱의 기본 로컬 실행 환경은 PC의 Node.js·npm과 fullstack용 JDK입니다. 버전은 앱의 `.nvmrc`·Gradle toolchain을 따르며 현재 템플릿은 Node.js 24·JDK 21입니다. 화면은 Node.js 개발 서버로, 백엔드는 JDK·Gradle Wrapper로 직접 실행하고 가능한 기능·코드 검사를 로컬에서 확인합니다. 정적 앱에 JDK·백엔드를 추가 요구하지 않습니다.
 
-앱 전용 저장의 로컬 검증에 Zonky Embedded PostgreSQL을 선택한 경우에는 [로컬 개발용 DB와 배포용 DB](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/local-database.md)를 따릅니다. PostgreSQL 16·고정 개발 경로·재시작 후 데이터 보존을 확인하고, 같은 Flyway 구조를 사용하되 로컬 DB 파일·가상 데이터·Zonky 자동 기동은 배포에서 격리합니다. 개발 DB는 PC에 남고 확인용·운영은 플랫폼 DB를 사용하며 자동 동기화하지 않습니다. 템플릿에 이 실행 코드가 이미 구현됐다는 의미는 아닙니다.
+앱 전용 저장의 로컬 개발·시연은 Docker의 PostgreSQL 16과 앱별 영속 볼륨을 사용합니다. [로컬 개발용 DB와 배포용 DB](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/local-database.md)에 따라 같은 Flyway 구조와 로컬 전용 가상 시드를 준비하고, 조회·저장·새로고침·컨테이너 재시작 후 보존을 확인합니다. 개발 데이터·시드·실행 설정은 배포에서 격리하고 확인용·운영 DB에 자동 동기화하지 않습니다. 이 기준만으로 템플릿에 Compose 실행 코드가 이미 포함됐다고 판단하지 않습니다.
 
-사용자 앱의 개발·검증은 로컬 Docker를 전제하지 않습니다. AI는 저장·보존·예약 중복 차단 등을 확인하려고 Docker를 자동 설치·기동·복구·재시도하지 않습니다. 가능한 코드 검사를 수행하고 DB 의존 검사는 로컬 미실행·차단으로 남긴 뒤, 동의받은 확인용 앱에서 실제 동작을 검증합니다. 플랫폼 CI의 필수 검사와 영속 저장 요구는 유지합니다. 상세 기준은 [로컬 실행·검사 범위](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/verification-scope.md#올리기-전에는-기존-코드-검사-따르기)를 따릅니다.
+사용자 앱의 로컬 개발·검사는 Docker Desktop의 WSL2 Linux 엔진을 기본으로 합니다(2026-11-09 사용자 요청 반영). 개발 요청 범위에서 AI가 앱별 실행 구성을 준비하고 컨테이너와 가상 샘플데이터로 주요 기능을 직접 보여 줍니다. 호스트 Node.js·JDK를 필수로 요구하지 않고 설치·UAC·약관·보안 권한 문제는 기존 시작 도우미 절차를 따릅니다. 모의 API E2E·로컬 실제 저장·플랫폼 환경 연동은 각각 확인하고, 환경 장애로 수행하지 못한 항목은 원인과 함께 미확인으로 기록합니다. 상세 기준은 [로컬 실행·검사 범위](../../../development-guardrail/plugins/gscode/skills/gscode-plan/references/verification-scope.md#올리기-전에는-기존-코드-검사-따르기)를 따릅니다.
 
 아이디어 → 기획 초안 → 데이터·보안 주의사항 한 문장과 생성 승인 → 저장소 생성 → 개발 단계 디자인·레이아웃 시안 승인 → 구현·검사 → 확인용 배포 승인·요청 → 확인용 화면 검토 → 공개 요청 승인·제출 순서입니다.
 

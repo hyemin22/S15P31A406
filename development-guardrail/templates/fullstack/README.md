@@ -13,31 +13,20 @@ GSCode 표준 템플릿 가운데 FE+BE+DB 앱(`type: fullstack`)으로 만든 �
 
 ## 로컬에서 실행
 
-PC에 설치한 JDK와 Node.js로 백엔드·프론트엔드를 직접 실행합니다. 로컬 Docker는 필수가 아니며 AI가 저장·중복 차단 검증을 위해 자동 실행·복구하지 않습니다. 로컬 DB가 준비되지 않아도 가능한 화면·백엔드 실행·코드 검사는 진행하고, DB 연결이 필요한 저장·보존·중복 차단은 미확인으로 남겨 확인용 배포한 앱에서 검증합니다. 앱의 실제 코드·설정에 따라 백엔드 기동에 DB가 필요한 경우에는 그 실행만 차단으로 기록합니다. 로컬 미실행·차단과 확인용 앱의 검증 결과는 구분합니다.
+Docker Desktop의 WSL2 Linux 엔진을 사용합니다. 앱별 Compose 또는 기존 개발 구성을 확인하고 프론트엔드·백엔드와 필요한 PostgreSQL 16을 로컬 컨테이너에서 실행합니다. 템플릿에는 공통 Compose 파일이 아직 포함되지 않았으므로, AI가 승인된 PLAN에 맞는 로컬 구성을 준비한 뒤 실제 파일·서비스 이름과 실행 명령을 이 문서에 기록합니다. 호스트 Node.js·JDK 설치를 필수로 요구하지 않습니다.
 
-JDK 21과 Node.js 24가 필요합니다. 터미널 두 개에서 각각 실행합니다. 로컬에서는 Vite 개발 서버가 `/api` 요청을 백엔드(`http://localhost:8080`)로 넘깁니다.
-
-```bash
-cd backend
-./gradlew bootRun   # http://localhost:8080/actuator/health
-```
-
-```bash
-cd frontend
-npm ci
-npm run dev         # http://localhost:5173
-```
-
-`sample` 패키지와 샘플 화면은 템플릿이 동작하는지 확인하는 예시입니다. 실제 기능을 만들면 지웁니다.
+가상 샘플데이터로 조회·입력 등 주요 기능을 직접 쓸 수 있게 보여 줍니다. 회사 실데이터·비밀값을 복제하지 않고 샘플임을 표시합니다. 저장 기능은 로컬 API와 PostgreSQL을 연결해 새로고침·컨테이너 재시작 후에도 유지되는지 확인합니다. 로컬 시드와 데이터는 배포에 자동 반영하지 않습니다.
 
 ## 커밋 전에
+
+아래 명령은 개발·검사 컨테이너 안에서 실행합니다. 실제 서비스 이름과 작업 폴더는 앱별 로컬 구성을 따릅니다.
 
 ```bash
 cd frontend && npm run lint && npx vitest run && npm run build && npx playwright test && cd ..
 cd backend && ./gradlew build && cd ..
 ```
 
-`npx playwright test`는 `frontend/e2e/`의 E2E 테스트입니다. 백엔드·DB 없이 빌드한 화면을 PC의 Edge로 확인하고, API 응답은 테스트에서 `page.route`로 정합니다. 실제 저장은 확인용 주소에서 확인합니다. 배포 검사(CI)도 같은 테스트를 실행하므로 `@playwright/test` 버전은 바꾸지 않습니다.
+`npx playwright test`는 `frontend/e2e/`의 화면 E2E입니다. 모의 API로 빌드한 화면을 검사하며, 템플릿 설정에 맞는 기존 호스트 Edge 또는 브라우저 검사 컨테이너에서 실행합니다. 컨테이너에서 CI 경로를 사용할 때는 `CI=true`와 표준 파이프라인에 고정된 Playwright 이미지의 Chromium을 사용합니다. 로컬 샘플 앱의 실제 조회·저장 검증도 별도로 수행합니다. `@playwright/test` 버전과 검사 설정은 유지합니다.
 
 ## 바꾸지 않는 것
 
@@ -74,7 +63,7 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 
 ## 앱 전용 DB
 
-로컬 개발에 Zonky Embedded PostgreSQL을 선택했다면 16 계열 바이너리와 앱별 고정 개발 경로를 사용합니다. 앱 재시작 후 데이터는 유지하고, DB 디렉터리는 Git·배포·Gradle clean·자동 테스트 정리에서 제외합니다. 같은 Flyway 파일로 구조를 맞추되 가상 데이터는 로컬 전용으로 둡니다. Zonky는 로컬에서만 실행하며 배포에서는 아래 플랫폼 DB를 사용합니다. 로컬 DB 파일·예약은 자동 업로드·동기화되지 않습니다. 이 안내는 구성을 선택한 경우의 기준이며 템플릿에 Zonky 실행 코드가 이미 포함됐다는 뜻은 아닙니다.
+로컬 개발은 Docker의 PostgreSQL 16과 앱별 영속 볼륨을 사용합니다. 브라우저가 사용하는 로컬 API도 이 DB에 연결하고, 같은 Flyway 파일로 구조를 맞춥니다. 가상 시드는 명시적인 로컬 개발 실행에서만 적용하며 기존 입력을 덮어쓰지 않습니다. 컨테이너 재시작 후 개발 데이터는 유지하고, 볼륨·덤프·개발 데이터가 Git·배포 이미지·테스트 정리 대상에 포함되지 않게 합니다. 배포는 아래 플랫폼 DB를 사용합니다.
 
 앱 전용 DB(PostgreSQL 16)는 포털에서 앱 DB를 켠 앱만 씁니다. 켜지 않은 앱은 DB 설정 없이 지금처럼 뜹니다.
 
@@ -89,7 +78,7 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 
 회사 데이터는 관리자가 공용 데이터 DB(PostgreSQL 16)에 테이블로 두고 데이터 소스(공용 PostgreSQL, 테이블명)로 등록합니다. 앱 전용 DB와는 다른 DB입니다.
 
-- **공개 요청이 승인된 공개 pod만 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 E2E는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다. 확인용 배포와 로컬 실행에는 값이 없으므로, 그 화면은 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
+- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 통합 테스트는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다. 사용자 앱의 로컬 개발은 등록 스키마에 맞춘 가상 샘플 공급 경로로 기능을 시연합니다. 명시적인 로컬 설정에서만 샘플을 쓰고 확인용·운영에서 접속 정보가 없으면 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
 - 코드는 `global/db/SharedData`의 `jdbcClient()`로 조회합니다. 쓸 수 없는 pod에서는 `SharedDataUnavailableException`이니 `isAvailable`을 먼저 봅니다. JPA 엔티티로 매핑하지 않습니다(JPA는 앱 전용 DB용).
 - **읽기 전용입니다.** 데이터 소스로 받은 테이블을 `SELECT`만 할 수 있고, `INSERT`·`UPDATE`·`DELETE`는 권한 오류(`42501`)입니다. 앱이 저장할 데이터는 앱 전용 DB에 둡니다. 테이블 이름은 데이터 소스의 테이블명 그대로이고, 컬럼은 데이터 소스의 데이터 모양(`get_data_source`)을 따릅니다.
 - 연결은 pod마다 하나이고 처음 쓸 때 맺습니다. 늘리지 않습니다.
@@ -98,7 +87,7 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 
 회사 데이터 중 Athena 테이블(데이터 레이크 SQL 조회)과 오브젝트 스토리지(S3 파일)는 관리자가 데이터 소스로 등록합니다.
 
-- **공개 요청이 승인된 공개 pod만 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_DATA_LAKE_REGION`·`GSCODE_DATA_LAKE_WORKGROUP`·`GSCODE_DATA_LAKE_DATABASE`·`GSCODE_DATA_LAKE_OUTPUT_LOCATION`을 넣고, AWS 자격은 pod의 Pod Identity로 받습니다. 비밀값이나 AWS 키를 코드·설정에 넣지 않습니다. 확인용 배포와 로컬 실행에는 값이 없으므로, 그 화면은 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
+- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_DATA_LAKE_REGION`·`GSCODE_DATA_LAKE_WORKGROUP`·`GSCODE_DATA_LAKE_DATABASE`·`GSCODE_DATA_LAKE_OUTPUT_LOCATION`을 넣고 AWS 자격은 pod의 Pod Identity로 받습니다. 로컬은 등록된 자료 구조의 가상 샘플로 기능을 보여 주고 회사 데이터·AWS 키를 복제하지 않습니다. 샘플 경로는 명시적인 로컬 설정에만 적용하고, 확인용·운영에서 연결 정보가 없으면 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
 - 코드는 `global/aws/DataLake`를 씁니다. Athena는 `query(sql)`(테이블명은 데이터 소스의 테이블명 그대로), 오브젝트 스토리지는 `s3()`입니다. 쓸 수 없는 pod에서는 `DataLakeUnavailableException`이니 `isAvailable`을 먼저 봅니다.
 - **Athena 테이블은 읽기 전용**입니다. 오브젝트 스토리지는 데이터 소스의 세부 권한(읽기·생성·수정·삭제)대로, 받은 버킷·경로 안에서만 씁니다. 다른 경로는 권한 오류(`AccessDenied`)입니다.
 - **Athena는 조회할 때마다 요금이 듭니다**(조회마다 최소 10MB). `query`는 같은 SQL의 결과를 5분 동안 기억합니다. 화면을 자주 새로 고쳐도 캐시를 지우거나 짧게 바꾸지 않고, 필요한 열·조건·`LIMIT`을 넣어 조회합니다. 조회 1회는 100MB까지만 스캔하고, 결과는 1만 줄까지 읽습니다.

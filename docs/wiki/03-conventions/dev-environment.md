@@ -4,6 +4,8 @@
 
 사용자 PC의 GSCode 시작 도우미는 C#/.NET Tray 대신 기존 PowerShell을 사용합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비하며, 가상화 활성화·필요한 UAC 승인·Windows 재부팅 후 재실행이 필요할 수 있습니다. Ubuntu 배포판이나 호스트 JDK·Node.js·.NET을 자동으로 추가하지 않습니다. 상세 흐름은 [시작 도우미](start-launcher.md#wsl2docker-필수-준비-110-s15p31a406-470)와 [ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)을 따릅니다. 아래 플랫폼 개발자용 버전 기준은 유지합니다.
 
+사용자 앱의 로컬 개발·시연도 Docker Desktop의 WSL2 Linux 엔진을 기본으로 합니다(2026-11-09 사용자 요청). 앱별 실행 구성을 준비해 가상 샘플데이터로 주요 기능을 보여 주고 앱 전용 저장은 PostgreSQL 16 영속 볼륨으로 확인합니다. 플랫폼 저장소 자체의 개발 명령과 사용자 앱 실행 절차를 구분하며, 상세 기준은 [시작 도우미](start-launcher.md)와 템플릿의 `AGENTS.md`를 따릅니다.
+
 ## Frontend (운영 관리 `ops/frontend`)
 
 ### 꼭 맞춰야 하는 것
