@@ -175,9 +175,15 @@ const ERRORS: ServiceErrors = {
   env: 'PROD',
   range: '24h',
   total5xx: 1356,
+  total5xxByStatus: { '500': 1300, '503': 56 },
   points: [
-    { at: '2026-10-19T13:50:00+09:00', count: 12 },
-    { at: '2026-10-19T13:55:00+09:00', count: 42 },
+    { at: '2026-10-19T13:50:00+09:00', count: 12, byStatus: { '500': 12 } },
+    { at: '2026-10-19T13:55:00+09:00', count: 42, byStatus: { '500': 40, '503': 2 } },
+  ],
+  totalErrorLogs: 7,
+  errorLogPoints: [
+    { at: '2026-10-19T13:50:00+09:00', count: 3 },
+    { at: '2026-10-19T13:55:00+09:00', count: 4 },
   ],
   recentErrors: [
     {
@@ -605,6 +611,62 @@ describe('ServiceDetailView 오류 탭', () => {
     expect(wrapper.text()).not.toContain('13:58:10')
   })
 
+  it('5xx 그래프는 상태 코드별 건수를, 그 아래 ERROR 로그 그래프는 오류 로그 건수를 보여 주고 점마다 건수를 툴팁으로 보여 준다', async () => {
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    const [errorsFigure, logsFigure] = wrapper.findAll('.tab-panel figure.chart-figure')
+    expect(errorsFigure?.find('figcaption').text()).toContain('5xx 건수')
+    expect(errorsFigure?.find('figcaption').text()).toContain('500 1,300')
+    expect(errorsFigure?.find('figcaption').text()).toContain('503 56')
+    expect(errorsFigure?.find('path.chart-line--error').exists()).toBe(true)
+    expect(logsFigure?.find('figcaption').text()).toContain('ERROR 로그 건수')
+    expect(logsFigure?.find('figcaption').text()).toContain('7건')
+    expect(logsFigure?.find('svg[aria-label^="ERROR 로그 건수 그래프"]').exists()).toBe(true)
+    expect(logsFigure?.find('path.chart-line--error-log').exists()).toBe(true)
+
+    // 두 점 중 오른쪽 끝에 마우스를 올리면 그 점의 건수가 보인다. 5xx는 상태 코드별로 보인다.
+    async function hoverRightEnd(figure: typeof errorsFigure) {
+      const plot = figure!.find('.error-chart__plot')
+      vi.spyOn(plot.element, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        width: 100,
+      } as DOMRect)
+      await plot.trigger('mousemove', { clientX: 100 })
+      return plot
+    }
+    const errorsPlot = await hoverRightEnd(errorsFigure)
+    expect(errorsFigure?.find('.error-chart__tooltip').text()).toContain('10.19 13:55')
+    expect(errorsFigure?.find('.error-chart__tooltip').text()).toContain(
+      '5xx 42건 · 500 40 · 503 2',
+    )
+    expect(logsFigure?.find('.error-chart__tooltip').exists()).toBe(false)
+
+    await hoverRightEnd(logsFigure)
+    expect(logsFigure?.find('.error-chart__tooltip').text()).toContain('ERROR 로그 4건')
+    expect(errorsFigure?.find('.error-chart__tooltip').exists()).toBe(false)
+
+    await errorsPlot.trigger('mouseleave')
+    expect(wrapper.find('.error-chart__tooltip').exists()).toBe(false)
+  })
+
+  it('오류 로그 건수만 실패하면 그 자리에 안내하고 5xx 그래프는 보여준다', async () => {
+    vi.mocked(getServiceErrors).mockResolvedValue({
+      ...ERRORS,
+      totalErrorLogs: null,
+      errorLogPoints: [],
+      warnings: [{ source: 'LOG_COUNTS', message: '오류 로그 건수를 가져오지 못했습니다.' }],
+    })
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    expect(wrapper.text()).toContain('오류 로그 건수를 가져오지 못했습니다.')
+    expect(wrapper.find('path.chart-line--error').exists()).toBe(true)
+    expect(wrapper.find('path.chart-line--error-log').exists()).toBe(false)
+  })
+
   it('리소스 탭에서 고른 환경과 기간으로 오류를 불러온다', async () => {
     const wrapper = await mountView()
     buttonByText('7일')?.click()
@@ -618,7 +680,12 @@ describe('ServiceDetailView 오류 탭', () => {
 
   it('백엔드가 없는 앱은 오류 탭부터 보여주고 5xx 건수는 해당 없음으로 둔다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, type: 'STATIC_WEBSITE' })
-    vi.mocked(getServiceErrors).mockResolvedValue({ ...ERRORS, total5xx: null, points: [] })
+    vi.mocked(getServiceErrors).mockResolvedValue({
+      ...ERRORS,
+      total5xx: null,
+      total5xxByStatus: null,
+      points: [],
+    })
     const wrapper = await mountView()
 
     expect(getServiceErrors).toHaveBeenCalledWith(12, 'PROD', '24h')
@@ -630,6 +697,7 @@ describe('ServiceDetailView 오류 탭', () => {
     vi.mocked(getServiceErrors).mockResolvedValue({
       ...ERRORS,
       total5xx: null,
+      total5xxByStatus: null,
       points: [],
       warnings: [{ source: 'COUNTS', message: '5xx 건수를 가져오지 못했습니다.' }],
     })

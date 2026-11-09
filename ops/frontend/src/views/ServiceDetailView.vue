@@ -846,6 +846,7 @@ async function loadErrors() {
 
 watch([() => service.value?.projectId, selectedEnv, selectedRange], () => {
   errors.value = null
+  errorHover.value = null
 })
 watch([() => service.value?.projectId, tab, selectedEnv, selectedRange], loadErrors)
 
@@ -856,9 +857,17 @@ const countsWarning = computed(
 const logsWarning = computed(
   () => errors.value?.warnings.find((warning) => warning.source === 'LOGS')?.message ?? null,
 )
+const logCountsWarning = computed(
+  () => errors.value?.warnings.find((warning) => warning.source === 'LOG_COUNTS')?.message ?? null,
+)
 
-const errorCounts = computed(() => {
-  const points = errors.value?.points ?? []
+/** 상태 코드별 건수를 `503 2`처럼 보여 줄 목록으로 바꿉니다. 응답이 상태 코드 순으로 줍니다. */
+function statusCounts(byStatus: Record<string, number> | null | undefined): string[] {
+  return Object.entries(byStatus ?? {}).map(([status, count]) => `${status} ${formatNumber(count)}`)
+}
+
+/** 점 간격마다의 건수를 선 그래프로 그릴 값입니다. 점이 없으면 null입니다. */
+function countChart(points: { at: string; count: number }[]) {
   const first = points[0]
   const last = points[points.length - 1]
   if (!first || !last) return null
@@ -866,11 +875,78 @@ const errorCounts = computed(() => {
   const peak = Math.max(...counts)
   return {
     d: linePath(counts, peak > 0 ? peak * 1.1 : 1),
+    length: points.length,
     peak: formatNumber(peak),
     from: formatMonthDayTime(first.at),
     to: formatMonthDayTime(last.at),
   }
+}
+
+// 5xx와 오류 로그 건수를 그래프 두 개로 위아래에 나눠 보여 줍니다. 로그 없이 5xx로 답한 경우와
+// 200으로 답하고 오류 로그만 남긴 경우를 가르기 위해서입니다(S15P31A406-538).
+type ErrorChartKey = 'errors' | 'logs'
+const errorCharts = computed(() => {
+  const data = errors.value
+  if (!data) return []
+  return [
+    {
+      key: 'errors' as ErrorChartKey,
+      label: '5xx 건수',
+      total: data.total5xx,
+      statuses: statusCounts(data.total5xxByStatus),
+      note: hasBackend.value ? null : '해당 없음. 5xx 건수는 백엔드가 있는 앱만 셉니다.',
+      warning: countsWarning.value,
+      lineClass: 'chart-line--error',
+      chart: countChart(data.points),
+    },
+    {
+      key: 'logs' as ErrorChartKey,
+      label: 'ERROR 로그 건수',
+      total: data.totalErrorLogs,
+      statuses: [],
+      note: null,
+      warning: logCountsWarning.value,
+      lineClass: 'chart-line--error-log',
+      chart: countChart(data.errorLogPoints),
+    },
+  ]
 })
+
+// 그래프 위에 마우스를 올린 점의 시각과 건수(5xx는 상태 코드별 포함)
+const errorHover = ref<{ key: ErrorChartKey; index: number } | null>(null)
+const hoveredErrorPoint = computed(() => {
+  const hover = errorHover.value
+  const data = errors.value
+  if (!hover || !data) return null
+  const points = hover.key === 'errors' ? data.points : data.errorLogPoints
+  const point = points[hover.index]
+  if (!point) return null
+  const ratio = points.length > 1 ? hover.index / (points.length - 1) : 0
+  return {
+    key: hover.key,
+    x: ratio * CHART_WIDTH,
+    left: ratio * 100,
+    time: formatMonthDayTime(point.at),
+    text:
+      hover.key === 'errors'
+        ? [
+            `5xx ${formatNumber(point.count)}건`,
+            ...statusCounts(data.points[hover.index]?.byStatus),
+          ].join(' · ')
+        : `ERROR 로그 ${formatNumber(point.count)}건`,
+  }
+})
+
+function hoverErrorChart(key: ErrorChartKey, length: number, event: MouseEvent) {
+  const plot = event.currentTarget as HTMLElement
+  const rect = plot.getBoundingClientRect()
+  if (rect.width === 0) return
+  const ratio = (event.clientX - rect.left) / rect.width
+  errorHover.value = {
+    key,
+    index: Math.min(length - 1, Math.max(0, Math.round(ratio * (length - 1)))),
+  }
+}
 
 // 활용도(OPS-05, 기능 명세서 9.2.2). 환경을 고르지 않으면 DEV·PROD 합산이고, 활용도 탭을 열었을 때만 불러옵니다.
 const USAGE_RANGES: UsageRange[] = ['7d', '30d', '90d']
@@ -1410,43 +1486,74 @@ watch(
                 <div class="tab-panel">
                   <p v-if="errorsError" class="x-fc--error" role="alert">{{ errorsError }}</p>
                   <template v-else-if="errors">
-                    <figure class="chart-figure">
-                      <figcaption class="chart-figure__caption">
-                        <span class="x-fc--secondary">5xx 건수</span>
-                        <span class="hp-fw--bold hp-num">
-                          {{
-                            errors.total5xx === null ? '—' : `${formatNumber(errors.total5xx)}건`
-                          }}
+                    <figure v-for="item in errorCharts" :key="item.key" class="chart-figure">
+                      <figcaption class="chart-figure__caption error-chart__caption">
+                        <span class="x-fc--secondary">{{ item.label }}</span>
+                        <span class="error-chart__total">
+                          <span class="hp-fw--bold hp-num">
+                            {{ item.total === null ? '—' : `${formatNumber(item.total)}건` }}
+                          </span>
+                          <x-badge
+                            v-for="status in item.statuses"
+                            :key="status"
+                            size="small"
+                            color="error"
+                            :text="status"
+                          />
                         </span>
                       </figcaption>
-                      <p v-if="!hasBackend" class="x-fc--secondary">
-                        해당 없음. 5xx 건수는 백엔드가 있는 앱만 셉니다.
+                      <p v-if="item.note" class="x-fc--secondary">{{ item.note }}</p>
+                      <p v-else-if="item.warning" class="x-fc--error" role="alert">
+                        {{ item.warning }}
                       </p>
-                      <p v-else-if="countsWarning" class="x-fc--error" role="alert">
-                        {{ countsWarning }}
-                      </p>
-                      <template v-else-if="errorCounts">
-                        <svg
-                          :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
-                          preserveAspectRatio="none"
-                          class="chart-svg"
-                          role="img"
-                          :aria-label="`5xx 건수 그래프, 최대 ${errorCounts.peak}건`"
+                      <template v-else-if="item.chart">
+                        <div
+                          class="error-chart__plot"
+                          @mousemove="hoverErrorChart(item.key, item.chart.length, $event)"
+                          @mouseleave="errorHover = null"
                         >
-                          <path
-                            :d="errorCounts.d"
-                            fill="none"
-                            class="chart-line--error"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            vector-effect="non-scaling-stroke"
-                          />
-                        </svg>
+                          <svg
+                            :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                            preserveAspectRatio="none"
+                            class="chart-svg"
+                            role="img"
+                            :aria-label="`${item.label} 그래프, 최대 ${item.chart.peak}건`"
+                          >
+                            <line
+                              v-if="hoveredErrorPoint?.key === item.key"
+                              :x1="hoveredErrorPoint.x"
+                              :x2="hoveredErrorPoint.x"
+                              y1="0"
+                              :y2="CHART_HEIGHT"
+                              class="error-chart__guide"
+                              vector-effect="non-scaling-stroke"
+                            />
+                            <path
+                              :d="item.chart.d"
+                              fill="none"
+                              :class="item.lineClass"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              vector-effect="non-scaling-stroke"
+                            />
+                          </svg>
+                          <div
+                            v-if="hoveredErrorPoint?.key === item.key"
+                            role="tooltip"
+                            class="error-chart__tooltip hp-fs--sm"
+                            :style="{
+                              left: `${Math.min(Math.max(hoveredErrorPoint.left, 12), 88)}%`,
+                            }"
+                          >
+                            <span class="x-fc--secondary hp-num">{{ hoveredErrorPoint.time }}</span>
+                            <span>{{ hoveredErrorPoint.text }}</span>
+                          </div>
+                        </div>
                         <div class="chart-figure__range">
-                          <span>{{ errorCounts.from }}</span>
-                          <span>최대 {{ errorCounts.peak }}건</span>
-                          <span>{{ errorCounts.to }}</span>
+                          <span>{{ item.chart.from }}</span>
+                          <span>최대 {{ item.chart.peak }}건</span>
+                          <span>{{ item.chart.to }}</span>
                         </div>
                       </template>
                     </figure>
@@ -1915,6 +2022,9 @@ watch(
 .chart-line--error {
   stroke: var(--x-color-fg-error);
 }
+.chart-line--error-log {
+  stroke: var(--x-color-fg-secondary);
+}
 .chart-refresh {
   margin-left: auto;
 }
@@ -1954,6 +2064,30 @@ watch(
   width: 100%;
   height: 112px;
   overflow: visible;
+}
+
+/* 5xx·오류 로그 건수 그래프: 마우스를 올린 점의 건수를 툴팁으로 보여 줍니다. */
+.error-chart__caption {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.error-chart__total {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+.error-chart__plot {
+  position: relative;
+}
+.error-chart__guide {
+  stroke: var(--x-color-border-base);
+  stroke-width: 1;
+}
+.error-chart__tooltip {
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
 }
 
 /* 최근 오류 로그 */
@@ -2050,7 +2184,8 @@ watch(
   transform: translateX(-50%);
   pointer-events: none;
 }
-.usage-chart__tooltip {
+.usage-chart__tooltip,
+.error-chart__tooltip {
   position: absolute;
   z-index: 10;
   padding: var(--x-spacing-xs) var(--x-spacing-sm);
