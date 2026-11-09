@@ -27,7 +27,7 @@ STATE_ROWS = {
     "앱 `status`": "AppStatus",
 }
 # CI 명령 가운데 로그 양만 바꾸는 옵션입니다. 로컬 검사에는 쓰지 않습니다.
-LOG_OPTIONS = ["--loglevel=warn", "--silent"]
+LOG_OPTIONS = ["--loglevel=warn", "--silent", "--reporter=line"]
 
 
 def read(path):
@@ -188,7 +188,8 @@ class LocalCheckTest(unittest.TestCase):
 
     def test_CI의_프론트엔드_명령을_같게_돌린다(self):
         scripts = read(CI_SCRIPTS / "build.sh") + read(CI_SCRIPTS / "test.sh")
-        commands = re.findall(r"run_npm_tool (.+?)(?: \|\||$)", scripts, re.M)
+        # E2E(run_e2e)도 로컬에서 같은 명령으로 돌립니다(ADR 0052).
+        commands = re.findall(r"run_(?:npm_tool|e2e) (.+?)(?: \|\||$)", scripts, re.M)
         self.assertTrue(commands)
         for command in commands:
             for option in LOG_OPTIONS:

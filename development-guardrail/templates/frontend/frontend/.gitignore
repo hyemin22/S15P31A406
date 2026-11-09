@@ -28,9 +28,11 @@ coverage
 
 .eslintcache
 
-# Cypress
-/cypress/videos/
-/cypress/screenshots/
+# Playwright (E2E 실행 결과)
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
 
 # Vitest
 __screenshots__/

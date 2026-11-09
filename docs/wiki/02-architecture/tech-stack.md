@@ -60,7 +60,8 @@
 | --- | --- | --- |
 | Frontend 단위 테스트 | Vitest, @vue/test-utils (jsdom) | 컴포넌트·로직 테스트 |
 | Backend 테스트 | JUnit 5 (kotlin-test-junit5), Spring Boot Test | 단위·통합 테스트 |
-| Backend 통합 테스트 DB | Testcontainers (PostgreSQL) | 실제 PostgreSQL 16 컨테이너로 통합 테스트 |
+| Backend 통합 테스트 DB | Testcontainers (PostgreSQL) | 실제 PostgreSQL 16 컨테이너로 통합 테스트. 표준 템플릿 앱의 표준 파이프라인은 사용자 코드에 Docker를 주지 않아 건너뜁니다([ADR 0052](adr/0052-template-e2e-playwright.md)) |
+| Frontend E2E 테스트 | Playwright (`@playwright/test`) | 표준 템플릿 앱의 화면 흐름 확인. PC는 설치된 Edge, 표준 파이프라인은 Playwright 이미지의 Chromium([ADR 0052](adr/0052-template-e2e-playwright.md)) |
 
 ## 개발 환경
 
