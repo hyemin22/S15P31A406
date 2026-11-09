@@ -63,4 +63,5 @@
   - Jenkins 호스트는 Playwright 이미지(약 2GB)를 씁니다. 썸네일 이미지와 기반 이미지가 같아 레이어를 함께 씁니다.
   - 빌드·Lint·단위·E2E가 파이프라인 시간 제한 30분과 CPU 2·메모리 4g 안에 끝나야 합니다.
 - **확인하지 않은 것**: Jenkins arm64 호스트에서 위 격리 조건과 `--network none`으로 Chromium이 뜨는지, 걸리는 시간, 사내 PC의 Edge 정책에서 `channel: 'msedge'`로 실행되는지는 2·3번 MR에서 실제 실행으로 확인합니다.
+- **구현 상태(2026-11-09)**: 위 1~4번 변경을 한 MR로 구현했습니다. 두 템플릿의 E2E는 PC의 Edge로 통과했고, Jenkins 분기(건너뜀·버전 불일치·실행·실패)는 `tests/ci_test.sh`의 가짜 docker로 확인했습니다. 개발자 PC의 Docker(linux/amd64)에서 `build.sh` → `test.sh`를 실제로 돌려, Playwright 이미지·uid 1000·`--network none` 조건으로 두 템플릿의 E2E가 통과하는 것(Test 단계 약 40초)과, 단언 실패·`test.only`·E2E 폴더 삭제·버전 불일치가 모두 Test 단계를 실패시키는 것을 확인했습니다. 운영 Jenkins 호스트(arm64)에서는 아직 확인하지 않았습니다.
 - **남은 결정**: 이 작업의 JIRA 이슈와 담당자(#37을 다시 열지, 새 이슈를 만들지), #81(플랫폼 E2E)과 이미지·버전 관리를 함께 할지는 팀이 정합니다.

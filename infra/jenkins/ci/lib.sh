@@ -20,6 +20,10 @@ IMAGE_JDK=eclipse-temurin:21.0.12.1_1-jdk-noble
 IMAGE_HELPER=alpine:3.22.2
 IMAGE_AWS=amazon/aws-cli:2.38.2
 IMAGE_ORAS=ghcr.io/oras-project/oras:v1.3.0
+# E2E 테스트의 브라우저 이미지입니다(ADR 0052). 앱의 @playwright/test가 이 버전과 같아야 이미지의 브라우저를 씁니다.
+# 올릴 때는 템플릿 frontend/package.json의 @playwright/test와 썸네일 이미지(ci/thumbnail/Dockerfile)를 같은 MR에서 함께 올립니다.
+PLAYWRIGHT_VERSION=1.64.1
+IMAGE_PLAYWRIGHT=mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
 # 비밀정보·취약점 검사 도구입니다(ADR 0047). 태그와 함께 digest로 고정합니다. 올릴 때는 tests/ci_test.sh의 실제 Trivy 검사를 돌려 봅니다.
 IMAGE_TRIVY=aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 # 백엔드 Lint(ktlint)는 사용자 빌드 스크립트가 아니라 Jenkins 이미지에 넣은 이 버전의 CLI로 실행합니다.
@@ -74,10 +78,17 @@ limit_log() {
 # 사용자 코드를 일회용 컨테이너에서 실행합니다. 출력은 로그 상한을 거치고, 종료 코드는 그대로 돌려줍니다.
 # 사용법: run_user_step <이미지> <빌드 볼륨 안의 작업 폴더> <명령...>  (표준 입력을 컨테이너에 넘깁니다)
 run_user_step() {
-  local image=$1 workdir=$2
-  shift 2
+  run_user_step_with "" "$@"
+}
+
+# run_user_step에 docker run 옵션을 더합니다. 옵션은 이 파일에서 정한 고정 값만 넘깁니다(공백으로 나눔).
+# 사용법: run_user_step_with "<추가 옵션>" <이미지> <작업 폴더> <명령...>
+run_user_step_with() {
+  local extra=$1 image=$2 workdir=$3
+  shift 3
   local status=0
-  docker run --rm -i \
+  # shellcheck disable=SC2086 # 추가 옵션은 공백으로 나눠 넘깁니다.
+  docker run --rm -i $extra \
     --label "$BUILD_LABEL" \
     --user 1000:1000 \
     --cap-drop ALL \
@@ -137,6 +148,20 @@ run_gradle() {
 # 프론트엔드 명령을 실행합니다. 명령은 파이프라인에 고정하고 package.json의 scripts를 쓰지 않습니다.
 run_npm_tool() {
   run_user_step "$IMAGE_NODE" frontend "$@" </dev/null
+}
+
+# E2E 테스트를 브라우저 이미지에서 실행합니다(ADR 0052). 외부 네트워크는 쓰지 않고(--network none, 컨테이너 안 127.0.0.1은 씀),
+# Chromium이 공유 메모리를 넉넉히 쓰게 하며, 브라우저 자식 프로세스를 거두도록 init을 둡니다.
+run_e2e() {
+  run_user_step_with "--network none --shm-size 1g --init" "$IMAGE_PLAYWRIGHT" frontend "$@" </dev/null
+}
+
+# 앱에 설치된 @playwright/test 버전입니다. 없으면 빈 값입니다. 사용자 파일이므로 버전 모양의 값만 받습니다.
+installed_playwright_version() {
+  run_helper '
+    f=/w/frontend/node_modules/@playwright/test/package.json
+    [ -f "$f" ] || exit 0
+    sed -n "s/^  \"version\": \"\([0-9][0-9A-Za-z.+-]*\)\",\{0,1\}\$/\1/p" "$f" | head -n 1' </dev/null
 }
 
 # jq 배열을 한 줄로 냅니다. 필드는 단위 구분 문자(0x1f)로 나누므로 IFS=$'\x1f' read로 읽습니다(빈 필드도 자리를 지킵니다).

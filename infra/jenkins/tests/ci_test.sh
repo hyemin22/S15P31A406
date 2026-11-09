@@ -206,6 +206,45 @@ echo container >"$ws/.gscode/app-kind"
 (cd "$ws" && PATH="$tbin:$PATH" CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" CHECKED_RULES=G-04 bash "$CI/test.sh" >"$ws/out.log" 2>&1)
 check "규칙 설정 무시: G-05가 없어도 백엔드 테스트를 실행한다" grep -q "gradlew test" "$tbin/docker.args"
 check "규칙 설정 무시: G-05가 없어도 프론트엔드 테스트를 실행한다" grep -q "vitest run" "$tbin/docker.args"
+check "E2E: @playwright/test가 없는 앱은 E2E를 건너뛴다" grep -q "E2E 테스트를 건너뜁니다" "$ws/out.log"
+check "E2E: 건너뛸 때 브라우저 이미지를 띄우지 않는다" sh -c "! grep -q 'playwright test' '$tbin/docker.args'"
+
+# E2E(ADR 0052): 앱에 설치된 @playwright/test 버전(가짜 docker가 FAKE_PW_VERSION으로 돌려줌)에 따라 실행·실패합니다.
+pwbin="$WORK/pw-bin"; mkdir -p "$pwbin"
+cat >"$pwbin/docker" <<STUB
+#!/usr/bin/env sh
+echo "\$*" >>"$pwbin/docker.args"
+case "\$*" in *"@playwright/test/package.json"*) [ -n "\${FAKE_PW_VERSION:-}" ] && echo "\$FAKE_PW_VERSION" ;; esac
+case "\$*" in *"playwright test"*) exit "\${FAKE_E2E_STATUS:-0}" ;; esac
+exit 0
+STUB
+chmod +x "$pwbin/docker"
+pw_version=$(sed -n 's/^PLAYWRIGHT_VERSION=//p' "$CI/lib.sh")
+run_e2e_test() {
+  rm -f "$pwbin/docker.args"
+  echo static >"$ws/.gscode/app-kind"
+  (cd "$ws" && PATH="$pwbin:$PATH" CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" bash "$CI/test.sh" >"$ws/out.log" 2>&1)
+  echo $? >"$ws/status"
+}
+FAKE_PW_VERSION=$pw_version run_e2e_test
+check "E2E: 버전이 같으면 통과한다" status_is "$ws" 0
+check "E2E: 브라우저 이미지에서 실행한다" grep -q "mcr.microsoft.com/playwright:v${pw_version}-noble" "$pwbin/docker.args"
+check "E2E: 외부 네트워크 없이 실행한다" grep -q -- "--network none.*playwright test" "$pwbin/docker.args"
+check "E2E: 사용자 코드 격리 조건을 지킨다" grep -q -- "--cap-drop ALL.*playwright test" "$pwbin/docker.args"
+check "E2E: .only로 다른 테스트를 숨기지 못하게 한다" grep -q -- "playwright test --forbid-only" "$pwbin/docker.args"
+FAKE_PW_VERSION=$pw_version FAKE_E2E_STATUS=1 run_e2e_test
+check "E2E: E2E가 실패하면 Test 단계가 실패한다" status_is "$ws" 1
+check "E2E: 실패를 알려 준다" output_has "$ws" "테스트가 실패했습니다: E2E"
+FAKE_PW_VERSION=0.0.1 run_e2e_test
+check "E2E: 버전이 다르면 실패한다" status_is "$ws" 1
+check "E2E: 버전이 다르면 되돌릴 버전을 알려 준다" output_has "$ws" "템플릿의 버전(${pw_version})으로 되돌리세요"
+check "E2E: 버전이 다르면 브라우저 이미지를 띄우지 않는다" sh -c "! grep -q 'playwright test' '$pwbin/docker.args'"
+for t in frontend fullstack; do
+  check "E2E: $t 템플릿의 @playwright/test가 Jenkins 이미지 버전과 같다" \
+    grep -q "\"@playwright/test\": \"${pw_version}\"" "$TEMPLATES/$t/frontend/package.json"
+done
+check "E2E: 썸네일 이미지의 Playwright 버전이 E2E 이미지와 같다" \
+  grep -q "FROM mcr.microsoft.com/playwright:v${pw_version}-noble" "$CI/thumbnail/Dockerfile"
 
 # 소스를 받기 전 검증 실패도 이전 빌드의 규칙 위반을 가져오지 않습니다. 네트워크는 호출하지 않습니다.
 run_rejected_checkout() {

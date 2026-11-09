@@ -135,7 +135,7 @@ sequenceDiagram
 | Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조, 앱 DB 마이그레이션, Lint 설정 보호, 비밀정보·주민등록번호를 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
 | Build | 프론트엔드를 `npm ci` → `vue-tsc --build` → `vite build`로 빌드합니다. 컨테이너 앱은 그 결과를 백엔드 `src/main/resources/static/`에 넣고 `gradlew bootJar`로 실행 jar를 만듭니다 |
 | Lint | 빌드 볼륨의 node_modules로 oxlint·ESLint를, 컨테이너 앱은 Jenkins 이미지의 ktlint를 자동 수정 없이 돌립니다(`lint.sh`). 아래 [Lint·보안 검사](#lint보안-검사-s15p31a406-76) |
-| Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`. 한쪽이 실패해도 다른 쪽까지 실행해 결과를 함께 남깁니다 |
+| Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`, `frontend`에 `@playwright/test`가 있으면 E2E(`playwright test --forbid-only --reporter=line`). 하나가 실패해도 나머지까지 실행해 결과를 함께 남깁니다. E2E는 Build 단계의 `frontend/dist`를 Playwright 이미지(`IMAGE_PLAYWRIGHT`)에서 외부 네트워크 없이(`--network none`) 띄워 확인하고, 앱의 `@playwright/test` 버전이 `PLAYWRIGHT_VERSION`과 다르면 실패합니다([ADR 0052](../../docs/wiki/02-architecture/adr/0052-template-e2e-playwright.md)) |
 | Push Image | 산출물을 ECR `apps/<앱 Job>`에 배포 ID 태그로 올립니다. 컨테이너 앱은 표준 Dockerfile(`ci/app.Dockerfile`)로 만든 ARM64 이미지, 정적 앱은 `frontend/dist`의 ORAS OCI 아티팩트입니다. 정적 앱은 같은 파일을 S3 `<앱 Job>/sha256-<digest>/`에도 올리고, 이미 있는 경로는 다시 올리지 않습니다 |
 | Security Scan | 프론트엔드 의존성 잠금 파일과, 컨테이너 앱은 올린 이미지(digest)를 Trivy로 검사합니다(`security-scan.sh`). 실패하면 배포 플랫폼이 그 이미지를 확인용 배포에 쓰지 않습니다(HOOK-01의 빌드 결과가 실패) |
 

@@ -33,9 +33,11 @@ npm run dev         # http://localhost:5173
 ## 커밋 전에
 
 ```bash
-cd frontend && npm run lint && npx vitest run && npm run build && cd ..
+cd frontend && npm run lint && npx vitest run && npm run build && npx playwright test && cd ..
 cd backend && ./gradlew build && cd ..
 ```
+
+`npx playwright test`는 `frontend/e2e/`의 E2E 테스트입니다. 백엔드·DB 없이 빌드한 화면을 PC의 Edge로 확인하고, API 응답은 테스트에서 `page.route`로 정합니다. 실제 저장은 확인용 주소에서 확인합니다. 배포 검사(CI)도 같은 테스트를 실행하므로 `@playwright/test` 버전은 바꾸지 않습니다.
 
 ## 바꾸지 않는 것
 
