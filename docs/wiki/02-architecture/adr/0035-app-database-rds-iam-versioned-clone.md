@@ -802,3 +802,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 - [x] ~~Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지~~ → 동작함. 웹훅이 ServiceAccount 연결만 보고 별도 projected 토큰을 넣음([3](#3-접속-rds-iam-인증--eks-pod-identity), S15P31A406-344). 첫 운영 적용 때 pod에서 한 번 확인
 - [x] ~~앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)~~ → `SPRING_DATASOURCE_URL`이 없으면 템플릿의 `EnvironmentPostProcessor`가 DataSource·JPA·Flyway 자동 구성을 끔. 마이그레이션 전용 모드는 앱의 빈을 읽지 않고 DataSource와 Flyway만 띄워 끝남(S15P31A406-345)
 - [x] ~~`PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)~~ → 이름은 그대로 확정, 전환 단계 `promotion_step`과 실패 문구 「승인되었으나 {단계} 실패로 거부됨」(S15P31A406-342, [DB 변경 0010](../db-changes/0010-2026-10-29-app-database.md))
+
+## 정리 재시도 구현(2026-11-04, ADR 0051)
+
+AppDatabaseRecovery가 이전 공개 DB의 백업 실패와 영속 쓰기 잠금 해제 요청을 매분 재시도합니다. 전환·롤백·Lifecycle 작업 중에는 같은 앱 행 잠금과 상태 확인으로 건너뜁니다. 중단 삭제도 RETIRED 공개 DB 백업 성공을 먼저 요구합니다. 앱 DB 선택을 제거한 승인은 테스트 DB를 그대로 공개하지 않고 거절합니다. 기존 버전에서 이미 종료된 실패의 쓰기 잠금은 자동으로 추정하지 않으며 DB 변경 0026의 운영 전환 절차를 따릅니다.

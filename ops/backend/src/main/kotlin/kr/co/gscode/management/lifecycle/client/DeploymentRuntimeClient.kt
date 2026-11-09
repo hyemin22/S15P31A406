@@ -27,6 +27,17 @@ interface DeploymentRuntimeClient {
         operationId: Long,
     ) = cancelReview(projectId, reason, actorId)
 
+    /**
+     * 중단 사전 점검(INT-15): 실행을 멈추기 전에 중단 백업이 공개 주소가 실제로 쓰는 DB를 담는지 확인한다. 아무것도 바꾸지 않는다.
+     * 담지 못하면 [DeploymentRejectedException]을 던진다(배포 플랫폼 ERR-ADB-15).
+     */
+    fun precheckStop(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        error("앱 중단 사전 점검 클라이언트가 설정되지 않았습니다")
+    }
+
     /** 실행 정지의 실제 반영을 확인하고 DB 접속을 차단한다. 미반영이면 [DeploymentPendingException]을 던져 재시도한다. */
     fun quiesceApp(
         projectId: Long,
@@ -147,6 +158,15 @@ interface DeploymentRuntimeClient {
  * @property reason 배포 플랫폼이 알려 준 대기 이유(예: 실행 정지가 아직 반영되지 않았습니다)
  */
 class DeploymentPendingException(
+    val reason: String,
+) : RuntimeException(reason)
+
+/**
+ * 배포 플랫폼이 이 작업을 하면 안 된다고 거절했다(409, 예: 중단 사전 점검의 ERR-ADB-15). 다시 시도해도 같으므로 단계를 실패로 닫고 [reason]을 남긴다.
+ *
+ * @property reason 배포 플랫폼이 알려 준 거절 이유
+ */
+class DeploymentRejectedException(
     val reason: String,
 ) : RuntimeException(reason)
 

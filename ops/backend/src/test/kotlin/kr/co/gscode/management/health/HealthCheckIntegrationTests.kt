@@ -13,6 +13,7 @@ import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.health.service.HealthCheckProperties
 import kr.co.gscode.management.health.service.HealthCheckScheduler
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -126,6 +127,7 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         fun `처음 검사한 환경이 정상이면 정상으로 남긴다`() {
             val appId = insertApp("sales", AppStatus.OPERATING, prod = true)
             up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
 
             scheduler().checkAll()
 
@@ -189,6 +191,26 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `다른 작업이 앱 행을 잡고 있으면 기다리지 않고 이번 결과를 버린 뒤 다음 주기에 남긴다`() {
+            val appId = insertApp("sales", AppStatus.OPERATING, prod = true)
+            up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
+
+            checkNotNull(jdbcTemplate.dataSource).connection.use { other ->
+                other.autoCommit = false
+                other.createStatement().use { it.execute("SELECT 1 FROM app WHERE app_id = $appId FOR UPDATE") }
+                // 잠금을 기다리면 잠금을 풀 때까지 끝나지 않으므로 시간 안에 끝나지 않으면 실패한다.
+                assertTimeoutPreemptively(Duration.ofSeconds(10)) { scheduler().checkAll() }
+                assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+                other.rollback()
+            }
+
+            scheduler().checkAll()
+
+            assertEquals(AppHealthStatus.HEALTHY, appHealthService.healthOf(appId, AppEnv.PROD))
+        }
+
+        @Test
         fun `리더가 아니면 검사하지 않는다`() {
             val appId = insertApp("sales", AppStatus.OPERATING, prod = true)
             up["sales"] = true
@@ -216,6 +238,7 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
             insertEvent(appId, "RESTART_STARTED")
             appHealthService.markStarting(appId, AppEnv.PROD)
             up["sales"] = true
+            clock.advance(Duration.between(clock.instant(), Instant.now().plusSeconds(1)))
 
             scheduler().checkAll()
 

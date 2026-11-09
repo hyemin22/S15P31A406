@@ -110,13 +110,20 @@ class LauncherInstallerTest {
                     status { isOk() }
                     header { string(HttpHeaders.CONTENT_TYPE, "application/vnd.microsoft.portable-executable") }
                     header {
-                        string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"GSCode-Setup-${service().launcherVersion()}.exe\"")
+                        exists(HttpHeaders.CONTENT_DISPOSITION)
                     }
                     header { string(HttpHeaders.CACHE_CONTROL, "no-store") }
                     header { string("X-Content-SHA256", PluginBundleService.sha256(bytes)) }
                 }.andReturn()
                 .response
         assertContentEquals(bytes, response.contentAsByteArray)
+        kotlin.test.assertTrue(
+            response
+                .getHeader(
+                    HttpHeaders.CONTENT_DISPOSITION,
+                )?.startsWith("attachment; filename=\"GSCode-Setup-${service().launcherVersion()}--") ==
+                true,
+        )
         mvc.get("/api/v1/plugins/gscode/download").andExpect {
             status { isOk() }
             header { string(HttpHeaders.CONTENT_TYPE, "application/zip") }

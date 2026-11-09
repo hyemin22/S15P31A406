@@ -25,6 +25,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
 | 비동기 작업 | 중단·재시작·백업 복구는 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
 | 다른 작업 진행 중 | 같은 앱에 작업이 진행 중이면 모든 쓰기 API가 409 `ERR-SVC-01` |
+| 공개 승인 반영 중 | 공개 요청이 `PROMOTING`이면 중단·재시작·삭제·백업 복구 시작 API가 409 `ERR-SVC-01`(S15P31A406-526) |
 
 **202 응답 본문** (OPS-06, OPS-07, LC-04 공통)
 
@@ -104,7 +105,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·미접속 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중단을 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산합니다(접속 반영 연동 S15P31A406-190 전에는 접속 데이터가 없어 항상 `true`이고 30일이 모두 공백일). `false`면 `gapDates`는 빈 배열이고, 공백일 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
+- `lifecycleHalted.halted=true`는 수집 점검 실패·5분 초과 점검 공백 또는 미초기화 때문에 중단 예고·자동 중단을 보류한다는 뜻입니다. `gapDates`는 실제 수집 불확실일이며 접속 0건인 날이 아닙니다. 최초 점검 이전 날짜는 제외합니다. 점검 증거가 전혀 없으면 오늘을 반환합니다. 정상은 false·빈 배열, 상태 조회 실패는 halted/gapDates=null(요약 200)입니다. 화면도 보류·확인 불가를 표시합니다(ADR 0051).
 
 ### OPS-01 앱 목록
 
@@ -139,7 +140,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } ], "page": 1, "totalCount": 42 }
 ```
 
-- `usesAppDatabase`는 앱 데이터를 저장하는 앱인지입니다. 지난 `FE_BE_DB` 앱이거나, 앱 전용 DB·테이블 데이터 소스(공용 RDBMS의 `PRIVATE_APP_TABLE` 권한)가 있는 `FE_BE` 앱이면 `true`입니다. 앱 DB를 쓰는 앱도 `type`은 `FE_BE`라(ADR 0035), 화면은 이 값으로 서비스 유형을 「프론트엔드 + 백엔드 + DB」로 보여 주고 `type` 필터도 같은 기준으로 거릅니다(S15P31A406-476).
+- `usesAppDatabase`는 앱 데이터를 저장하는 앱인지입니다. 지난 `FE_BE_DB` 앱이거나, 앱 전용 DB·테이블 데이터 소스(공용 RDBMS의 `PRIVATE_APP_TABLE` 권한)가 있는 `FE_BE` 앱이면 `true`입니다. 앱 DB를 쓰는 앱도 `type`은 `FE_BE`입니다(ADR 0035). `type` 필터는 이 값을 기준으로 거릅니다(S15P31A406-476). 화면은 서비스 유형을 「정적 앱」(`STATIC_WEBSITE`·`FE_ONLY`)·「풀스택 앱」(`FE_BE`·`FE_BE_DB`) 둘로만 보여 주고 이 값은 쓰지 않으며, 앱 타입 필터는 고른 분류의 타입을 모두 보냅니다(S15P31A406-524).
 - `inactive`는 미접속이 아니면 `null`. 알림 전이면 `notifiedOn`·`respondUntil`·`daysLeft`가 `null`(화면에 "알림 대기").
 - `cpuPercent`·`memoryPercent`는 5분 평균의 pod 하나 상한 대비 %(정수)입니다. 메모리는 JVM 메모리 사용량(OPS-03과 같음)이고, 상한은 배포 플랫폼 배포 정보(`deploy-info`)에서 받습니다. 앱 하나는 pod 하나로 돌지만 재배포 중처럼 잠깐 pod가 둘이면 더 높은 pod 값을 씁니다(S15P31A406-207).
 - 정적 앱(`STATIC_WEBSITE`)·`STOPPED` 이후·지표나 상한이 없음·Prometheus나 배포 플랫폼 조회 실패는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. 어느 쪽이 실패해도 목록은 200입니다. 현재 페이지 앱들을 배포 플랫폼 호출 한 번과 Prometheus 현재 값 질의 두 번(CPU·메모리)으로 가져오고, 상한을 하나도 모르면 Prometheus를 부르지 않습니다.
@@ -313,7 +314,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | --- | --- |
 | 중단 | `CANCEL_REVIEW` · `CONFIRM_TARGET` · `PRECHECK` |
 | 중단 복구 | `CHECK_PROMOTION` · `RESTORE_DATA` · `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
-| 영구 삭제 | `DELETE_RESOURCES` 실패 시 진행 중으로 재시도 |
+| 영구 삭제 | `CHECK_PROMOTION`(공개 승인 전환 중, S15P31A406-525). `DELETE_RESOURCES` 실패 시 진행 중으로 재시도 |
 | 백업 복구 | `PRECHECK` · `RESTORE_DATA` |
 
 지난 기록에는 중단의 `PRECHECK`·`BACKUP`·`STOP_SERVING`, 재시작의 `RESUME_SERVING`, 보관의 `DELETE_RESOURCES`, 보관 복구의 `REDEPLOY` 등, 비활성화의 `DELETE_RESOURCES`·`TAG_BACKUP`이 남아 있을 수 있습니다. 서빙 전환·재개 단계는 인증 서버가 맡아 없앴습니다(S15P31A406-237).
@@ -332,7 +333,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-07 중단 복구
 
-`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 중단 백업이 있으면 먼저 원래 DB 이름과 권한을 복원합니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 권한 재부여, `FE_ONLY`는 실행 재개 → 권한 재부여, 정적 앱은 권한 재부여만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 앱 주소는 상태가 바뀌면 인증 서버가 엽니다. 기동 기한은 최초 실행 재개 기록부터 계산하며 DB 복원 시간은 제외합니다. 가동 성공을 커밋한 뒤 별도 정리기가 그 중단 백업을 삭제합니다.
+`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 중단 백업이 있으면 먼저 원래 DB 이름과 권한을 복원합니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 권한 재부여 → 실행 재개 → 기동 확인, `FE_ONLY`는 실행 재개 → 권한 재부여, 정적 앱은 권한 재부여만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 앱 주소는 상태가 바뀌면 인증 서버가 엽니다. 기동 기한은 최초 실행 재개 기록부터 계산하며 DB 복원 시간은 제외합니다. 가동 성공을 커밋한 뒤 별도 정리기가 그 중단 백업을 삭제합니다.
 
 - 재시작 전 점검(S15P31A406-398): 시작 기록을 남기기 전에 배포 플랫폼 INT-07로 점검합니다. 띄울 수 없는 환경이 있으면 시작하지 않고 409 `ERR-SVC-03`으로 거절하며, `fields`에 환경마다 `{ field: "DEV"|"PROD", reason: "이유 할 일" }`을 담습니다. 배포 플랫폼에 묻지 못하면 점검 없이 시작합니다.
 - 확인용 주소는 마지막으로 정상 기동한 release로 띄웁니다(배포 플랫폼 INT-03).
@@ -566,7 +567,7 @@ id: G-01
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
 | `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14. `rules/manifest.json`이 없는 것은 장애가 아님) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로, 아직 올리지 않았으면 503 `ERR-RULE-06`으로 응답 |
-| `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
+| `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중, 공개 승인 반영 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 미접속이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-SVC-03` | 409 | 재시작 전 점검에서 띄울 수 없는 환경이 있음(OPS-07). `fields`에 환경마다 이유와 할 일 | 신규(S15P31A406-398) |
 | `ERR-SVC-04` | 409 | 배포 플랫폼이 실패한 release 정리를 거절함(OPS-21). `fields`에 배포 플랫폼 오류 코드와 이유 | 신규(S15P31A406-399, 팀 API 명세에 반영함) |
@@ -663,3 +664,9 @@ OPS-06은 백업·검증 후 Pod·DB를 회수하고 `STOPPED`에 중단 백업 
 | INT-12 | DELETE | `/internal/v1/projects/{projectId}/purge` | 없음 | 204 |
 
 대상 없음은 404, 입력 누락은 400, 이전 작업·다른 작업 ID는 409 ERR-SVC-01입니다. 외부 단계 실패는 성공으로 처리하지 않으며 운영 관리 절차가 재시도·실패로 기록합니다. 앞 단계가 아직 반영되지 않은 대기(INT-09의 확인용 배포 진행·Argo CD 실행 정지 미반영, INT-12의 Argo CD 자원 제거·Namespace 삭제 진행)는 409 ERR-SVC-05이고 `fields`의 `state`에 이유가 옵니다. 운영 관리는 이 응답을 대기로 보고 단계 로그를 WARN 한 줄(appId·이유, 스택 없음)로 남긴 뒤 다른 실패와 같은 간격으로 다시 시도합니다. 그 밖의 409·5xx는 ERROR와 스택으로 남깁니다(S15P31A406-501). 복구·삭제 내부 호출은 덤프 검증 시간을 고려해 읽기 제한 12분입니다. 실제 삭제의 GitLab 지연 정책은 서버 설정을 따릅니다.
+
+## 2026-11-04 Lifecycle 안전성 보완
+
+현재 계약은 ADR 0051·DB 변경 0026를 따릅니다. 접속 0건은 정상이며 인증 수집기 점검 증거로 보류 여부를 판단합니다. 예고 뒤 접속은 일시로 비교하고 심사 시작도 기존 예고를 초기화합니다. 중단 앱 담당 변경을 허용하며 진행 중 작업과는 배타적입니다. DB 복원 잠금 충돌은 재시도하고, 권한 복원은 실행 전에 완료합니다. 재시작 실패 시 헬스 기록을 지웁니다. 공개 승인으로 복구한 백업과 PROJ-09 삭제 리소스도 정리합니다.
+
+일반 예고 수신자는 담당자이며 퇴사 시 관리자에게 돌립니다(S15P31A406-444). 복구 권한이 관리자에게만 있는 이전 DISPOSED 앱의 삭제 예고는 관리자도 받고, 확인용 배포 대신 기한 전 관리자 백업 복구를 안내합니다. 중단 앱의 복구는 기존대로 확인용 배포·공개 요청 또는 관리자 재시작을 사용합니다.

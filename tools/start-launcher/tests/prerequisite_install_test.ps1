@@ -49,7 +49,9 @@ try {
       if ($tool -eq 'Docker' -and $code -eq -1978335216) { Equal $message.Contains('0x8A150010') $true }
       $arguments = [IO.File]::ReadAllLines($env:GSCODE_INSTALL_TEST_LOG)
       Equal $arguments[([Array]::IndexOf($arguments, '--scope') + 1)] $(if ($tool -eq 'Docker') { 'machine' } else { 'user' })
-      if ($tool -eq 'Docker') { Equal $arguments[([Array]::IndexOf($arguments, '--override') + 1)] 'install --backend=wsl-2 --no-windows-containers' }
+      if ($tool -eq 'Docker') { Equal $arguments[([Array]::IndexOf($arguments, '--override') + 1)] 'install --quiet --backend=wsl-2 --no-windows-containers' }
+      Equal ($arguments -contains '--silent') $true
+      Equal ($arguments -contains '--interactive') $false
     }
     Write-Host ('PASS PowerShell 실제 설치 명령·실패 처리: ' + $tool)
   }
@@ -57,6 +59,9 @@ try {
   $source = [IO.File]::ReadAllText((Join-Path $root 'installer/GSCode-Setup.nsi'))
   $macro = [regex]::Match($source, '(?ms)^!macro InstallWinget .*?^!macroend').Value
   if (-not $macro) { throw 'InstallWinget macro missing' }
+  $reportMacro = [regex]::Match($source, '(?ms)^!macro ReportFailure .*?^!macroend').Value
+  if (-not $reportMacro) { throw 'ReportFailure macro missing' }
+  $macro = $reportMacro + [Environment]::NewLine + $macro
   foreach ($id in @('Docker.DockerDesktop', 'Git.Git', 'Anthropic.Claude')) {
     $call = [regex]::Match($source, '(?m)^\s*!insertmacro InstallWinget "' + [regex]::Escape($id) + '"[^\r\n]*').Value.Trim()
     if (-not $call) { throw ('Installer call missing: ' + $id) }
@@ -71,12 +76,27 @@ OutFile "@EXE@"
 Var WingetPath
 Var ExitCode
 Var Output
+Var RuntimeRebootRequired
+Var FailureMessage
+; 이 검사는 패키지 범위와 명령만 검사한다. 재개 등록은 nsis_test의 격리 레지스트리에서 검사한다.
+!macro ClearPendingResume
+!macroend
+Function RegisterResume
+  StrCpy $ExitCode "0"
+FunctionEnd
+Function RequestRestart
+  SetErrorLevel 3010
+  Abort
+FunctionEnd
 Function RequireWinget
   StrCpy $WingetPath "@WINGET@"
 FunctionEnd
 @MACRO@
 Section
   @CALL@
+  ${If} $RuntimeRebootRequired == "1"
+    Call RequestRestart
+  ${EndIf}
   SetErrorLevel 0
 SectionEnd
 '@
@@ -95,7 +115,9 @@ SectionEnd
       $arguments = [IO.File]::ReadAllLines($env:GSCODE_INSTALL_TEST_LOG)
       Equal $arguments[([Array]::IndexOf($arguments, '--id') + 1)] $id
       Equal $arguments[([Array]::IndexOf($arguments, '--scope') + 1)] $(if ($id -eq 'Docker.DockerDesktop') { 'machine' } else { 'user' })
-      if ($id -eq 'Docker.DockerDesktop') { Equal $arguments[([Array]::IndexOf($arguments, '--override') + 1)] 'install --backend=wsl-2 --no-windows-containers' }
+      if ($id -eq 'Docker.DockerDesktop') { Equal $arguments[([Array]::IndexOf($arguments, '--override') + 1)] 'install --quiet --backend=wsl-2 --no-windows-containers' }
+      Equal ($arguments -contains '--silent') ($id -in @('Git.Git','Docker.DockerDesktop'))
+      Equal ($arguments -contains '--interactive') ($id -eq 'Anthropic.Claude')
     }
     Write-Host ('PASS 실제 NSIS 명령·성공·재부팅·범위 불일치·취소·실패: ' + $id)
   }

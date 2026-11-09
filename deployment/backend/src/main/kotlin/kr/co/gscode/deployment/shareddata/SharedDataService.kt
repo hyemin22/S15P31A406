@@ -47,6 +47,7 @@ class SharedDataService(
     private val deployManifestService: DeployManifestService,
     private val jdbcTemplate: JdbcTemplate,
     private val eventPublisher: ApplicationEventPublisher,
+    private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val scheduler: ScheduledExecutorService =
@@ -110,20 +111,21 @@ class SharedDataService(
 
     @TransactionalEventListener(fallbackExecution = true)
     fun onChanged(event: SharedDataChanged) {
-        quietly(event.appId) { syncGranted(event.appId) }
+        quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
     }
 
     /**
      * 앱의 공용 데이터 권한을 승인 상태(`granted_at`이 있는 데이터 소스)대로 맞춥니다. 받을 권한이 있는데 역할이 없으면
      * (중단 삭제로 역할을 지운 뒤 다시 운영 등) 역할·접속 수단부터 만듭니다. 전환 중인 앱은 건너뜁니다.
      */
-    fun syncGranted(appId: Long) {
-        val grants = grants ?: return
-        if (isPromoting(appId)) return
-        val desired = grantedTables(appId)
-        if (desired.isNotEmpty() && !hasRole(appId)) appDatabaseService.prepareApp(appId)
-        grants.sync(appId, desired)
-    }
+    fun syncGranted(appId: Long) =
+        coordinator.sync(appId) {
+            val grants = grants ?: return@sync
+            if (isPromoting(appId)) return@sync
+            val desired = grantedTables(appId)
+            if (desired.isNotEmpty() && !hasRole(appId)) appDatabaseService.prepareApp(appId)
+            grants.sync(appId, desired)
+        }
 
     /** 모든 앱의 공용 데이터 권한을 다시 맞춥니다. 받을 권한이 있는 앱과 권한이 남아 있는 앱을 함께 봅니다. */
     fun reconcile() {

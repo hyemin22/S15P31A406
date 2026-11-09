@@ -4,17 +4,21 @@ import type { AppType, Operation } from '@/api/lifecycle'
 import type { AppStatus, Health } from '@/api/service'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
-/** 앱 타입(API 명세서 `AppType`) 이름 */
+/**
+ * 앱 타입(API 명세서 `AppType`) 이름. 화면은 서버가 있는지로 정적 앱·풀스택 앱 둘로만 나눕니다(S15P31A406-524).
+ * DB를 쓰는지는 데이터 소스·앱 DB로 따로 정해져 분류에 넣지 않고, 지난 값(`FE_ONLY`·`FE_BE_DB`)도 같은 이름으로 보여 줍니다.
+ */
 export const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
+  STATIC_WEBSITE: '정적 앱',
+  FE_ONLY: '정적 앱',
+  FE_BE: '풀스택 앱',
+  FE_BE_DB: '풀스택 앱',
 }
 
-/** 서비스 유형 이름. 앱 DB를 쓰는 FE_BE 앱은 「프론트엔드 + 백엔드 + DB」로 보여 줍니다(OPS-01 `usesAppDatabase`, S15P31A406-476). */
-export function serviceTypeLabel(type: AppType, usesAppDatabase: boolean): string {
-  return type === 'FE_BE' && usesAppDatabase ? TYPE_LABEL.FE_BE_DB : TYPE_LABEL[type]
+/** 앱 타입 필터의 선택지와, 고르면 함께 거르는 앱 타입. 지난 값도 같은 분류로 걸립니다. */
+export const TYPE_FILTER: Record<'STATIC_WEBSITE' | 'FE_BE', AppType[]> = {
+  STATIC_WEBSITE: ['STATIC_WEBSITE', 'FE_ONLY'],
+  FE_BE: ['FE_BE', 'FE_BE_DB'],
 }
 
 /** 저장 상태(API 명세서 `AppStatus`) 배지. `ARCHIVED`는 정리 2단계 전에 보관된 앱으로, 지금은 중단과 같이 다뤄 「중단」으로 보여 줍니다. */

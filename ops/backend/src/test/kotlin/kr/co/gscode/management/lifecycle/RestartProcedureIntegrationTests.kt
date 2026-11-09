@@ -19,6 +19,7 @@ import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
 import kr.co.gscode.management.lifecycle.service.RestartProcedure
 import kr.co.gscode.management.lifecycle.service.RestoredBackupCleanup
+import kr.co.gscode.management.lifecycle.service.StartResult
 import kr.co.gscode.management.lifecycle.service.StartupCheck
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
@@ -92,7 +93,13 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 appId: Long,
                 key: String,
                 target: BackupTarget,
-            ) = record("restore DB")
+            ) {
+                if ("restore pending" in failing) {
+                    throw kr.co.gscode.management.lifecycle.client
+                        .DeploymentPendingException("잠금 대기")
+                }
+                record("restore DB")
+            }
 
             override fun deleteRestored(
                 appId: Long,
@@ -134,11 +141,54 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                         clock,
                         backup,
                         progress,
+                        appHealthService,
                     ),
                 ),
                 { it.run() },
                 clock,
             )
+    }
+
+    @Test
+    fun `일시적인 DB 복원 잠금 충돌은 작업을 닫거나 실행을 재개하지 않는다`() {
+        val id = stoppedDatabaseApp()
+        failing += "restore pending"
+        restart(id)
+        assertTrue(lifecycleStateRepository.findRunningOperation(id) != null)
+        assertTrue(calls.none { it.startsWith("execution") })
+        failing.clear()
+        pollAfter(Duration.ofMinutes(2))
+        assertTrue(calls.any { it.startsWith("execution") })
+    }
+
+    @Test
+    fun `실행을 재개해 기동을 기다리는 동안에도 승인된 데이터 권한은 이미 부여되어 있다`() {
+        val id = insertApp(prod = true)
+        restart(id)
+        assertTrue(hasGrantedAccess(id))
+        assertTrue(lifecycleStateRepository.findRunningOperation(id) != null)
+    }
+
+    @Test
+    fun `공개 승인으로 운영에 복귀한 앱도 성공 뒤 중단 백업을 지운다`() {
+        val id = stoppedDatabaseApp()
+        jdbcTemplate.update("UPDATE app SET status='OPERATING' WHERE app_id=?", id)
+        jdbcTemplate.update(
+            "INSERT INTO publish_request(app_id,requester_id,image_name,change_log,status,closed_at) VALUES (?,?,'image','test','APPROVED',now()+interval '1 second')",
+            id,
+            ownerId,
+        )
+        cleanup().cleanup()
+        cleanup().cleanup()
+        assertEquals(1, calls.count { it == "delete backup" })
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM lifecycle_event WHERE app_id=? AND event_type='BACKUP_DELETED'",
+                Int::class.java,
+                id,
+            ),
+        )
     }
 
     @Nested
@@ -213,15 +263,19 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `공개 승인한 앱 DB를 전환하는 중이면 DB 복원과 실행 재개 없이 실패로 닫는다`() {
+        fun `공개 승인을 반영하는 중이면 재시작을 시작하지 않는다`() {
             val appId = stoppedDatabaseApp()
-            jdbcTemplate.update(
-                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
-                    "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
-                appId,
-                ownerId,
-            )
-            restart(appId)
+            insertPromoting(appId)
+            assertEquals(StartResult.Promoting, operationStarter.start(appId, Operation.RESTART, adminId, null))
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
+        fun `시작한 뒤 공개 승인 전환이 보이면 DB 복원과 실행 재개 없이 실패로 닫는다`() {
+            val appId = stoppedDatabaseApp()
+            operationStarter.start(appId, Operation.RESTART, adminId, null)
+            insertPromoting(appId)
+            executor.poll()
             cleanup().cleanup()
             assertEquals(emptyList(), calls)
             assertFailed(appId, "CHECK_PROMOTION", "공개 승인한 앱 DB를 전환하는 중이라 재시작할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요")
@@ -404,6 +458,26 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `기동하지 못해 실행을 다시 멈추려다 실패하면 실패로 닫지 않고 멈출 때까지 다시 시도한다`() {
+            val appId = insertApp(prod = true)
+
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "UNHEALTHY")
+            failing += "execution PROD false"
+            pollAfter(Duration.ofSeconds(20))
+
+            // 실행이 켜진 채 중단 상태로 닫지 않는다.
+            assertEquals(listOf("execution PROD true"), calls)
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            failing.clear()
+            pollAfter(Duration.ofMinutes(2))
+
+            assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
         fun `기준 환경이 장애가 되면 실행을 다시 멈춘다`() {
             val appId = insertApp(prod = true)
 
@@ -413,6 +487,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
         }
 
         @Test
@@ -431,6 +514,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
             assertFalse(hasGrantedAccess(appId))
         }
 
@@ -444,6 +536,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             pollAfter(Duration.ofSeconds(40))
 
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
         }
 
         @Test
@@ -472,6 +573,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                             clock,
                             backup,
                             progress,
+                            appHealthService,
                         ),
                     ),
                     { it.run() },
@@ -489,6 +591,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
+            appHealthService.record(
+                kr.co.gscode.management.health.domain
+                    .HealthCheckTarget(appId, AppEnv.PROD, "app-1"),
+                "https://example.invalid",
+                true,
+                java.time.OffsetDateTime.now(clock),
+            )
+            assertNull(appHealthService.healthOf(appId, AppEnv.PROD))
             assertFalse(hasGrantedAccess(appId))
         }
     }
@@ -548,7 +659,10 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             projectId: Long,
             env: AppEnv,
             running: Boolean,
-        ) = record("execution $env $running")
+        ) {
+            if (running && grantedCount(projectId) > 0) assertTrue(hasGrantedAccess(projectId))
+            record("execution $env $running")
+        }
 
         override fun deleteResources(projectId: Long) = record("delete")
 
@@ -617,6 +731,15 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     private fun cleanup() = RestoredBackupCleanup({ true }, jdbcClient, backup, events, TransactionTemplate(transactionManager))
+
+    private fun insertPromoting(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+            appId,
+            ownerId,
+        )
+    }
 
     private fun restart(appId: Long) {
         operationStarter.start(appId, Operation.RESTART, adminId, null)

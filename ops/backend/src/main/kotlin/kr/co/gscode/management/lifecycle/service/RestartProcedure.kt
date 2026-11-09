@@ -21,7 +21,7 @@ import java.time.Clock
 import java.time.OffsetDateTime
 
 /**
- * 재시작 절차(기능 명세서 9.3.10). 중지된(`STOPPED`) 앱의 실행을 다시 켜고, 기동을 확인한 뒤 데이터 권한을 다시 부여한다.
+ * 재시작 절차(기능 명세서 9.3.10). 중지된(`STOPPED`) 앱의 데이터 권한을 복구한 뒤 실행을 다시 켜고 기동을 확인한다.
  *
  * 앱 주소는 인증 서버가 `app.status`로 여닫으므로 서빙 재개 단계는 없다(미결 18). 작업하는 동안 사용자에게는 닫혀 있고, 헬스체크 토큰만
  * 통과해 기동을 확인한다. 성공해 상태를 바꾸면([complete]) 주소가 열린다.
@@ -40,6 +40,7 @@ class RestartProcedure(
     private val clock: Clock,
     private val appBackup: AppBackup,
     private val progress: ExecutionProgress,
+    private val appHealthService: kr.co.gscode.management.health.service.AppHealthService,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -49,9 +50,9 @@ class RestartProcedure(
         listOf(
             OperationStep("CHECK_PROMOTION", ::checkPromotion),
             OperationStep("RESTORE_DATA", ::restoreData),
+            OperationStep("GRANT_ACCESS", ::grantAccess),
             OperationStep("RESUME_EXECUTION", ::resumeExecution),
             OperationStep("STARTUP_TIMEOUT", ::awaitStartup),
-            OperationStep("GRANT_ACCESS", ::grantAccess),
         )
 
     /** 운영 배포가 있으면 `OPERATING`, 없으면 `DEVELOPING`으로 돌리고 사용 기한을 지금부터 30일로 새로 잡는다. */
@@ -75,6 +76,7 @@ class RestartProcedure(
     ) {
         // 되돌리기 중 다시 부여했을 수 있는 권한을 회수한다. 실패 기록과 같은 트랜잭션이라, 실패하면 단계를 다시 실행하지 않고 기록만 다시 시도한다.
         appRuntimeRepository.revokeDataAccess(operation.appId)
+        appHealthService.forget(operation.appId)
         val app = app(operation)
         notificationSender.record(
             NotificationMessage.forApp(
@@ -140,8 +142,14 @@ class RestartProcedure(
     private fun restoreData(operation: RunningOperation): StepResult {
         val key = appRuntimeRepository.findStoppedBackupKey(operation.appId) ?: return StepResult.Next
         // 리더가 바뀌어 실행 재개 뒤에 다시 실행될 수 있다.
-        return log.callStep(operation, "앱 DB를 복구하지 못했습니다", { failure(operation, it) }) {
+        return try {
             appBackup.restore(operation.appId, key, BackupTarget.APP_DB)
+            StepResult.Next
+        } catch (_: kr.co.gscode.management.lifecycle.client.DeploymentPendingException) {
+            StepResult.Retry("다른 앱 작업이 끝나기를 기다립니다")
+        } catch (e: Exception) {
+            log.error("앱 DB를 복구하지 못했습니다. appId={}", operation.appId, e)
+            failure(operation, "앱 DB를 복구하지 못했습니다")
         }
     }
 
@@ -166,13 +174,19 @@ class RestartProcedure(
         operationId: Long,
     ): StepResult {
         if (app.hasExecution) {
-            for (env in app.environments) {
-                try {
-                    deploymentRuntimeClient.setExecution(app.appId, env, running = false, operationId)
-                } catch (e: Exception) {
-                    log.error("재시작 실패 뒤 실행을 다시 멈추지 못했습니다. appId={}, env={}", app.appId, env, e)
+            val running =
+                app.environments.filter { env ->
+                    try {
+                        deploymentRuntimeClient.setExecution(app.appId, env, running = false, operationId)
+                        false
+                    } catch (e: Exception) {
+                        log.error("재시작 실패 뒤 실행을 다시 멈추지 못했습니다. appId={}, env={}", app.appId, env, e)
+                        true
+                    }
                 }
-            }
+            // 실행을 멈추지 못한 채 실패로 닫으면 중단 상태인데 pod가 계속 돌며 앱 DB를 쓴다. 작업을 열어 두고 같은 단계를 다시 실행해
+            // 멈출 때까지 되돌리기를 다시 시도한다. 오래 이어지면 작업 지연 알림이 관리자에게 간다(9.3.10, S15P31A406-527).
+            if (running.isNotEmpty()) return StepResult.Retry("$detail. ${running.joinToString()} 환경의 실행을 다시 멈추지 못해 다시 시도합니다")
         }
         return StepResult.Fail(detail)
     }

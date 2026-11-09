@@ -162,10 +162,16 @@ class CleanupBatch(
                 NotificationMessage.forApp(
                     NotificationMessage.title("삭제 예고", app.name),
                     "${state.nextStageOn}에 삭제됩니다. 삭제되면 되살릴 수 없습니다.\n" +
-                        "계속 쓰려면 그 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다.",
+                        (
+                            if (state.status == AppStatus.DISPOSED) {
+                                "계속 쓰려면 기한 전에 관리자에게 이전 백업 복구를 요청하세요."
+                            } else {
+                                "계속 쓰려면 그 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다."
+                            }
+                        ),
                     appId,
                 ),
-                NotificationRecipients(owners = listOf(app.owner)),
+                NotificationRecipients(owners = listOf(app.owner), admins = state.status == AppStatus.DISPOSED),
             )
         }
     }

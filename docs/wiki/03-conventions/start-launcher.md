@@ -4,11 +4,61 @@
 
 > 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
+## Docker WSL2 엔진 준비 판정 (1.1.13, S15P31A406-470)
+
+실제 VM에서 Docker의 로컬 Linux 엔진이 `microsoft-standard-WSL2` 커널로 응답하지만 `wsl --list --running --quiet`는 성공 코드와 빈 목록을 반환하는 경우를 확인했습니다. 이전 설치기는 목록에 `docker-desktop`이 없으면 미준비로 판단하여 5분 알림과 재시도를 반복했습니다. 같은 현상을 관리자·일반 사용자 권한과 실행 중인 설치기의 `ProbeDocker`에서 재현했습니다.
+
+1.1.13은 설치된 Docker Desktop의 CLI로 고정된 로컬 파이프에 한 번 질의하여 Linux OS와 실제 WSL2 커널을 함께 확인합니다. 배포판 이름·목록에는 의존하지 않으며, Windows 엔진·LinuxKit/Hyper-V 커널·불완전한 응답·WSL2를 명시적으로 끈 설정은 통과시키지 않습니다. 원격 Docker context와 환경변수는 계속 사용하지 않습니다. Docker 설정·권한·배포판은 자동 변경하지 않습니다. `wsl_runtime_test.ps1`은 WSL 목록 조회 없이 통과하는 정상 커널과 다른 엔진·빈 커널의 거절을 검사합니다.
+
+## 설치 실패 종료 화면 (1.1.12, S15P31A406-470)
+
+설치 도중 실패하면 후속 섹션을 중단하고 기존 백업·롤백 처리를 마친 뒤 「GSCode 설치 실패」 화면으로 자동 이동합니다. 진행 화면에 멈추거나 성공 완료 화면으로 넘어가지 않습니다. 실패한 단계·종료 코드·안전한 오류 안내와 복원 결과를 스크롤·복사 가능한 읽기 전용 영역에 모으며, 「닫기」·창의 X·Esc로 종료할 때 실패 종료 코드를 유지합니다. 오류 확인 팝업은 요약 화면으로 대체하고 Docker·WinGet 준비 대기의 재시도/취소 선택은 유지합니다.
+
+기존 설치 확인 실패도 같은 종료 화면으로 넘겨 환영 화면에서 멈추지 않게 합니다. 관리자 권한 요청 취소(1223)는 취소 화면으로, 외부 설치기가 재시작을 시작한 1641은 재시작 안내로 구분합니다. 정상적인 재시작 대기(3010)는 기존 지금/나중 선택 화면을 유지합니다. 복원에 실패하면 보존한 백업과 담당자 복구 안내를 함께 표시하며 성공으로 처리하지 않습니다.
+
+`nsis_ui_test.ps1`은 초기 조회·WSL·Docker·AI 설정·복원·Windows 등록 실패에서 자동 화면 전환, 후속 작업 중단·복원, 사용자 PLAN 보존, 성공 안내 미노출과 실패 코드 종료를 검사합니다. `nsis_components_test.ps1`은 조회 실패·누락·시간 초과의 실패 화면과 설정 보존을 검사합니다. 모두 임시 폴더·격리 레지스트리의 NSIS fixture를 사용하며 실제 프로그램 설치·재부팅은 하지 않습니다.
+
+## 재시작 대기·설치 단계 안내 (1.1.11, S15P31A406-470)
+
+재시작이 필요한 정상 경로는 `Abort`로 중단하지 않습니다. 후속 프로그램·GSCode 설정 단계를 건너뛰고 「재시작 후 설치를 계속합니다」 화면에서 지금/나중 재시작을 선택합니다. 기본값은 나중이며 종료 코드는 3010입니다. WSL·Docker를 준비한 뒤 한 번 재시작하는 순서와 재개 전 상태 재검사는 유지합니다. 실제 실패·권한 취소·외부 설치기의 재시작 시작(1641)은 별도로 처리합니다.
+
+재개 파일 보관 때 현재 사용자 바탕화면에 임시 「GSCode 설치 계속」 바로가기를 만듭니다. 로그인 후 자동 실행이 되지 않으면 이 바로가기로 보관한 EXE의 `/RESUME`를 실행하여 AI 선택·설치 위치를 복원합니다. 완료·제거 때 GSCode가 만든 바로가기를 정리하며 사용자가 같은 이름으로 만든 다른 대상의 바로가기는 덮어쓰거나 지우지 않습니다. 테스트의 바로가기는 임시 폴더로 격리합니다.
+
+긴 설치 단계는 창 상단에 현재 작업과 기다릴 이유·필요한 사용자 행동을 표시합니다. 완료 화면은 AI 앱 다시 열기 → 로그인·연결 동의 → 포털 새로고침·설치 여부 확인 순서로 안내합니다. `setup_resume_test.ps1`은 바로가기 생성·재사용·소유권 보존·정리를, `nsis_test.ps1 -CombinedRestartOnly`와 `nsis_ui_test.ps1`은 후속 설정 차단·재개·실패 표시 없는 재시작 화면·나중 기본값·3010 종료를 검증합니다. UI fixture는 실제 PC를 재시작하지 않습니다.
+
+준비 상태 보고서에서 이미 확인한 Git·AI 앱은 즉시 재사용하여 각 항목마다 WSL·Docker까지 전체 조회하던 대기를 줄입니다. 새로 설치한 앱은 설치 후 재탐지하며 미설치·조회 실패를 성공으로 처리하지 않습니다. `nsis_test.ps1 -DesktopAppsOnly`는 기존 앱 재사용 때 전체 조회 반복 방지와 신규 설치 후 검증·실패·재시작을 검사합니다.
+
+## 설치 자동화와 로그인 사용자 Git 설정 (1.1.10, S15P31A406-470)
+
+1.1.10은 최초 WSL 설치가 출력 리다이렉션·콘솔 없는 실행에서 즉시 1로 끝나던 문제를 수정합니다. `--install`·`--update`는 숨긴 실제 콘솔에서 실행해 종료 코드를 받고, 버전 조회는 기존의 읽기 전용 출력 캡처를 유지합니다. 재시작 직후 상태 조회가 일시적으로 미확인인 경우 짧게 재확인하며, 준비된 WSL의 설치·UAC는 반복하지 않습니다. Ubuntu 등 배포판은 추가하지 않습니다. `wsl_bootstrap_test.ps1`은 실제 콘솔 핸들을 요구하는 EXE로 최초 설치·업데이트와 버전 조회 경로를 검사합니다.
+
+설치 시작의 프로그램 상태·기존 연결 계획·설치 파일/위치 검증·로그인 정보 수신을 `Setup-Support.ps1 -Action Preflight` 한 프로세스로 묶습니다. 기존 연결 계획을 한 번 읽어 전달하고 165개 관리 파일의 체크섬 검사·다른 설정 보존·실패 시 중단은 유지합니다. NSIS는 프로그램 상태와 연결 결과의 누락도 검사하며 초기 문구는 실제 범위에 맞게 「설치 준비 상태」로 표시합니다. `setup_support_actions_test.ps1`은 새 프로세스의 통합 준비 성공과 변조 파일 차단을 포함합니다.
+
+1.1.9는 WSL 설치의 3010을 즉시 재부팅하지 않고 재개 정보를 보관한 채 Docker 설치까지 진행합니다. Docker는 `--silent --override "install --quiet --backend=wsl-2 --no-windows-containers"`로 설치해 외부 설치기의 「Close and restart」 화면을 생략합니다. `--accept-license`는 전달하지 않으며 이용 조건은 Docker 앱 첫 실행에서 확인합니다. WSL·Docker 변경을 준비한 뒤 재시작 선택을 한 번 표시하고, 재부팅 후 WSL·Docker 엔진을 재검사하여 Git·AI 앱·연결 설정으로 진행합니다.
+
+Windows·외부 설치기가 설치 전 재부팅을 요구하는 `INSTALL_REBOOT_REQUIRED_FOR_INSTALL`이나 이미 재부팅을 시작한 1641은 그대로 존중합니다. 이런 환경의 총 재부팅 횟수를 한 번으로 보장하지 않으며, 실패·취소를 설치 성공으로 처리하지 않습니다. `nsis_test.ps1 -CombinedRestartOnly`는 WSL 3010 뒤 Docker 호출, 무인 설치 인수, 정상 경로의 재시작 요청 한 번, 실패·외부 재부팅·재개를 격리 검증합니다.
+
+1.1.8은 실제 설치기의 새 PowerShell 프로세스에서 로그인 정보·Docker·WinGet 조회 함수가 보이지 않던 모듈 의존성 누락을 수정합니다. 각 액션이 필요한 모듈을 직접 불러오며 로그인 정보 오류는 해당 단계의 안내로 표시합니다. `tests/setup_support_actions_test.ps1`은 모듈을 미리 불러오지 않은 새 PowerShell에서 공용 EXE 생략·로그인 정보 수신/저장·조회 실패 보존·Docker/WinGet 조회를 검사합니다. 외부 조회만 격리 대체하고 실제 설치 진입점과 import를 유지합니다.
+
+복구·업데이트에서 구성 요소 선택으로 넘어갈 때는 프로그램 상태 조회를 기다리지 않고 화면을 표시합니다. 사용자가 설치를 시작하면 NSIS 설치 작업 스레드에서 상태를 먼저 확인하고, 결과가 유효한 경우에만 프로그램 설치·연결 설정으로 진행합니다. 조회 결과의 누락·실패·시간 초과는 설정 변경 전에 중단하며, 설치 상태 조회 중에도 창의 메시지 처리는 계속됩니다. WSL 상태는 전체 설치 보고서 한 번당 한 번만 조회해 웹 설치 확인과 같은 판정에 재사용합니다.
+
+`tests/setup_probe_test.ps1`은 WSL 준비·미준비·미지원·조회 실패를 유지하면서 중복 조회가 없는지 검사합니다. `tests/nsis_test.ps1 -MakensisPath <경로> -ComponentsOnly`로 생성한 fixture를 `tests/nsis_components_test.ps1 -FixturePath <출력된 폴더>`에 전달하면, 지연된 조회와 무관한 구성 요소 화면 전환·뒤로 이동·설치 작업 중 창 응답·조회 실패 시 설정 변경 차단을 확인합니다. 테스트 mutex와 레지스트리는 실제 설치기와 격리하며 실제 프로그램 설치나 재부팅은 실행하지 않습니다.
+
+Docker Desktop을 시작한 뒤 WSL2 Linux 엔진을 최대 5분간 자동 확인하고 준비되면 다음 단계로 진행합니다. 매번 확인을 누르는 안내창은 없애고 실행 실패·시간 초과에만 재시도·취소를 표시합니다. WinGet을 새로 준비하는 경우에도 Enter 입력 없이 자동 재탐지합니다. Git은 `--silent --scope user --no-upgrade`로 기본 옵션을 적용합니다. Docker의 `machine` 범위와 직접 이용 조건 확인은 유지합니다.
+
+ChatGPT는 사용자 요청에 따라 `--silent --accept-source-agreements --accept-package-agreements`를 추가하고 숨은 프로세스로 설치합니다. 일반 설치에서 터미널의 Y 입력은 필요하지 않습니다. Store 로그인·Windows 권한·Docker 이용 조건과 재부팅 시점은 사용자가 확인합니다.
+
+포털에서 로그인한 상태로 EXE를 받으면 파일명에 사용자·릴리스에 묶인 15분 설정 티켓이 붙습니다. 이름·이메일과 SSO 액세스 토큰은 파일명이나 공용 EXE에 넣지 않습니다. 설치기가 같은 서버의 `POST /api/v1/plugins/gscode/installer-identity`에 티켓을 본문으로 보내 로그인 회원의 이름·이메일만 받습니다. WSL 설치 전에 사용자별 캐시에 보관하여 재부팅 뒤에도 유지하고, 설치 완료·제거 때 캐시를 지웁니다. 파일명을 변경하거나 예전 공용 EXE를 사용하면 이 자동 설정은 생략됩니다. 티켓 만료 시 포털에서 다시 내려받습니다.
+
+GSCode 프로젝트를 Clone·열 때 설치 위치의 `git-identity.json`으로 `git config --local user.name`, `user.email`을 설정합니다. 전역·시스템 Git 설정과 사용자가 직접 지정한 저장소 작성자는 보존합니다. GSCode가 관리하는 저장소 설정은 재설치로 받은 최신 로그인 정보로 갱신할 수 있습니다. 이름·이메일을 다시 입력하거나 별도의 MCP 로그인·프로필 조회를 요구하지 않습니다.
+
+`git_identity_test.ps1`은 실제 임시 Git 저장소에서 한글 이름·경로, 전역 설정 보존, 기존 작성자 보존, 다른 원격·설치 위치 거절을 확인합니다. `prerequisite_automation_test.ps1`, `nsis_test.ps1 -AutoPrerequisitesOnly`는 자동 진행과 시간 초과를, `-DesktopAppsOnly`는 ChatGPT 무인 설치 인수와 실패·재부팅을 검사합니다. 실제 Store 계정·회사 PC 정책은 별도 QA입니다.
+
 ## 미설치 PC의 Docker·Git·WSL 준비 (1.1.5, S15P31A406-470)
 
 Docker를 처음 설치할 때 1.1.4의 사용자 범위 필터가 WinGet 패키지의 `machine` 범위와 맞지 않아 `0x8A150010`(맞는 설치 파일 없음)으로 실패했습니다. 1.1.5부터 Docker는 `machine`, Git·Claude는 제공되는 `user` 범위를 사용합니다. Docker 설치의 UAC·이용 조건은 직접 확인하며, WinGet 기본 인수의 약관 자동 동의는 전달하지 않습니다. 지원 범위에 맞는 설치기가 없으면 취소로 단정하지 않고 오류 코드와 범위·Windows·CPU 확인을 안내합니다.
 
-WSL은 WinGet을 거치지 않고 공식 `wsl --install --no-distribution --web-download`를 사용합니다. 재부팅이 필요하면 설치를 멈추고 재실행을 안내합니다. `prerequisite_install_test.ps1 -MakensisPath <경로>`는 실제 NSIS 매크로·호출문과 PowerShell 명령을 패키지 범위를 재현한 EXE로 실행해 Docker·Git·Claude의 최초 설치 명령·성공·재부팅·취소·실패를 검사합니다. `wsl_runtime_test.ps1`은 WSL 미설치·설치 실패·권한 취소·재부팅·재실행을 검사합니다. 실제 프로그램 설치와 깨끗한 PC의 UAC·재부팅 검증은 별도 수동 QA입니다.
+WSL은 WinGet을 거치지 않고 공식 `wsl --install --no-distribution --web-download`를 사용합니다. 재부팅이 필요하면 설치기를 보관하고 지금/나중 재부팅 선택을 안내합니다. 다음 로그인에서 보관한 설치기가 한 번 열립니다. `prerequisite_install_test.ps1 -MakensisPath <경로>`는 실제 NSIS 매크로·호출문과 PowerShell 명령을 패키지 범위를 재현한 EXE로 실행해 Docker·Git·Claude의 최초 설치 명령·성공·재부팅·취소·실패를 검사합니다. `wsl_runtime_test.ps1`은 WSL 미설치·설치 실패·권한 취소·재부팅·재실행을 검사합니다. 실제 프로그램 설치와 깨끗한 PC의 UAC·재부팅 검증은 별도 수동 QA입니다.
 
 `claude_prerequisites_test.ps1`도 독립 CLI 설치 기대값을 제거하고 데스크톱 앱·Git의 미설치와 재사용을 검사합니다. NSIS fixture는 임시 폴더·테스트 레지스트리·별도 설치 잠금을 사용하므로 사용자 설치 창과 경쟁하지 않습니다.
 
@@ -16,7 +66,7 @@ WSL은 WinGet을 거치지 않고 공식 `wsl --install --no-distribution --web-
 
 ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니다. 독립 `codex`·`claude` 명령이 없어도 앱이 설치되어 있으면 재사용하며, CLI 다운로드·설치·버전 검사를 요구하지 않습니다. ChatGPT는 `OpenAI.Codex` 앱 패키지, Claude는 앱 패키지 또는 공식 데스크톱 실행 파일로 확인합니다. URL 등록만 남은 상태는 앱 설치로 취급하지 않습니다.
 
-1.1.5부터 ChatGPT가 없으면 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`를 실행합니다. Microsoft Store 제품에 일반 WinGet 패키지의 `--scope user`·`--scope machine` 옵션을 강제하지 않습니다. 약관·동의는 사용자가 열린 설치 창에서 직접 진행하며, 설치기는 종료를 기다린 뒤 앱을 다시 탐지합니다. 취소·실행 실패·재부팅 필요·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
+1.1.5부터 ChatGPT가 없으면 `winget install --id 9PLM9XGG6VKS --exact --source msstore --no-upgrade`를 실행합니다. Microsoft Store 제품에 일반 WinGet 패키지의 `--scope user`·`--scope machine` 옵션을 강제하지 않습니다. 1.1.7부터 위 자동화 정책의 무인 설치·약관 동의 인수를 추가하며, 설치기는 종료를 기다린 뒤 앱을 다시 탐지합니다. 취소·실행 실패·재부팅 필요·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
 
 연결 설정은 앱이 읽는 GSCode 전용 사용자 설정에 준비합니다. ChatGPT의 `config.toml`에 전용 로컬 마켓·플러그인·MCP를, Claude Code 탭의 `.claude.json`·`.claude/settings.json`에 전용 MCP·마켓·플러그인을 선언합니다. 사용자가 실행한 설치기의 서버 주소로 GSCode 전용 연결을 자동 전환하고 백업·롤백·변경 계획 재검증을 유지합니다. 다른 AI 설정·인증·프로젝트·PLAN은 보존합니다. 설정 준비와 실제 인증 완료는 다릅니다. 앱이 열려 있으면 다시 시작하고 앱에서 플러그인 로딩·로그인·연결 동의를 완료합니다.
 
@@ -39,23 +89,27 @@ ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니�
 
 이전 ZIP 설치에는 Windows의 제거 목록 항목이 없을 수 있습니다. 제거 시 이미 없는 등록은 완료로 취급하고, 실제로 남아 있거나 접근할 수 없는 등록만 실패로 표시합니다. 제거 목록부터 지운 뒤 실행 주소 등록을 지워 실패 후에도 소유 위치를 확인해 재시도할 수 있게 합니다.
 
-이미 설치된 외부 프로그램은 재사용하고 설치·약관·관리자 승인·로그인은 사용자가 직접 진행합니다. 설치·복구가 끝나면 포털에서 설치 여부를 확인하고 기획할 AI를 드롭다운에서 고릅니다.
+이미 설치된 외부 프로그램은 재사용합니다. 1.1.7의 자동화 범위 외 설치·약관·관리자 승인·로그인은 사용자가 직접 진행합니다. 설치·복구가 끝나면 포털에서 설치 여부를 확인하고 기획할 AI를 드롭다운에서 고릅니다.
 
 NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
 
-도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.5이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.10이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
 
 ### WSL2·Docker 필수 준비 (1.1.0, S15P31A406-470)
 
 1. WSL 2.1.5 이상과 VirtualMachinePlatform을 확인하고 필요할 때만 UAC 동의를 받아 공식 WSL 설치·업데이트를 실행합니다. `--no-distribution`을 사용하므로 Ubuntu를 자동 설치하지 않습니다. Windows 가상화 지원과 Docker Desktop의 지원 OS 조건이 필요합니다.
-2. 기능을 새로 켜거나 재부팅 대기이면 설치기를 3010으로 중단합니다. 작업을 저장하고 직접 Windows를 재시작한 뒤 같은 설치 파일을 다시 실행하세요. 자동 재부팅이나 로그인 후 자동 재개는 등록하지 않습니다. 권한 취소(1223)·다운로드 실패·조회 실패는 별도로 중단합니다.
-3. Docker Desktop이 없으면 공식 WinGet 사용자 범위 설치를 실행합니다. 사용자가 이용 조건을 확인하고 Settings → General의 **Use the WSL 2 based engine**을 사용해 Linux 엔진을 시작합니다. 설치기가 설정이나 Docker context를 강제로 바꾸지 않습니다.
-4. Desktop의 로컬 Linux 엔진과 실행 중인 `docker-desktop` WSL 배포판을 확인한 뒤 Git·AI 도구·연결 설정으로 넘어갑니다. 원격 Docker나 Windows/Hyper-V 엔진만 실행된 상태는 통과하지 않습니다.
+2. 기능을 새로 켜거나 재부팅 대기이면 설치 EXE와 선택한 AI 도구·설치 위치를 보관하고, 지금 Windows를 재시작할지 나중에 할지 묻습니다(1.1.6부터). 작업을 저장하고 「예」를 누르면 재부팅을 요청하며, 「아니요」나 무인 설치는 3010으로 멈춥니다. 같은 Windows 계정으로 다음 로그인하면 설치기가 한 번 열리고 기존 선택으로 항목 선택 화면부터 이어갑니다. WSL 준비 상태를 다시 확인한 뒤 다음 설치를 진행합니다. 권한 취소(1223)·다운로드 실패·조회 실패는 별도로 중단합니다.
+3. Docker Desktop이 없으면 공식 WinGet `machine` 범위 설치를 실행합니다. 1.1.6부터 Docker 설치기를 열기 전에 재개 EXE·상태와 RunOnce 등록을 준비하므로 Docker의 「Close and restart」가 먼저 Windows를 재시작해도 다음 로그인에서 GSCode 설치기를 엽니다. 재개 준비에 실패하면 Docker 설치기를 열지 않습니다. 사용자가 이용 조건을 확인하고 Settings → General의 **Use the WSL 2 based engine**을 사용해 Linux 엔진을 시작합니다. 설치기가 설정이나 Docker context를 강제로 바꾸지 않습니다.
+4. Desktop의 로컬 Linux 엔진과 실행 중인 `docker-desktop` WSL 배포판을 확인한 뒤 Git·AI 도구·연결 설정으로 넘어갑니다. 엔진 준비를 기다리는 동안에도 재개 등록을 유지하며 Windows 재시작이 필요하면 작업을 저장하고 재시작할 수 있습니다. 엔진 준비 완료나 명확한 설치 실패 시 해당 등록을 정리합니다. 원격 Docker나 Windows/Hyper-V 엔진만 실행된 상태는 통과하지 않습니다.
 
 기존 WSL 배포판과 Docker 이미지·컨테이너·데이터는 유지합니다. WSL 준비 실패 시 AI 연결 설정이나 GSCode 실행 주소를 새로 쓰지 않습니다. NSIS 전체는 사용자 권한으로 실행하고 WSL 준비 자식 프로세스만 관리자 권한을 요청합니다. 호스트 JDK·Node.js·.NET 설치는 추가하지 않습니다. 아래 Docker 선택 안내는 이전 ZIP 설치에만 적용합니다.
 
-자동 검증: `tests/wsl_runtime_test.ps1`은 OS 명령을 대체하고, `tests/nsis_test.ps1`은 격리된 레지스트리·작업 폴더와 대체된 OS 설치 작업으로 실제 NSIS 실행을 검사합니다. `-RealClients`는 이미 WSL2·Docker 엔진이 준비된 PC에서만 실행되며 테스트가 OS 환경을 설치하지 않습니다. 미설치 PC의 UAC·재부팅·Docker 공식 다운로드는 별도 수동 확인 대상입니다.
+재개 파일은 `%LOCALAPPDATA%\GSCode-SetupResume\GSCode-Setup.exe`와 `resume.json`에 보관합니다. 원본 다운로드를 삭제해도 보관한 EXE로 이어갑니다. 현재 사용자 `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce`의 `GSCodeSetupResume` 값만 사용하며 관리자 계정의 시작 항목을 만들지 않습니다. 완료·제거 시 등록과 상태를 지우고, 실행 중 잠긴 EXE 캐시는 남을 수 있습니다. 재개 준비·등록 실패 시 자동 재부팅을 진행하지 않고 원본 설치 파일의 수동 재실행을 안내합니다. 조직 정책으로 로그인 자동 실행이 차단되면 원본 EXE를 직접 실행하세요.
+
+자동 검증: `tests/wsl_runtime_test.ps1`은 OS 명령을 대체하고, `tests/setup_resume_test.ps1`은 재개 파일·선택 복원·체크섬·경로를 검사합니다. `tests/nsis_test.ps1`은 격리된 레지스트리·작업 폴더와 대체된 OS 설치 작업으로 실제 NSIS 실행을 검사하며 `-ResumeOnly`로 재부팅·재개 범위를 확인할 수 있습니다. 테스트의 RunOnce는 전용 테스트 키로 격리하며 실제 재부팅은 실행하지 않습니다. `-RealClients`는 이미 WSL2·Docker 엔진이 준비된 PC에서만 실행되며 테스트가 OS 환경을 설치하지 않습니다. 미설치 PC의 UAC·실제 재부팅 후 로그인 실행·Docker 공식 다운로드는 별도 수동 확인 대상입니다.
 ### 다른 서버로 연결 전환 (S15P31A406-486)
+
+1.1.6의 첫 설치 보완: 외부 프로그램 설치가 끝나면 AI 연결 계획을 다시 조회한 뒤 백업을 시작합니다. AI 앱의 첫 실행이 만든 설정 파일을 설치 시작 때의 빈 상태와 비교해 중단하지 않도록 했습니다. 백업 직전 재조회 이후의 동시 변경 검사는 유지합니다. 일반 백업 실패에는 `BACKUP-<HRESULT>` 진단 코드를 붙여 파일 잠금·권한·설정 형식 오류를 구분할 수 있게 하며 파일 내용·경로·인증 값은 표시하지 않습니다. `setup_backup_test.ps1`과 `nsis_test.ps1 -FirstInstallOnly`가 실제 PowerShell 진입점의 빈 설정·파일 잠금·잘못된 JSON 비노출과 NSIS의 최초 설정 생성 후 설치·보존을 검사합니다.
 
 WSL2·Docker 설치 흐름의 1.1.0에는 이 수정이 빠져 기존 운영 도우미를 로컬용 설치기로 복구할 때 차단됐다. 1.1.1에서 486의 연결 전환·설정 복구 수정을 반영했고, 1.1.2부터 사용자 요청에 따라 별도 서버 변경 확인창 없이 업데이트한다. 1.1.2는 로컬 포털 `gscode.localhost`의 설치 확인 응답도 허용한다.
 

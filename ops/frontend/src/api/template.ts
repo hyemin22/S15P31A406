@@ -17,7 +17,7 @@ export const TEMPLATE_STATUS_LABELS: Record<TemplateStatus, string> = {
 /** 화면에 보일 앱 타입 이름. 대응에 없는 값이면 서버 값을 그대로 보여 줍니다. */
 export const TEMPLATE_APP_TYPE_LABELS: Record<TemplateAppType, string> = {
   STATIC_WEBSITE: '정적 앱',
-  FE_BE: '프론트 + 백엔드',
+  FE_BE: '풀스택 앱',
 }
 
 export interface AdminTemplate {

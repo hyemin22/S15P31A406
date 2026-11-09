@@ -250,7 +250,7 @@ class NotificationTests {
 
             sender.send(message(), NotificationRecipients(owners = listOf(owner)))
 
-            assertEquals(3, fakeChannel.attempts)
+            awaitAttempts(3)
             assertEquals(1, fakeChannel.sent.size)
         }
 
@@ -260,7 +260,7 @@ class NotificationTests {
 
             sender.send(message(), NotificationRecipients(owners = listOf(owner)))
 
-            assertEquals(4, fakeChannel.attempts)
+            awaitAttempts(4)
             assertEquals(1, notificationRepository.count())
         }
 
@@ -631,7 +631,7 @@ class NotificationTests {
                     status { isOk() }
                     jsonPath("$.data.channels[1].status") { value("QUEUED") }
                 }
-            assertEquals(4, fakeChannel.attempts)
+            awaitAttempts(4)
             assertEquals(2, notificationRepository.count())
         }
 
@@ -726,14 +726,29 @@ class NotificationTests {
 
     private fun message(title: String = "[장애] 매출 대시보드 (PROD)") = NotificationMessage(title, "헬스체크 3회 연속 실패", "/services/1")
 
+    /** 예약된 재시도가 끝날 때까지 기다린 뒤 시도 횟수를 확인합니다. 더 시도하지 않는지도 잠깐 지켜봅니다. */
+    private fun awaitAttempts(expected: Int) {
+        val deadline =
+            System.nanoTime() +
+                java.time.Duration
+                    .ofSeconds(5)
+                    .toNanos()
+        while (fakeChannel.attempts < expected && System.nanoTime() < deadline) Thread.sleep(10)
+        Thread.sleep(100)
+        assertEquals(expected, fakeChannel.attempts)
+    }
+
     /** 외부 채널 대신 받은 알림을 기록합니다. [failTimes]만큼 먼저 실패합니다. */
     class RecordingChannel : ExternalNotificationChannel {
         var channelName = "FAKE"
         override val name get() = channelName
         override val enabled = true
         val sent = CopyOnWriteArrayList<ExternalMessage>()
-        var attempts = 0
-        var failTimes = 0
+
+        // 재시도는 예약한 뒤 다른 스레드에서 보냅니다(S15P31A406-527).
+        @Volatile var attempts = 0
+
+        @Volatile var failTimes = 0
 
         override fun send(message: ExternalMessage) {
             attempts++

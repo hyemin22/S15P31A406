@@ -124,10 +124,16 @@ class AppDatabaseService(
     }
 
     /** 공개 DB 쓰기 잠금(전환 단계 `LOCK_WRITES`, 롤백). 끊은 쓰기 세션 수를 돌려줍니다. */
-    fun lockWrites(appId: Long): Int = r.provisioner.lockWrites(appId)
+    fun lockWrites(appId: Long): Int {
+        repository.requestUnlock(appId)
+        return r.provisioner.lockWrites(appId)
+    }
 
     /** 쓰기 잠금 해제. 전환 실패 처리 3단계와 `UNLOCK_WRITES` 단계에서 부릅니다. */
-    fun unlockWrites(appId: Long) = r.provisioner.unlockWrites(appId)
+    fun unlockWrites(appId: Long) {
+        r.provisioner.unlockWrites(appId)
+        repository.completeUnlock(appId)
+    }
 
     /**
      * 교체된 DB(`RETIRED`)에서 제한 계정의 `CONNECT`를 회수하고 남은 세션을 끊습니다(`UNLOCK_WRITES` 단계 앞부분).
@@ -194,8 +200,18 @@ class AppDatabaseService(
      * 앱 폐기(INT-06 「앱 DB 삭제」, 12절): 남은 앱 DB를 모두 지우고 공용 데이터 권한을 거둔 뒤 역할 여섯 개와 pod 접속 수단을 지웁니다.
      * 공개 DB 백업은 운영 관리가 먼저 해 둡니다. 여기서는 백업하지 않습니다.
      */
-    fun deleteApp(appId: Long) {
+    fun deleteApp(
+        appId: Long,
+        preserveRetired: Boolean = false,
+    ) {
         val runtime = r
+        if (preserveRetired) {
+            repository
+                .findLive(appId)
+                .filter {
+                    it.env == AppDbEnv.PROD && it.status == AppDatabaseStatus.RETIRED
+                }.forEach { dropRetired(it.id) }
+        }
         repository.findLive(appId).forEach { database ->
             runtime.provisioner.dropDatabase(database.name)
             repository.markDropped(database.id, AppDatabaseStatus.entries.toSet() - AppDatabaseStatus.DROPPED, null)
@@ -204,6 +220,7 @@ class AppDatabaseService(
         runtime.sharedData?.revokeAll(appId)
         runtime.provisioner.dropRoles(appId)
         runtime.workloadAccess.revoke(appId)
+        repository.completeUnlock(appId)
         log.info("앱의 앱 DB를 모두 지웠습니다. appId={}", appId)
     }
 

@@ -51,6 +51,29 @@ class AppDatabaseIntegrationTest(
     private var ownerId = 0L
 
     @Test
+    fun `이전 공개 DB 백업 실패 중에는 중단 삭제가 원본을 보존하고 다음 시도가 백업을 끝낸다`() {
+        requirePgTools()
+        val service = service()
+        val app = insertApp()
+        service.prepareApp(app)
+        val original = service.reserve(app, AppDbEnv.PROD)
+        service.build(original.id)
+        service.activate(original.id)
+        val next = service.reserve(app, AppDbEnv.PROD)
+        service.build(next.id)
+        service.activate(next.id)
+        backups.failWrites = true
+        assertFailsWith<IllegalStateException> { service.deleteApp(app, preserveRetired = true) }
+        assertTrue(runtime().provisioner.databaseExists(original.name))
+        assertTrue(runtime().provisioner.databaseExists(next.name))
+        assertEquals(AppDatabaseStatus.RETIRED, repository().get(original.id).status)
+        backups.failWrites = false
+        service.deleteApp(app, preserveRetired = true)
+        assertNotNull(repository().get(original.id).backupKey)
+        assertFalse(runtime().provisioner.databaseExists(original.name))
+    }
+
+    @Test
     fun `중단 백업은 원래 공개와 확인용 DB 이름 및 제한 계정 권한으로 복구하고 재시도해도 덮어쓰지 않는다`() {
         requirePgTools()
         val service = service()
@@ -632,11 +655,13 @@ class AppDatabaseIntegrationTest(
 
     private class MemoryBackupStore : AppDbBackupStore {
         val objects = mutableMapOf<String, ByteArray>()
+        var failWrites = false
 
         override fun put(
             key: String,
             file: Path,
         ) {
+            check(!failWrites) { "백업 저장 실패" }
             objects.putIfAbsent(key, Files.readAllBytes(file))
         }
 

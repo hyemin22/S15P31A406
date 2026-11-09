@@ -692,7 +692,7 @@ class DeployManifestService(
                 FileChange(path, current.withEnv(env).render(), text)
             }
         commitIfChanged(directory, "deploy: ${directory.name} 환경 변수 반영 ${env?.version ?: "없음"}", changes)
-        return targets.keys
+        return targets.filterValues { release -> ReleaseManifest.parse(store.read(directory.releaseFile(release)))?.replicas != 0 }.keys
     }
 
     /** 지금 release가 떠 있는 환경(개발·공개 주소가 있는 환경)입니다. 환경 변수를 바꾸면 이 환경의 pod가 다시 뜹니다. */
@@ -702,7 +702,10 @@ class DeployManifestService(
         ) {
             emptySet()
         } else {
-            runningTargets(AppDirectory(app)).keys
+            runningTargets(AppDirectory(app))
+                .filterValues { release ->
+                    ReleaseManifest.parse(store.read(AppDirectory(app).releaseFile(release)))?.replicas != 0
+                }.keys
         }
 
     private fun runningTargets(directory: AppDirectory): Map<RouteEnv, String> {

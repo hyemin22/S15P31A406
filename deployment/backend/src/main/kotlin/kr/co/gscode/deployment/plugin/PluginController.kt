@@ -30,7 +30,7 @@ class PluginController(
     fun createDownloadTicket(
         @PathVariable pluginId: String,
     ): ResponseEntity<ApiResponse<InstallerDownloadTicket>> {
-        member.currentMemberId()
+        val memberId = member.currentMemberId()
         val installer = bundles.installer(pluginId)
         return ResponseEntity
             .ok()
@@ -38,7 +38,7 @@ class PluginController(
                 HttpHeaders.CACHE_CONTROL,
                 "no-store",
             ).header("Server-Timing", installer.serverTiming())
-            .body(ApiResponse(tickets.issue(installer)))
+            .body(ApiResponse(tickets.issue(installer, memberId)))
     }
 
     @PostMapping("/gscode/installer", consumes = [MediaType.APPLICATION_FORM_URLENCODED_VALUE])
@@ -54,10 +54,13 @@ class PluginController(
         val grant = tickets.verify(ticket)
         val installer = bundles.installer("gscode")
         if (!grant.matches(installer)) throw BusinessException(ErrorCode.PLUGIN_DOWNLOAD_TICKET_INVALID)
-        return installerResponse(installer)
+        return installerResponse(installer, tickets.filename(installer, grant.identityTicket))
     }
 
-    private fun installerResponse(installer: InstallerDownload): ResponseEntity<ByteArray> =
+    private fun installerResponse(
+        installer: InstallerDownload,
+        filename: String = installer.filename,
+    ): ResponseEntity<ByteArray> =
         ResponseEntity
             .ok()
             .contentType(MediaType.parseMediaType("application/vnd.microsoft.portable-executable"))
@@ -66,7 +69,7 @@ class PluginController(
                 HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition
                     .attachment()
-                    .filename(installer.filename)
+                    .filename(filename)
                     .build()
                     .toString(),
             ).header(HttpHeaders.CACHE_CONTROL, "no-store")
@@ -88,9 +91,12 @@ class PluginController(
         @RequestParam(defaultValue = "false") includeDocker: Boolean,
         @RequestParam(defaultValue = "zip") format: String,
     ): ResponseEntity<ByteArray> {
-        member.currentMemberId()
+        val memberId = member.currentMemberId()
         if (format !in setOf("zip", "exe")) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        if (format == "exe") return installerResponse(bundles.installer(pluginId))
+        if (format == "exe") {
+            val installer = bundles.installer(pluginId)
+            return installerResponse(installer, tickets.filename(installer, tickets.issueIdentity(memberId, installer.sha256)))
+        }
         val bytes = bundles.download(pluginId, client, includeDocker)
         val tool = if (client == "claude") "Claude" else "Codex"
         return ResponseEntity

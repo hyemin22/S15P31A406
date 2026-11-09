@@ -95,7 +95,7 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 
 ## 영향
 
-- 새 도구: Playwright(`mcr.microsoft.com/playwright:v1.64.1-noble`, `playwright-core@1.64.1`)를 CI 촬영 컨테이너에서만 씁니다. 앱·플랫폼 런타임에는 넣지 않습니다. 이미지가 약 2GB라 Jenkins 호스트 디스크를 그만큼 씁니다. 버전을 올릴 때는 Dockerfile의 이미지 태그와 `playwright-core` 버전을 함께 바꿉니다(이미지 이름에 Dockerfile 해시가 붙어 바뀌면 다시 만듦).
+- 새 도구: Playwright(`mcr.microsoft.com/playwright:v1.64.1-noble`, `playwright-core@1.64.1`)를 CI 촬영 컨테이너에서만 씁니다. (2026-11-09: [ADR 0052](0052-template-e2e-playwright.md)로 표준 템플릿의 E2E 테스트에도 같은 이미지와 버전을 씁니다. 버전은 `infra/jenkins/ci/lib.sh`의 `PLAYWRIGHT_VERSION`, 템플릿의 `@playwright/test`와 함께 올립니다.) 앱·플랫폼 런타임에는 넣지 않습니다. 이미지가 약 2GB라 Jenkins 호스트 디스크를 그만큼 씁니다. 버전을 올릴 때는 Dockerfile의 이미지 태그와 `playwright-core` 버전을 함께 바꿉니다(이미지 이름에 Dockerfile 해시가 붙어 바뀌면 다시 만듦).
 - 운영 반영(사람이 할 일): ① SSM `service-tokens/thumbnail-capture-key` 등록, ② 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`·`secrets.deployment.thumbnailCaptureKey`를 true로 바꾸는 커밋과 릴리스, ③ Ansible `jenkins.yml`로 Jenkins 이미지 다시 만들기(새 Job `gscode-thumbnail`, `ci/thumbnail*`), ④ Jenkins 호스트에서 확인용 주소(ALB)로 나가는 HTTPS가 열려 있는지 확인. 비밀키가 없으면 자동 촬영만 꺼지고 직접 올리기는 그대로입니다.
 - 운영 반영 상태(2026-10-28): ① SSM 등록, ② 차트 켜기 완료. ③ Ansible 재적용과 ④ 확인은 사람이 진행합니다.
 - WebP 전환(S15P31A406-361) 운영 반영(사람이 할 일): 바뀐 파일은 기존 `ci/thumbnail.sh`·`ci/thumbnail/capture.mjs`뿐이고 새 Job·비밀값은 없습니다. 라즈베리파이의 저장소를 동기화하고 Ansible `jenkins.yml`을 실행하면 Jenkins 이미지를 다시 만들고 컨테이너를 한 번 다시 띄웁니다. 절차는 [Jenkins README](../../../../infra/jenkins/README.md#썸네일-촬영-job-s15p31a406-261)에 있습니다.

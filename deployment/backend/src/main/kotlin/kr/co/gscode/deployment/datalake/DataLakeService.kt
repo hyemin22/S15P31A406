@@ -52,6 +52,7 @@ class DataLakeService(
     private val jdbcTemplate: JdbcTemplate,
     private val eventPublisher: ApplicationEventPublisher,
     private val runtime: Runtime?,
+    private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
     /** 켜진 때만 있는 구성 요소입니다. */
     class Runtime(
@@ -193,26 +194,27 @@ class DataLakeService(
 
     @TransactionalEventListener(fallbackExecution = true)
     fun onChanged(event: DataLakeChanged) {
-        quietly(event.appId) { syncGranted(event.appId) }
+        quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
     }
 
     /**
      * 앱의 권한을 승인 상태(`granted_at`이 있는 데이터 소스)대로 맞춥니다. 받을 권한이 있는데 연결이 없으면(중단 삭제로 지운 뒤 다시 운영 등)
      * 앱 DB 역할·연결부터 만듭니다. 받을 것이 없으면 연결을 앱 DB 역할로 되돌립니다. 전환 중인 앱은 건너뜁니다.
      */
-    fun syncGranted(appId: Long) {
-        val runtime = runtime ?: return
-        if (isPromoting(appId)) return
-        val grants = grants(grantedSources(appId))
-        if (grants.isEmpty) {
-            runtime.access.apply(appId, null)
-            return
+    fun syncGranted(appId: Long) =
+        coordinator.sync(appId) {
+            val runtime = runtime ?: return@sync
+            if (isPromoting(appId)) return@sync
+            val grants = grants(grantedSources(appId))
+            if (grants.isEmpty) {
+                runtime.access.apply(appId, null)
+                return@sync
+            }
+            val policy = render(appId, grants)
+            if (runtime.access.currentPolicy(appId) == null) appDatabaseService.prepareApp(appId)
+            if (grants.tables.isNotEmpty() && runtime.workgroups.isEnabled(appId) == null) runtime.workgroups.ensure(appId)
+            runtime.access.apply(appId, policy)
         }
-        val policy = render(appId, grants)
-        if (runtime.access.currentPolicy(appId) == null) appDatabaseService.prepareApp(appId)
-        if (grants.tables.isNotEmpty() && runtime.workgroups.isEnabled(appId) == null) runtime.workgroups.ensure(appId)
-        runtime.access.apply(appId, policy)
-    }
 
     /** 앱 폐기(최종 삭제)에서 앱 작업 그룹과 조회 기록을 지웁니다. Pod Identity 연결은 앱 DB 삭제가 지웁니다. 기능이 꺼져 있으면 아무것도 하지 않습니다. */
     fun deleteApp(appId: Long) {
@@ -344,7 +346,7 @@ class DataLakeService(
                 SELECT DISTINCT ads.app_id
                   FROM app_data_source ads
                   JOIN app a ON a.app_id = ads.app_id
-                 WHERE a.type = 'FE_BE'
+                 WHERE a.type = 'FE_BE' AND a.status IN ('DEVELOPING', 'OPERATING')
                  ORDER BY ads.app_id
                 """.trimIndent(),
                 Long::class.java,

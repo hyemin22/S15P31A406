@@ -135,7 +135,7 @@ sequenceDiagram
 | Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조, 앱 DB 마이그레이션, Lint 설정 보호, 비밀정보·주민등록번호를 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
 | Build | 프론트엔드를 `npm ci` → `vue-tsc --build` → `vite build`로 빌드합니다. 컨테이너 앱은 그 결과를 백엔드 `src/main/resources/static/`에 넣고 `gradlew bootJar`로 실행 jar를 만듭니다 |
 | Lint | 빌드 볼륨의 node_modules로 oxlint·ESLint를, 컨테이너 앱은 Jenkins 이미지의 ktlint를 자동 수정 없이 돌립니다(`lint.sh`). 아래 [Lint·보안 검사](#lint보안-검사-s15p31a406-76) |
-| Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`. 한쪽이 실패해도 다른 쪽까지 실행해 결과를 함께 남깁니다 |
+| Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`, `frontend`에 `@playwright/test`가 있으면 E2E(`playwright test --forbid-only --reporter=line`). 하나가 실패해도 나머지까지 실행해 결과를 함께 남깁니다. E2E는 Build 단계의 `frontend/dist`를 Playwright 이미지(`IMAGE_PLAYWRIGHT`)에서 외부 네트워크 없이(`--network none`) 띄워 확인하고, 앱의 `@playwright/test` 버전이 `PLAYWRIGHT_VERSION`과 다르면 실패합니다([ADR 0052](../../docs/wiki/02-architecture/adr/0052-template-e2e-playwright.md)) |
 | Push Image | 산출물을 ECR `apps/<앱 Job>`에 배포 ID 태그로 올립니다. 컨테이너 앱은 표준 Dockerfile(`ci/app.Dockerfile`)로 만든 ARM64 이미지, 정적 앱은 `frontend/dist`의 ORAS OCI 아티팩트입니다. 정적 앱은 같은 파일을 S3 `<앱 Job>/sha256-<digest>/`에도 올리고, 이미 있는 경로는 다시 올리지 않습니다 |
 | Security Scan | 프론트엔드 의존성 잠금 파일과, 컨테이너 앱은 올린 이미지(digest)를 Trivy로 검사합니다(`security-scan.sh`). 실패하면 배포 플랫폼이 그 이미지를 확인용 배포에 쓰지 않습니다(HOOK-01의 빌드 결과가 실패) |
 
@@ -180,6 +180,9 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 ### 빌드 도구 버전
 
 빌드 도구 이미지는 `ci/lib.sh`에, 실행 이미지는 `ci/app.Dockerfile`에 고정합니다. 템플릿의 Node(`.nvmrc`), Java toolchain을 바꾸면 함께 올립니다.
+
+- 실행 이미지는 만들 때 Ubuntu 보안 업데이트(`apt-get upgrade`)를 넣습니다([ADR 0053](../../docs/wiki/02-architecture/adr/0053-app-image-os-security-updates-at-build.md)). 기반 이미지가 다시 만들어지기 전에 나온 OS 패키지 수정이 Security Scan을 막지 않게 하기 위해서입니다. `push.sh`가 날짜(UTC)를 빌드 인자로 넘겨 이 층은 하루 한 번만 다시 받습니다.
+- 이미지가 ARM64라 x86_64 Jenkins 서버는 QEMU 에뮬레이션(`qemu-user-static`, Ansible `jenkins` 역할이 설치)으로 이 명령을 실행합니다. 그날 첫 빌드는 약 2분 더 걸립니다. 에뮬레이션이 없으면 Push Image가 `exec format error`로 실패하고 QEMU를 확인하라고 알립니다.
 
 - Trivy 이미지(`IMAGE_TRIVY`)는 태그와 digest로 고정합니다. 올릴 때는 `GSCODE_CI_TEST_DOCKER=1`로 테스트를 돌려 템플릿에서 오탐이 없는지 봅니다.
 - ktlint는 `KTLINT_VERSION`(템플릿 `build.gradle.kts`의 `ktlint { version }`과 같은 값)의 CLI jar를 Jenkins `Dockerfile`이 SHA-256을 확인해 받습니다. 템플릿의 ktlint 버전을 바꾸면 세 곳(`lib.sh`, `Dockerfile`의 주소·해시, `lint-config.sha256`)을 함께 고칩니다. 테스트가 버전이 어긋나면 실패합니다.

@@ -148,6 +148,6 @@ class ServiceOwnerService(
 
     private companion object {
         /** 담당 변경을 받는 가동 상태(기능 명세서 0.1) */
-        val CHANGEABLE = setOf(AppStatus.DEVELOPING, AppStatus.OPERATING)
+        val CHANGEABLE = setOf(AppStatus.DEVELOPING, AppStatus.OPERATING, AppStatus.STOPPED)
     }
 }

@@ -25,11 +25,13 @@ class SchemaTest(
 
         assertEquals(
             listOf(
+                "access_collection_sample",
                 "agent_client_connection",
                 "app",
                 "app_daily_access",
                 "app_data_source",
                 "app_database",
+                "app_db_recovery",
                 "app_favorite",
                 "app_health",
                 "app_rollback",

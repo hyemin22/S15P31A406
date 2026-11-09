@@ -50,9 +50,20 @@ class AppHealthService(
         success: Boolean,
         at: OffsetDateTime,
     ) {
-        val app = appRepository.findById(target.appId).orElse(null) ?: return
-        val alert =
-            lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at, notify = !target.operationInProgress) ?: return
+        // 중단·재시작 실패와 같은 앱 잠금을 잡고 재확인하여 늦게 끝난 검사가 지운 헬스를 되살리지 않게 한다.
+        // 다른 작업(배포 플랫폼의 승인·DB 전환 등)이 앱 행을 잡고 있으면 기다리지 않고 이번 결과를 버린다. 기다리면 검사 스레드와
+        // DB 연결이 함께 묶여 다른 앱의 검사까지 밀린다. 다음 주기(1분)에 다시 검사한다(S15P31A406-525).
+        val locked =
+            entityManager
+                .createNativeQuery("SELECT app_id FROM app WHERE app_id = :appId FOR UPDATE SKIP LOCKED")
+                .setParameter("appId", target.appId)
+                .resultList
+        if (locked.isEmpty()) return
+        val app = entityManager.find(App::class.java, target.appId) ?: return
+        if (appHealthRepository.isHealthChecked(target.appId) != true) return
+        val health = lockOrCreate(target.appId, target.env, at) { app }
+        if (at.isBefore(health.changedAt)) return
+        val alert = health.recordCheck(success, at, notify = !target.operationInProgress) ?: return
         // 확인용(DEV) 주소는 만드는 중인 화면이라 외부로 보내지 않고 플랫폼 알림만 남깁니다(S15P31A406-444).
         if (target.env == AppEnv.PROD) {
             notificationSender.send(message(app, target, alert, at), recipients(app, target.env))

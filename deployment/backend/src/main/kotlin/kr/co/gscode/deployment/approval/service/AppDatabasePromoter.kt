@@ -87,6 +87,9 @@ class AppDatabasePromoter(
     private val dataLakeService: DataLakeService,
     private val approvalPublisher: ApprovalPublisher,
 ) {
+    private val active =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<Long>()
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
         Executors.newFixedThreadPool(WORKERS) { Thread(it, "publish-promotion").apply { isDaemon = true } }
@@ -214,7 +217,7 @@ class AppDatabasePromoter(
                 true
             }
         if (unlocked == null) {
-            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 배포 플랫폼을 다시 띄우면 다시 풉니다. publishRequestId={}", publishRequestId)
+            log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도합니다. publishRequestId={}", publishRequestId)
             return
         }
         val testDatabase =
@@ -245,6 +248,13 @@ class AppDatabasePromoter(
         if (!appDatabaseService.isEnabled) return
         publishRequestRepository.findIdsByStatus(PublishRequestStatus.PROMOTING).filterNot(approvalPublisher::owns).forEach { id ->
             dispatch { runSafely(id) { resume(id) } }
+        }
+    }
+
+    /** 주소 전환 뒤 잠금 해제가 실패한 작업은 서버 재시작 없이도 이어서 마무리한다. */
+    fun retryPendingUnlocks() {
+        publishRequestRepository.findIdsByStatus(PublishRequestStatus.PROMOTING).forEach { id ->
+            if (load(id)?.step == PromotionStep.UNLOCK_WRITES) dispatch { runSafely(id) { switchRoute(id) } }
         }
     }
 
@@ -349,7 +359,7 @@ class AppDatabasePromoter(
             ?.let { quietly("새 공개 DB 지우기", publishRequestId) { appDatabaseService.discard(it.id) } }
         if (appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD) != null) {
             val unlocked = retry("쓰기 잠금 해제", publishRequestId) { appDatabaseService.unlockWrites(target.appId) }
-            if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 관리자가 직접 풀어야 합니다. projectId={}", target.appId)
+            if (unlocked == null) log.error("공개 DB 쓰기 잠금을 풀지 못했습니다. 자동 복구 주기에 다시 시도하며 관리자에게 알립니다. projectId={}", target.appId)
         }
         transactionTemplate.executeWithoutResult {
             appRepository.findByIdForUpdate(target.appId)
@@ -477,11 +487,14 @@ class AppDatabasePromoter(
         publishRequestId: Long,
         block: () -> Unit,
     ) {
+        if (!active.add(publishRequestId)) return
         try {
             block()
         } catch (e: Exception) {
             log.error("공개 승인 전환이 예기치 않게 실패했습니다. publishRequestId={}", publishRequestId, e)
             runCatching { fail(publishRequestId, MESSAGE_UNEXPECTED) }
+        } finally {
+            active.remove(publishRequestId)
         }
     }
 

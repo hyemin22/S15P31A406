@@ -489,7 +489,8 @@ onBeforeUnmount(() => uninstallEmbedFrame?.())
             <x-box title="이관 · 삭제" contents-gap="medium">
               <p class="x-fc--secondary">
                 이관은 GitLab 저장소만 그대로 두고 새 이름 · 서비스 주소 · 배포 방식의 프로젝트로
-                옮깁니다. 삭제는 실행 중인 앱, 화면 파일, 저장소까지 지우며 되돌릴 수 없습니다.
+                옮기며, 앱 DB 데이터는 옮기지 않고 지웁니다. 삭제는 실행 중인 앱, 화면 파일,
+                저장소까지 지우며 되돌릴 수 없습니다.
               </p>
               <x-divider />
               <div class="app-detail__actions app-detail__actions--end">

@@ -201,7 +201,7 @@ describe('ServiceListView', () => {
     expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('자동 정리가 멈춰도 화면에는 따로 안내하지 않는다', async () => {
+  it('수집 점검 실패로 자동 중단을 보류하면 화면에 원인을 보여준다', async () => {
     vi.mocked(getOverviewSummary).mockResolvedValue({
       ...SUMMARY,
       lifecycleHalted: { halted: true, gapDates: ['2026-10-01'] },
@@ -209,7 +209,8 @@ describe('ServiceListView', () => {
 
     const { wrapper } = await mountView()
 
-    expect(wrapper.text()).not.toContain('자동 정리')
+    expect(wrapper.text()).toContain('자동 중단을 보류')
+    expect(wrapper.text()).toContain('2026-10-01')
   })
 
   it('목록 행에 상태 배지와 환경별 헬스·CPU·메모리, 담당자를 보여준다', async () => {
@@ -217,8 +218,7 @@ describe('ServiceListView', () => {
 
     const row = wrapper.findAll('tbody tr')[0]
     expect(row?.text()).toContain('데이터 API')
-    expect(row?.text()).toContain('프론트엔드 + 백엔드')
-    expect(row?.text()).not.toContain('프론트엔드 + 백엔드 + DB')
+    expect(row?.text()).toContain('풀스택 앱')
     expect(row?.text()).toContain('운영 중')
     expect(row?.text()).toContain('심사 중')
     expect(row?.text()).not.toContain('D-1')
@@ -229,15 +229,20 @@ describe('ServiceListView', () => {
     expect(row?.text()).toContain('박민수')
   })
 
-  it('앱 DB를 쓰는 FE_BE 앱은 서비스 유형을 프론트엔드 + 백엔드 + DB로 보여준다', async () => {
+  it('서비스 유형은 DB 사용과 지난 값에 상관없이 정적 앱·풀스택 앱 둘로만 보여준다', async () => {
     vi.mocked(getServiceList).mockResolvedValue({
-      items: [{ ...DATA_API, usesAppDatabase: true }],
+      items: [
+        { ...DATA_API, usesAppDatabase: true },
+        { ...DATA_API, projectId: 91, type: 'FE_BE_DB' },
+        { ...DATA_API, projectId: 92, type: 'FE_ONLY' },
+      ],
       page: 1,
-      totalCount: 1,
+      totalCount: 3,
     })
     const { wrapper } = await mountView()
 
-    expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('프론트엔드 + 백엔드 + DB')
+    const types = wrapper.findAll('tbody tr').map((row) => row.findAll('td')[1]?.text())
+    expect(types).toEqual(['풀스택 앱', '풀스택 앱', '정적 앱'])
   })
 
   it('정적 앱은 CPU·메모리 없이 해당 없음으로, 퇴사한 담당자는 배지로 보여준다', async () => {
@@ -359,15 +364,15 @@ describe('ServiceListView', () => {
     expect(card(wrapper, '가동')?.attributes('aria-pressed')).toBe('true')
   }, 15_000)
 
-  it('앱 타입을 여러 개 고르고 검색하면 그 타입들로 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
+  it('앱 타입을 고르고 검색하면 지난 값까지 넓혀 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
     const { wrapper, router } = await mountView()
 
-    await checkOption(wrapper, '앱 타입', ['프론트엔드 + 백엔드', '프론트엔드 + 백엔드 + DB'])
+    await checkOption(wrapper, '앱 타입', ['정적 앱', '풀스택 앱'])
     await submit(wrapper)
 
-    expect(router.currentRoute.value.query).toEqual({ type: 'FE_BE,FE_BE_DB' })
+    expect(router.currentRoute.value.query).toEqual({ type: 'STATIC_WEBSITE,FE_BE' })
     expect(getServiceList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ types: ['FE_BE', 'FE_BE_DB'] }),
+      expect.objectContaining({ types: ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB'] }),
     )
     // 삭제(DISPOSED)된 앱은 상태 필터에서도 고를 수 없습니다.
     await checkOption(wrapper, '상태', [])

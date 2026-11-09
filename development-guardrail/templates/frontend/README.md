@@ -1,6 +1,6 @@
 # GSCode 앱
 
-GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱입니다. 화면은 Vue로 빌드한 정적 파일이며, 배포하면 S3에 올라가 CloudFront로 제공됩니다.
+GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱입니다. 화면은 Vue로 빌드한 정적 파일이며, 배포하면 S3에 올라가 GSCode 플랫폼이 제공합니다.
 
 | 경로 | 내용 |
 | --- | --- |
@@ -27,7 +27,10 @@ cd frontend
 npm run lint
 npx vitest run
 npm run build
+npx playwright test   # E2E: 빌드한 화면을 PC의 Edge로 확인합니다
 ```
+
+E2E 테스트는 `frontend/e2e/`에 있습니다. 백엔드 없이 빌드 결과(`dist`)를 띄워 확인하고, 화면이 부르는 API의 응답은 테스트에서 `page.route`로 정합니다. 배포 검사(CI)도 같은 테스트를 실행하므로 `@playwright/test` 버전은 바꾸지 않습니다.
 
 ## 바꾸지 않는 것
 

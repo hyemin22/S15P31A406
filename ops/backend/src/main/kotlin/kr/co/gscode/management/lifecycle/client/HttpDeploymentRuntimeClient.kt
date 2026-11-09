@@ -191,6 +191,24 @@ class HttpDeploymentRuntimeClient(
             .toBodilessEntity()
     }
 
+    override fun precheckStop(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        try {
+            restClient
+                .post()
+                .uri("/internal/v1/projects/{projectId}/stop-precheck", projectId)
+                .header("X-Operation-Id", operationId.toString())
+                .retrieve()
+                .toBodilessEntity()
+        } catch (e: HttpClientErrorException.Conflict) {
+            val error = runCatching { e.getResponseBodyAs(JsonNode::class.java) }.getOrNull()?.path("error") ?: throw e
+            if (error.path("code").text() != REJECTED_BACKUP_TARGET_CODE) throw e
+            throw DeploymentRejectedException(error.path("message").text() ?: "중단 백업이 공개 주소가 쓰는 DB를 담지 못합니다")
+        }
+    }
+
     override fun quiesceApp(
         projectId: Long,
         operationId: Long,
@@ -266,5 +284,6 @@ class HttpDeploymentRuntimeClient(
         val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
         val READ_TIMEOUT: Duration = Duration.ofSeconds(30)
         const val PENDING_CODE = "ERR-SVC-05"
+        const val REJECTED_BACKUP_TARGET_CODE = "ERR-ADB-15"
     }
 }

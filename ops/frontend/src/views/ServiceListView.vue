@@ -28,8 +28,8 @@ import {
   HEALTH_INFO,
   OPERATION_LABEL,
   STATUS_INFO,
+  TYPE_FILTER,
   TYPE_LABEL,
-  serviceTypeLabel,
 } from '@/components/common/serviceLabels'
 
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
@@ -45,7 +45,8 @@ const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIV
 // 상태 필터에서 고를 수 있는 상태. 삭제(DISPOSED)된 앱은 할 수 있는 동작이 없어 목록에 보이지 않습니다(알림 링크로 상세만 엶).
 // 이전 보관(ARCHIVED) 앱은 중단으로 보여 주고, 중단을 고르면 서버가 함께 조회합니다(OPS-01).
 const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED']
-const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
+// 앱 타입 필터는 정적 앱·풀스택 앱 둘이고, 조회할 때 지난 값까지 넓힙니다([TYPE_FILTER], S15P31A406-524).
+const APP_TYPES = Object.keys(TYPE_FILTER) as (keyof typeof TYPE_FILTER)[]
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·헬스·정리 단계 쿼리만 씁니다(기능 명세서 9.1.1).
@@ -238,7 +239,11 @@ async function loadList() {
       cleanupItems.value = result.items
       totalCount.value = result.totalCount
     } else {
-      const result = await getServiceList(listQuery.value)
+      const query = listQuery.value
+      const result = await getServiceList({
+        ...query,
+        types: query.types.flatMap((type) => TYPE_FILTER[type as keyof typeof TYPE_FILTER]),
+      })
       if (seq !== listSeq) return
       items.value = result.items
       totalCount.value = result.totalCount
@@ -328,6 +333,17 @@ function onRowClick(row: { projectId: number }) {
   </PageHeader>
 
   <p v-if="summaryError" class="x-fc--error" role="alert">{{ summaryError }}</p>
+
+  <p
+    v-if="summary && summary.lifecycleHalted?.halted !== false"
+    class="x-fc--warning"
+    role="status"
+  >
+    접속 수집 상태를 확인하지 못해 중단 예고·자동 중단을 보류하고 있습니다.
+    <span v-if="summary?.lifecycleHalted?.gapDates?.length"
+      >점검 필요일: {{ summary.lifecycleHalted.gapDates.join(', ') }}</span
+    >
+  </p>
 
   <KpiStrip v-if="summary">
     <KpiItem
@@ -452,9 +468,7 @@ function onRowClick(row: { projectId: number }) {
               {{ row.name }}
             </RouterLink>
           </template>
-          <template #cell-type="{ row }">{{
-            serviceTypeLabel(row.type as AppType, row.usesAppDatabase as boolean)
-          }}</template>
+          <template #cell-type="{ row }">{{ TYPE_LABEL[row.type as AppType] }}</template>
           <template #cell-status="{ row }">
             <x-box auto-layout="row" justify="center" wrap contents-gap="xsmall">
               <StatusBadge :tone="STATUS_INFO[row.status as AppStatus].tone">

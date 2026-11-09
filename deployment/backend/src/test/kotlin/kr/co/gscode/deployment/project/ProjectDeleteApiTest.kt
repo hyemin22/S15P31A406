@@ -1,16 +1,13 @@
 package kr.co.gscode.deployment.project
 
 import kr.co.gscode.common.auth.TestPlatformJwts
-import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.deployment.IntegrationTest
-import kr.co.gscode.deployment.appdb.AppDbProperties
-import kr.co.gscode.deployment.appdb.AppPurgeResources
+import kr.co.gscode.deployment.appdb.FakeAppPurgeConfiguration
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.staticfile.FakeStaticFileStore
-import kr.co.gscode.deployment.staticfile.StaticFileProperties
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -19,7 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.context.annotation.Primary
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -38,7 +34,6 @@ import software.amazon.awssdk.services.ecr.model.DescribeRepositoriesResponse
 import software.amazon.awssdk.services.ecr.model.EcrException
 import software.amazon.awssdk.services.ecr.model.Repository
 import software.amazon.awssdk.services.ecr.model.RepositoryNotFoundException
-import tools.jackson.databind.json.JsonMapper
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -100,7 +95,8 @@ class ProjectDeleteApiTest(
         argoCd.reset()
         staticFiles.reset()
         gitLab.reset()
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        jdbcTemplate.execute("TRUNCATE lifecycle_event")
+        listOf("app_db_recovery", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test
@@ -159,18 +155,28 @@ class ProjectDeleteApiTest(
     }
 
     @Test
-    fun `승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07로 거절하고 아무것도 지우지 않는다`() {
+    fun `승인 대기 요청은 취소하고 전용 리소스를 삭제하며 감사 이력을 보존한다`() {
         jdbcTemplate.update(
             "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) VALUES (?, ?, 'registry/apps/x@sha256:1', '변경')",
             projectId,
             ownerId,
         )
 
-        delete(ownerId).andExpect { error(409, "ERR-PROJ-07") }
+        delete(ownerId).andExpect { status { isNoContent() } }
 
-        assertEquals("OPERATING", appStatus())
-        assertEquals(0, manifests.commits.size)
-        assertEquals(emptyList(), staticFiles.deleted)
+        assertEquals("DISPOSED", appStatus())
+        assertEquals(
+            "CANCELED",
+            jdbcTemplate.queryForObject("SELECT status::text FROM publish_request WHERE app_id=?", String::class.java, projectId),
+        )
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM lifecycle_event WHERE app_id=? AND event_type='PURGED'",
+                Int::class.java,
+                projectId,
+            ),
+        )
     }
 
     @Test
@@ -325,28 +331,11 @@ class ProjectDeleteApiTest(
         override fun close() = Unit
     }
 
-    /**
-     * 운영처럼 레지스트리를 ECR로 두고(@TestPropertySource), ECR 호출만 가짜로 바꾼다.
-     * 레지스트리의 `@Value`는 필드에도 붙어 생성 뒤 설정값으로 다시 주입되므로, 생성자 인자가 아니라 설정값으로 넣는다.
-     */
+    /** 운영처럼 레지스트리를 ECR로 두고(@TestPropertySource), 공용 가짜 정리 자원([FakeAppPurgeConfiguration])이 이 가짜 ECR을 부르게 한다. */
     @TestConfiguration(proxyBeanMethods = false)
     class FakeEcrConfiguration {
         @Bean
         fun fakeEcr() = FakeEcr()
-
-        @Bean
-        @Primary
-        fun fakeEcrPurgeResources(
-            properties: AppDbProperties,
-            jdbc: JdbcTemplate,
-            json: JsonMapper,
-            staticFiles: StaticFileProperties,
-            guides: RuleStorageProperties,
-            fakeEcr: FakeEcr,
-        ): AppPurgeResources =
-            object : AppPurgeResources(properties, jdbc, json, staticFiles, guides, REGISTRY) {
-                override val ecr: EcrClient = fakeEcr
-            }
     }
 
     private companion object {

@@ -27,6 +27,7 @@ import org.springframework.context.annotation.Import
 @AutoConfigureMockMvc
 @Import(
     TestcontainersConfiguration::class,
+    kr.co.gscode.deployment.appdb.FakeAppPurgeConfiguration::class,
     TestJwtConfiguration::class,
     FakeGitLabConfiguration::class,
     FakeJenkinsConfiguration::class,

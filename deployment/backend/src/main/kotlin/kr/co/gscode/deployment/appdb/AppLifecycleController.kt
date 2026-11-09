@@ -20,6 +20,14 @@ import org.springframework.web.bind.annotation.RestController
 class AppLifecycleController(
     private val lifecycle: AppLifecycleService,
 ) {
+    /** 중단 사전 점검. 실행을 멈추기 전에 중단 백업이 공개 주소가 쓰는 DB를 담는지 본다. 아무것도 바꾸지 않는다. */
+    @PostMapping("/stop-precheck")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun precheckStop(
+        @PathVariable projectId: Long,
+        @RequestHeader("X-Operation-Id") operationId: Long,
+    ) = lifecycle.precheckStop(projectId, operationId)
+
     /** 실제 실행 정지와 쓰기 차단 확인. 아직 반영되지 않았으면 재시도한다. */
     @PostMapping("/quiesce")
     @ResponseStatus(HttpStatus.NO_CONTENT)

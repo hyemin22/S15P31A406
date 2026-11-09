@@ -141,7 +141,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
 
     @Test
     fun `이전 담당자가 퇴사했으면 새 담당자에게만 알리고 관리자에게 돌리지 않는다`() {
-        val appId = insertApp(owner = retiredId)
+        val appId = insertApp(owner = retiredId, status = "STOPPED")
 
         changeOwner(appId, newOwnerId).andExpect { status { isOk() } }
 
@@ -170,7 +170,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `중지 이후이거나 진행 중 작업이 있으면 409다`() {
+    fun `중단 앱의 담당자를 바꿀 수 있지만 진행 중에는 거절한다`() {
         val stopped = insertApp(status = "STOPPED")
         val stopping = insertApp(domain = "stopping")
         jdbcTemplate.update(
@@ -179,13 +179,13 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
             adminId,
         )
 
-        listOf(stopped, stopping).forEach { appId ->
+        changeOwner(stopped, newOwnerId).andExpect { status { isOk() } }
+        listOf(stopping).forEach { appId ->
             changeOwner(appId, newOwnerId).andExpect {
                 status { isConflict() }
                 jsonPath("$.error.code") { value("ERR-SVC-01") }
             }
         }
-        assertEquals(emptyList<String?>(), notifications())
     }
 
     @Test

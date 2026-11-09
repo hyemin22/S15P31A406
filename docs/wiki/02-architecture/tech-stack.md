@@ -60,7 +60,8 @@
 | --- | --- | --- |
 | Frontend 단위 테스트 | Vitest, @vue/test-utils (jsdom) | 컴포넌트·로직 테스트 |
 | Backend 테스트 | JUnit 5 (kotlin-test-junit5), Spring Boot Test | 단위·통합 테스트 |
-| Backend 통합 테스트 DB | Testcontainers (PostgreSQL) | 실제 PostgreSQL 16 컨테이너로 통합 테스트 |
+| Backend 통합 테스트 DB | Testcontainers (PostgreSQL) | 실제 PostgreSQL 16 컨테이너로 통합 테스트. 표준 템플릿 앱의 표준 파이프라인은 사용자 코드에 Docker를 주지 않아 건너뜁니다([ADR 0052](adr/0052-template-e2e-playwright.md)) |
+| Frontend E2E 테스트 | Playwright (`@playwright/test`) | 표준 템플릿 앱의 화면 흐름 확인. PC는 설치된 Edge, 표준 파이프라인은 Playwright 이미지의 Chromium([ADR 0052](adr/0052-template-e2e-playwright.md)) |
 
 ## 개발 환경
 
@@ -75,6 +76,7 @@
 
 운영 관리 모듈(`ops/`)을 만들면서 아래 버전으로 시작했습니다. 다른 모듈도 같은 버전을 쓰는 것을 기본으로 하며, 배포 플랫폼(`deployment/`)도 같은 버전을 씁니다.
 설치 방법과 라이브러리별 잠긴 버전은 [개발 환경](../03-conventions/dev-environment.md)을 참고합니다.
+표준 템플릿(`development-guardrail/templates/`)도 아래 주요 버전을 따르지만, 라이브러리의 패치 버전은 다를 수 있습니다(예: 템플릿 백엔드는 Spring Boot 4.1.2). 버전은 보안 수정처럼 이유가 있을 때만 올립니다.
 
 | 항목 | 버전 |
 | --- | --- |

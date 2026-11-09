@@ -104,8 +104,8 @@ function Get-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [s
   return @{ changes = $changes; next = $next; clients = $Clients; root = [IO.Path]::GetFullPath($InstallRoot); fingerprint = $fingerprint -join ':' }
 }
 
-function Write-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [string]$Clients, [string]$Path) {
-  $plan = Get-GSCodeSetupConnection $SourceRoot $InstallRoot $Clients
+function Write-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [string]$Clients, [string]$Path, $Plan = $null) {
+  if ($null -eq $Plan) { $Plan = Get-GSCodeSetupConnection $SourceRoot $InstallRoot $Clients }
   Write-GSCodeJson ($Path + '.json') $plan
   [IO.File]::WriteAllLines($Path, @('[connection]', ('required=' + [int]($plan.changes.Count -gt 0)), ('previous=' + ($plan.changes -join ' / ')), ('next=' + ([Uri]$plan.next).GetLeftPart([UriPartial]::Authority))), [Text.Encoding]::Unicode)
 }

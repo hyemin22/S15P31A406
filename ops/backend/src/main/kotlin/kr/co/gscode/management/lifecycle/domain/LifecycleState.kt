@@ -97,9 +97,9 @@ data class LifecycleState(
                 if (nextStageOn?.isAfter(today) !=
                     false
                 ) {
-                    listOf(AppAction.RESTART, AppAction.DELETE)
+                    listOf(AppAction.RESTART, AppAction.DELETE, AppAction.CHANGE_OWNER)
                 } else {
-                    listOf(AppAction.DELETE)
+                    listOf(AppAction.DELETE, AppAction.CHANGE_OWNER)
                 }
             // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없다. 중단 앱처럼 영구 삭제만 할 수 있다(LC-03).
             AppStatus.ARCHIVED -> listOf(AppAction.DELETE)
