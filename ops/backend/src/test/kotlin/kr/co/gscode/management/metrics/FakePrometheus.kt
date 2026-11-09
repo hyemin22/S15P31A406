@@ -74,6 +74,10 @@ object FakePrometheus {
     fun podMatrix(series: Map<String, List<Pair<Long, String>>>): String =
         response(series.map { (pod, values) -> series("""{"pod":"$pod"}""", values) })
 
+    /** 요청 지표처럼 `status`·`uri` 라벨이 붙은 시계열들의 범위 질의 응답입니다. 키는 (상태 코드, 주소)입니다. */
+    fun statusMatrix(series: Map<Pair<String, String>, List<Pair<Long, String>>>): String =
+        response(series.map { (key, values) -> series("""{"status":"${key.first}","uri":"${key.second}"}""", values) })
+
     private fun series(
         metric: String,
         values: List<Pair<Long, String>>,
