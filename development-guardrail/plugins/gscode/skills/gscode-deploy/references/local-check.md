@@ -8,33 +8,33 @@
 
 앱에 DB 마이그레이션·초기화 코드가 있으면 [로컬 시드와 공통 마이그레이션 분리](../../gscode-plan/references/local-database.md#같은-구조-별도-데이터)를 읽고 변경한 SQL·초기화·빌드 리소스도 확인한다. DB 파일이 Git에 없다는 이유만으로 로컬 가상 데이터가 배포에 없다고 판정하지 않는다. 단순 문자열 검출로 모든 데이터 입력을 금지하지 않고 요구사항상 필요한 기준 데이터인지 확인한다.
 
-기본은 PC의 Node.js·npm과 JDK로 직접 검사·실행하는 방식이다. 앱의 `.nvmrc`와 Gradle toolchain에 맞는 버전을 확인하고 기존 설치를 재사용한다(현재 표준 템플릿은 Node.js 24·JDK 21). 프론트엔드는 Node.js 개발 서버, fullstack 백엔드는 JDK·Gradle Wrapper를 사용한다. 화면·백엔드 실행과 가능한 코드 검사는 로컬에서 수행하며, DB 연결 미준비로 확인할 수 없는 동작만 확인용 앱 검증으로 남긴다.
+기본 실행 환경은 Docker Desktop의 WSL2 Linux 엔진이다. 앱별 Compose 또는 기존 로컬 실행 구성을 확인하고 Node.js 24·JDK 21·PostgreSQL 16 등 템플릿의 버전에 맞는 컨테이너에서 실행한다. 로컬 가상 샘플데이터로 주요 기능을 직접 시연한 뒤 아래 검사 명령을 실행한다. 호스트에 Node.js·JDK를 추가 설치하도록 요구하지 않는다.
 
 ### Docker와 로컬 DB 의존성 확인
 
-사용자 앱의 개발·배포 동의는 로컬 Docker 사용 동의가 아니다. Docker Desktop·엔진·컨테이너·Compose·Testcontainers를 설치·기동·재기동·복구·재시도하지 않는다. Docker를 별도로 명시적으로 요청한 경우에만 해당 범위에서 다룬다.
+개발·검사·배포 요청 범위에서 해당 앱의 로컬 컨테이너를 실행한다. 먼저 실제 Compose 파일과 서비스·볼륨·포트를 읽고 로컬 WSL2 Linux 엔진인지 확인한다. 실행 구성이 없으면 승인된 기능에 필요한 로컬 개발 구성을 준비하고 실행 명령을 README에 남긴다. 템플릿에 Compose가 이미 있다고 가정하거나 서비스 이름을 지어내지 않는다. 원격 context·공유 리소스·Docker 보안 설정은 변경하지 않는다.
 
-명령 실행 전 스크립트·Gradle 작업·테스트가 Docker나 로컬 DB를 필요로 하는지 읽어 확인한다. Docker 의존 검사는 로컬에서 실행하지 않고 미실행·차단과 이유를 기록한다. 이미 분리된 Docker 비의존 단위 검사와 빌드는 실행할 수 있다. 검사를 분리한다는 이유로 테스트 삭제·skip 추가·단언·검사 설정 변경·`-x test` 등을 사용하지 않는다. 앱의 저장 방식도 임시 메모리·브라우저 저장으로 바꾸지 않는다.
+명령 실행 전 스크립트·Gradle 작업·테스트의 실행 환경을 읽는다. 아래 명령은 컨테이너 안 작업 명령이며, 실제 서비스와 작업 폴더에 맞춰 Compose exec 또는 run으로 실행한다. Docker API가 필요한 Testcontainers는 로컬 Docker 엔진을 사용하는 별도 테스트 실행 경로를 확인·준비한다. 앱 런타임과 테스트 실행 리소스·DB를 분리하고 테스트 정리가 개발 DB에 적용되지 않게 한다. 실제 권한·엔진 문제로 실행하지 못하면 해당 범위를 미확인으로 알린다. 테스트 삭제·skip 추가·단언 약화·-x test로 우회하지 않는다.
 
-Zonky Embedded PostgreSQL을 사용하는 앱은 [로컬 개발용 DB와 배포용 DB](../../gscode-plan/references/local-database.md)에 따라 실제 PostgreSQL 16과 영속 개발 경로를 확인한다. 준비된 Docker 비의존 DB 테스트·로컬 저장 검증은 실행할 수 있다. DB 의존성만으로 검사를 생략하지 않는다. 테스트 정리·Gradle clean·앱 종료가 사용자의 개발 DB를 지우지 않는지 확인하고, 배포 전에 로컬 DB 파일·설정·바이너리·로컬 자동 기동의 제외 여부를 확인한다.
+DB가 있는 앱은 [로컬 개발용 DB와 배포용 DB](../../gscode-plan/references/local-database.md)에 따라 앱별 PostgreSQL 16 볼륨과 로컬 샘플 시드를 준비한다. 브라우저가 실제 로컬 API·DB로 조회·입력·저장하는지 확인하고, 새로고침·컨테이너 재시작 후 보존·필요한 중복 차단을 검증한다. 볼륨 삭제나 기존 개발 데이터 초기화로 환경 오류를 덮지 않는다.
 
-기존 테스트가 Docker 부재 시 스스로 건너뛰도록 되어 있더라도 해당 결과를 DB 검증 통과로 기록하지 않는다. 코드·단언 실패와 Docker·DB 환경 미준비를 실제 오류로 구분한다. 환경 미준비만 남으면 기존 배포 동의 범위에서 플랫폼 CI/CD로 진행하고, 실제 저장·새로고침 후 보존·예약 중복 차단은 성공한 확인용 앱 주소에서 확인한다. 확인용에서 검증해도 로컬 차단 기록은 유지한다.
+테스트가 환경 미준비로 스스로 건너뛰면 해당 범위를 검증 통과로 기록하지 않는다. 컨테이너 로그와 연결·포트·이미지 상태로 실제 원인을 확인한다. 로컬에서 구현 가능한 범위를 먼저 검증하고, 끝내 차단된 동작은 원인과 함께 알린다. 확인용 환경의 실제 데이터·인증·권한 검증 결과도 별도로 기록한다.
 
 저장소 루트에서 시작한다. `frontend/`, `backend/`의 위치는 표준 템플릿을 따른다. 오래 걸리는 명령(의존성 설치, Gradle)은 시간 제한을 10분 이상으로 두고 실행한다.
 
-먼저 `frontend/package.json`의 `scripts`에 `gscode:check`가 있으면 내용을 읽는다. Docker 자동 실행이나 준비되지 않은 DB 의존 검사가 없으면 저장소 루트나 `frontend/`에서 `npm run gscode:check`를 실행한다. 실행 불가능한 의존 검사가 섞여 있으면 묶음 명령은 실행하지 않고 아래의 가능한 독립 명령만 실행하며 나머지는 미실행으로 기록한다. 준비된 Zonky 기반 검사를 차단하지 않으며 스크립트를 고쳐 통과시키지 않는다. 아래 순서는 묶음 명령이 없을 때도 쓴다.
+먼저 `frontend/package.json`의 scripts에 `gscode:check`가 있으면 내용을 읽고 필요한 서비스와 DB를 준비한 뒤 컨테이너에서 실행한다. 실행 불가능한 환경 의존 항목이 섞여 있으면 가능한 독립 명령을 수행하고 나머지를 미확인으로 기록한다. 설정이나 스크립트를 고쳐 통과시키지 않는다. 아래 순서는 묶음 명령이 없을 때도 쓴다.
 
 | 순서 | 대상 | 명령 (작업 폴더) | CI 단계 |
 | --- | --- | --- | --- |
 | 1 | 모든 앱 | `npm ci --no-audit --no-fund` (`frontend/`) — [의존성 설치 조건](#2-의존성-설치-조건)에 해당할 때만 | Build |
 | 2 | 모든 앱 | `npx --no-install vue-tsc --build` (`frontend/`) | Build |
 | 3 | 모든 앱 | `npx --no-install vite build` (`frontend/`) 후 `frontend/dist/index.html`이 있는지 확인 | Build |
-| 4 | `fullstack`만 | 기본은 Windows `.\gradlew.bat bootJar`, 그 밖 `./gradlew bootJar` (`backend/`). Docker 비의존 검사임을 확인한 경우에만 `.\gradlew.bat test` 또는 `./gradlew test`. 별도로 Docker 사용을 요청받고 실행 조건을 확인한 경우에는 기존 `.\gradlew.bat bootJar test`·`./gradlew bootJar test`를 사용한다 | Build, Test |
+| 4 | `fullstack`만 | `./gradlew bootJar`와 `./gradlew test` (`backend/`, JDK 개발 컨테이너). 테스트에 필요한 DB·Docker API 조건을 확인하고 모두 준비된 기존 실행 경로에서는 `./gradlew bootJar test`를 쓴다 | Build, Test |
 | 5 | 모든 앱 | `npx --no-install vitest run` (`frontend/`) | Test |
-| 6 | `frontend/package.json`에 `@playwright/test`가 있는 앱 | `npx --no-install playwright test --forbid-only` (`frontend/`). 3번이 만든 `frontend/dist`를 띄워 PC에 설치된 Edge로 확인한다 | Test |
+| 6 | `frontend/package.json`에 `@playwright/test`가 있는 앱 | `npx --no-install playwright test --forbid-only` (`frontend/`). 템플릿의 Edge 설정을 유지하며 준비된 호스트 Edge 또는 버전이 맞는 브라우저 검사 컨테이너에서 실행한다 | Test |
 
 - 앞 순서가 실패해도 4~6번(테스트)은 함께 돌려 결과를 한꺼번에 보여 준다. 1~3번이 실패하면 뒤 순서는 돌리지 않는다.
-- 6번(E2E)은 Docker와 백엔드·DB 없이 돈다. API 응답은 테스트가 `page.route`로 정하므로, 실제 저장·보존은 확인용 주소에서 확인한다. 브라우저를 내려받지(`npx playwright install`) 않는다. Edge가 없거나 실행되지 않으면 E2E는 로컬 미실행으로 기록하고 CI 결과를 따른다. `@playwright/test`의 버전은 CI의 브라우저 이미지와 같아야 하므로 바꾸지 않는다.
+- 6번(E2E)의 API 응답은 테스트가 `page.route`로 정한다. 이 테스트 외에 실행 중인 로컬 앱의 샘플데이터 조회·저장·보존을 직접 확인한다. 템플릿의 `@playwright/test` 버전·설정은 유지한다. 기본 Edge 설정과 맞는 실행 환경을 사용하고, 컨테이너에 브라우저가 없으면 호환되는 검사 이미지와 실행 경로부터 확인한다. 표준 파이프라인의 Playwright 이미지에 포함된 Chromium을 쓸 때는 CI=true를 전달해 기존 설정의 CI 경로로 실행한다. 호스트 브라우저 자동 설치나 검사를 약화하는 설정 변경으로 우회하지 않는다.
 - Lint(`npm run lint`)는 실행하지 않는다. 템플릿의 lint 명령은 `--fix`로 파일을 고치기 때문이다. 사용자가 원하면 동의를 받고 실행하며, 바뀐 파일을 보여 준다. CI의 Lint 단계는 파일을 고치지 않고 검사만 한다.
 - `frontend/dist/`, `backend/build/`처럼 검사가 만든 결과물은 commit 대상이 아니다(템플릿의 `.gitignore`가 뺀다). `.gitignore`를 고치지 않는다.
 - 검사 명령, 검사 설정, 테스트 파일을 바꿔서 통과시키지 않는다([로컬 검사](../SKILL.md#32-로컬-검사-질문-없음)).
@@ -56,17 +56,17 @@ Zonky Embedded PostgreSQL을 사용하는 앱은 [로컬 개발용 DB와 배포�
 | --- | --- |
 | Verify | 저장소 루트의 `gscode.yaml`이 있는지, `type`이 앱 형태와 대응하는지([프로젝트 찾기](../SKILL.md#2-프로젝트-찾기-질문-없음)), `frontend/package.json`·`frontend/package-lock.json`이 commit돼 있는지, `fullstack`이면 `backend/`의 Gradle Wrapper(`gradlew`, `gradle/wrapper/`)와 `settings.gradle.kts`·`build.gradle.kts`가 commit돼 있는지 `git ls-files`로 본다. 그 밖의 구조 검사는 로컬에서 재현하지 않는다 |
 | Build | [실행 순서](#1-실행-순서)의 1~3번, `fullstack`이면 `bootJar` |
-| Test | [실행 순서](#1-실행-순서)의 환경 의존성 확인을 먼저 수행한 뒤 가능한 4번(`test`), 5번, 6번(E2E)만 실행한다. Docker 의존 검사는 로컬 미실행으로 남긴다. CI가 E2E 버전 불일치로 실패하면 `frontend/package.json`의 `@playwright/test`를 템플릿 버전으로 되돌린다 |
+| Test | 위 실행 순서의 환경 의존성을 확인한 뒤 개발 컨테이너에서 4번(`test`), 5번, 6번(E2E)을 수행한다. CI가 E2E 버전 불일치로 실패하면 `frontend/package.json`의 `@playwright/test`를 템플릿 버전으로 되돌린다 |
 | Lint | `npx --no-install oxlint`와 `npx --no-install eslint .`(`frontend/`)를 `--fix` 없이 돌린다. 백엔드 ktlint는 재현하지 않고 `get_failure_reason`의 위치와 규칙으로 고친다. Lint 설정 파일과 Lint를 끄는 주석으로 피하지 않는다 |
 | Push Image | 재현하지 않는다(플랫폼 단계) |
 | Security Scan | [보안 사전 검사](security-preflight.md)의 의존성 검사로 앱 라이브러리를 확인한다. 실제 배포 이미지 결과는 `get_dev_security_scan`에서 읽고 기반 이미지 문제와 구분한다 |
-| Deploy Dev | 재현하지 않는다. `fullstack`이면 Docker 비의존 백엔드 테스트만 실행하고, 코드가 시작할 때 읽는 환경 변수 이름이 `get_env_variables`에 있는지 본다. Docker·로컬 DB를 띄워 재현하지 않는다. 빠진 비밀정보는 포털 「환경 변수」에 등록하게 안내한다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
+| Deploy Dev | 로컬 개발 컨테이너와 PostgreSQL에서 같은 앱의 기동·저장을 확인하고, 배포 환경에만 필요한 변수 이름은 `get_env_variables`와 대조한다. 로컬 샘플 동작과 플랫폼의 실제 데이터·권한은 구분한다. 빠진 비밀정보는 포털에 등록하게 안내한다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
 
 재현한 결과는 "로컬에서 같은 검사를 돌려 보니"로 시작해 설명하고, 플랫폼이 실제로 본 오류와 같다고 단정하지 않는다.
 
 ## 4. 도구가 없을 때
 
-- `node`·`npm`이 없으면 Node를 설치해야 로컬 검사를 할 수 있다고 알린다. 버전은 `frontend/.nvmrc`를 따른다.
-- `fullstack`에서 Java가 없으면(Gradle이 JDK를 찾지 못함) JDK를 설치해야 한다고 알린다.
+- 호스트에 `node`·`npm`·Java가 없더라도 Docker 개발 이미지에서 템플릿 버전의 도구를 사용한다. 이미지·네트워크·권한 문제는 실제 오류를 조사한다.
+- Docker Desktop·WSL2가 준비되지 않았으면 시작 도우미의 필수 준비 절차를 안내한다. 설치·재부팅·UAC·약관·보안 권한이 필요한 작업은 해당 호스트 절차를 따른다.
 - 설치 명령을 사용자 동의 없이 실행하지 않는다. 관리자 권한이 필요한 설치는 하지 않는다.
 - 도구가 없어 검사를 못 했으면 [로컬 검사](../SKILL.md#32-로컬-검사-질문-없음)에 따라 미완료 범위와 이유를 기존 배포 동의 안내에 포함한다. 같은 배포에 이미 동의했다면 알려 준 뒤 플랫폼 검사로 진행하고 `no_local_tools` 질문을 추가하지 않는다. 정책상 필수 검사는 생략하지 않는다.
