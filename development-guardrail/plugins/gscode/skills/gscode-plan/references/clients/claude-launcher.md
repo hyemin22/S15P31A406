@@ -22,12 +22,14 @@ create_project 성공으로 projectId를 확인한 뒤, 이번에 저장한 기�
 
 생성 후 개발 요청을 받으면 현재 작업 폴더의 origin과 get_project의 실제 저장소 정보를 대조한다. 해당 프로젝트가 이미 열려 있으면 현재 대화·폴더에서 PLAN·AGENTS.md·CLAUDE.md와 회사 규칙을 읽고 시안 확인으로 이어간다. 같은 프로젝트를 다시 Clone하거나 새 대화를 열지 않으며 포털 버튼을 다시 누르게 하지 않는다.
 
-개발 폴더가 아직 열려 있지 않으면 get_project의 실제 repoCloneUrl과 사용자 Git 접근을 확인한 뒤 다음을 호출한다. ‘개발해 줘’는 필요한 다운로드·Claude 열기를 포함하므로 별도 승인을 추가하지 않는다. 같은 기획 대화라면 이번 기획서의 -PlanPath도 전달한다. 초대 수락만 알린 경우에는 실제 접근 결과만 전달하고 코드 수정을 시작하지 않는다.
+개발 폴더가 아직 없으면 get_project의 실제 repoCloneUrl과 사용자 Git 접근을 확인하고, 스크립트의 파라미터에 `PrepareOnly`·`WorkspaceRoot`가 있는지 확인한 뒤 다음을 호출한다. `$planningWorkspace`는 현재 기획 작업 폴더의 절대 경로이며 `$planPath`는 이번 기획서다. ‘개발해 줘’는 필요한 다운로드·기획서 전달을 포함하므로 별도 승인을 추가하지 않는다. 초대 수락만 알린 경우에는 실제 접근 결과만 전달하고 코드 수정을 시작하지 않는다.
 
 ```powershell
-& (Join-Path $launcherRoot 'windows/Open-Project.ps1') -ProjectId $projectId -CloneUrl $cloneUrl -ProjectName $projectName -Client claude
+& (Join-Path $launcherRoot 'windows/Open-Project.ps1') -ProjectId $projectId -CloneUrl $cloneUrl -ProjectName $projectName -PlanPath $planPath -Client claude -PrepareOnly -WorkspaceRoot $planningWorkspace
 ```
 
-도우미는 저장소 주소·origin을 검사하고 기존 코드·기획서를 보존한다. Claude Desktop의 Code 탭에 폴더와 시작 문구를 준비하며, 폴더 열기 확인과 문구 전송은 사용자가 한다. opened=true는 실행 요청이지 개발·로그인 완료가 아니다. 새 대화에서도 AGENTS.md·CLAUDE.md와 회사 규칙을 확인하고 디자인·레이아웃 시안을 보여 주어 한 번 승인받는다. 별도 구현 계획 승인은 추가하지 않으며 승인 후 범위 내 구현·검사는 자율 수행한다.
+도우미는 저장소 주소·origin을 검사하고 기획 작업 폴더 아래에 Clone·PLAN 복사만 수행한다. `prepared=true`와 실제 `path`·`planPath`를 확인하고 **현재 기획 채팅에서** 그 저장소의 AGENTS.md·CLAUDE.md와 회사 규칙을 읽어 시안 확인으로 이어간다. 이후 명령은 반환된 `path`를 작업 폴더로 지정하고 파일은 해당 저장소의 경로로 접근한다. `opened=false`는 이 모드에서 새 대화를 열지 않았다는 뜻이며 실패나 대기 상태가 아니다. 준비 완료를 개발·배포 완료로 설명하지 않는다. 시안 승인은 한 번만 받고 별도 구현 계획 승인은 추가하지 않으며 승인 후 범위 내 구현·검사는 자율 수행한다.
+
+구버전 도우미에 준비 모드가 없으면 기본 `Open-Project.ps1` 호출로 대체하지 않는다. 현재 기획 작업 폴더 아래의 새 하위 폴더에 검증한 저장소를 직접 Clone하고 PLAN을 보존해 전달한 뒤 같은 채팅에서 이어간다. 기존 폴더는 origin을 대조해 재사용하며 다른 저장소·파일을 덮어쓰지 않는다. 기획 폴더 자체를 `git init`하지 않으며 새 프로젝트·대화·앱 창을 열지 않는다.
 
 포털 안내는 사용자가 나중에 다시 열 방법을 묻거나 현재 환경에서 직접 이어갈 수 없을 때만 제공한다. Assert-GSCodeBundle로 검증한 portalUrl과 실제 projectId가 있으면 `<portalUrl>/projects/<projectId>/repository?client=claude` 링크를 제공하고, 없으면 ‘GSCode 포털 → 대시보드 → 해당 앱 → 내 앱 관리 → Claude Code에서 개발 이어가기’ 경로를 안내한다. 포털 주소를 추측하지 않는다.

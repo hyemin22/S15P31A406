@@ -20,6 +20,7 @@ import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.domain.DomainProblem
+import kr.co.gscode.deployment.project.domain.ProjectNameRule
 import kr.co.gscode.deployment.project.domain.ServiceDomainRule
 import kr.co.gscode.deployment.project.domain.TemplateAppTypes
 import kr.co.gscode.deployment.project.dto.AdminProjectResponse
@@ -236,7 +237,7 @@ class ProjectService(
 
     /**
      * 프로젝트를 등록하고 GitLab 저장소를 만듭니다(ADR 0018). 요청 형식은 컨트롤러에서 검증을 마친 상태입니다.
-     * 회원 행을 잠근 뒤 개수를 세므로, 같은 회원이 동시에 등록해도 1인당 제한을 넘지 않습니다.
+     * 이름 잠금 후 회원 행을 잠그므로, 동시 요청에도 번호와 1인당 제한을 지킵니다.
      * 이름·도메인을 먼저 저장해 확인한 뒤 저장소를 만들고, 저장소를 만들지 못하면 등록도 되돌립니다.
      */
     @Transactional
@@ -244,6 +245,7 @@ class ProjectService(
         memberId: Long,
         request: CreateProjectRequest,
     ): ProjectDetailResponse {
+        appRepository.lockNames()
         val owner =
             memberRepository.findByIdForUpdate(memberId)?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
@@ -258,14 +260,11 @@ class ProjectService(
         if (appRepository.countByOwnerIdAndStatusNot(owner.id, AppStatus.DISPOSED) >= owner.projectLimit) {
             throw BusinessException(ErrorCode.PROJECT_LIMIT_EXCEEDED)
         }
-        val name = checkNotNull(request.name).trim()
         val domain = checkNotNull(request.domain)
-        if (isNameInUse(name)) {
-            throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
-        }
         if (isDomainInUse(domain)) {
             throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
         }
+        val name = ProjectNameRule.available(checkNotNull(request.name), ::isNameInUse)
 
         val app =
             App(
@@ -310,6 +309,7 @@ class ProjectService(
         projectId: Long,
         request: UpdateProjectRequest,
     ): ProjectDetailResponse {
+        appRepository.lockNames()
         val app = lockForOwnerOrAdmin(memberId, projectId)
         val name = checkNotNull(request.name).trim()
         if (name != app.name && isNameInUse(name)) {
@@ -376,6 +376,7 @@ class ProjectService(
         projectId: Long,
         request: TransferProjectRequest,
     ): ProjectDetailResponse {
+        appRepository.lockNames()
         val source = lockForOwnerOrAdmin(memberId, projectId)
         appCleanupGuard.requireNoRunningOperation(source)
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {

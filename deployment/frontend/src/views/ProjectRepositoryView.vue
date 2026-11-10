@@ -159,7 +159,7 @@ onMounted(load)
                     @click="download"
                   />
                   <p v-if="downloadedInstaller" role="status">
-                    {{ downloadedInstaller }} 파일을 실행해 설치해 주세요.
+                    다운로드가 완료되면 GSCode 설치 파일을 실행해 주세요.
                   </p>
                   <p v-if="starterError" role="alert" class="x-fc--error">{{ starterError }}</p>
                 </div>

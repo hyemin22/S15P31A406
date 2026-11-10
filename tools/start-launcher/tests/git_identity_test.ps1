@@ -45,6 +45,21 @@ try {
   & git -C $repo remote set-url origin 'https://other.example.test/fixture.git'
   Reject { Set-GSCodeRepositoryGitIdentity $root $repo }
   Write-Host 'PASS 직접 지정한 저장소 작성자 보존, 다른 GitLab 원격 거절'
+  $planningRepo = Assert-GSCodeDirectory (Join-Path $root 'workspaces/planning/app-2')
+  & git init --quiet $planningRepo
+  & git -C $planningRepo remote add origin 'https://git.example.test/apps/planning.git'
+  Reject { Set-GSCodeRepositoryGitIdentity $root $planningRepo }
+  Reject { Set-GSCodeRepositoryGitIdentity $root $planningRepo '2' }
+  $indexRoot = Assert-GSCodeDirectory (Join-Path $root 'projects/project-2')
+  Write-GSCodeJson (Join-Path $indexRoot 'GSCode.workspace.json') @{ directoryName = 'Planning'; repositoryPath = $planningRepo }
+  Set-GSCodeRepositoryGitIdentity $root $planningRepo '2'
+  Equal ((& git -C $planningRepo config --local --get user.name | Out-String).Trim()) '테스트 직원'
+  Equal ((& git -C $planningRepo config --local --get user.email | Out-String).Trim()) 'employee@example.test'
+  Reject { Set-GSCodeRepositoryGitIdentity $root $planningRepo '3' }
+  Write-GSCodeJson (Join-Path $indexRoot 'GSCode.workspace.json') @{ directoryName = 'Planning'; repositoryPath = $repo }
+  Reject { Set-GSCodeRepositoryGitIdentity $root $planningRepo '2' }
+  Equal ((Get-FileHash $env:GIT_CONFIG_GLOBAL).Hash) $before
+  Write-Host 'PASS 인덱스에 등록한 기획 저장소의 작성자 설정, 미등록·다른 프로젝트·경로 불일치 거절'
 } finally { $env:GIT_CONFIG_GLOBAL = $savedGlobal }
 $before = (Get-FileHash $cache).Hash
 & $module { $script:identity = [pscustomobject]@{ name = "bad`nname"; email = 'employee@example.test' } }

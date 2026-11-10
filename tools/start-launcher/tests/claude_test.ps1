@@ -111,12 +111,21 @@ Check 'Claude 로컬 설정·기존 환경·Codex 환경은 보존' {
 Check 'Claude 작업 실행기가 Codex 잠금과 분리되어 준비·실행 요청까지 완료' {
   $record = Join-Path $fixture 'claude-link.txt'
   $savedRecord = $env:GSCODE_TEST_CLAUDE_LINK
+  $savedClaudeHome = $env:CLAUDE_CONFIG_DIR
+  $savedClaudeCache = $env:CLAUDE_CODE_PLUGIN_CACHE_DIR
+  $savedNode = $env:NODE_EXTRA_CA_CERTS
   $env:GSCODE_TEST_CLAUDE_LINK = $record
   try {
+    $env:CLAUDE_CONFIG_DIR = Assert-GSCodeDirectory (Join-Path $fixture 'worker-claude')
+    $env:CLAUDE_CODE_PLUGIN_CACHE_DIR = Join-Path $env:CLAUDE_CONFIG_DIR 'plugins'
+    $env:NODE_EXTRA_CA_CERTS = ''
+    $userConfig = Join-Path $env:CLAUDE_CONFIG_DIR '.claude.json'
+    [IO.File]::WriteAllText($userConfig, '{"projects":{"C:/Example/Work":{"keep":"upper"},"c:/Example/Work":{"keep":"lower"}}}')
     # OS 앱 실행·OAuth만 대체하고 실제 URI 진입점과 자식 프로세스는 실행한다.
     [IO.File]::AppendAllText($modulePath, @'
 
 function Set-GSCodeClaudeLocalCa { }
+function Test-GSCodeDesktopApp { return $true }
 function Open-GSCodeClaudeDesktop([string]$Workspace, [string]$Prompt, [string]$Root) {
   [IO.File]::WriteAllText($env:GSCODE_TEST_CLAUDE_LINK, (Get-GSCodeClaudeDesktopUri $Workspace $Prompt $Root))
 }
@@ -129,7 +138,8 @@ Export-ModuleMember -Function *-GSCode*
       $config.files.PSObject.Properties[$relative].Value = (Get-FileHash -LiteralPath (Join-Path $fixture $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-GSCodeJson (Join-Path $fixture 'bundle.json') $config
-    Write-GSCodeJson (Join-Path $fixture 'ready-claude.json') @{ version = $config.version; client = 'claude'; preparation = 'settings' }
+    # 새 버전 준비부터 실제 Run-Claude 진입점까지 대소문자 경로가 있는 사용자 설정으로 확인한다.
+    Write-GSCodeJson (Join-Path $fixture 'ready-claude.json') @{ version = '0.0.0'; client = 'claude'; preparation = 'settings' }
     $sessions = Assert-GSCodeDirectory (Join-Path $fixture 'sessions')
     $current = Get-Process -Id $PID
     Write-GSCodeJson (Join-Path $sessions 'shared.process.json') @{ processId = $PID; startedAt = $current.StartTime.ToUniversalTime().Ticks.ToString() }
@@ -145,6 +155,18 @@ Export-ModuleMember -Function *-GSCode*
     Equal $state 'requested'
     Equal ([Uri][IO.File]::ReadAllText($record)).Scheme 'claude'
     Equal (Test-Path -LiteralPath (Join-Path $sessions 'shared.process.json')) $true
-  } finally { $env:GSCODE_TEST_CLAUDE_LINK = $savedRecord }
+    Add-Type -AssemblyName System.Web.Extensions
+    $parser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $preserved = $parser.DeserializeObject([IO.File]::ReadAllText($userConfig))
+    Equal $preserved['projects'].get_Count() 2
+    Equal $preserved['projects']['C:/Example/Work']['keep'] 'upper'
+    Equal $preserved['projects']['c:/Example/Work']['keep'] 'lower'
+    Equal $preserved['mcpServers']['gscode-start-claude']['url'] $config.mcpUrl
+  } finally {
+    $env:GSCODE_TEST_CLAUDE_LINK = $savedRecord
+    $env:CLAUDE_CONFIG_DIR = $savedClaudeHome
+    $env:CLAUDE_CODE_PLUGIN_CACHE_DIR = $savedClaudeCache
+    $env:NODE_EXTRA_CA_CERTS = $savedNode
+  }
 }
 Write-Host ($passed.ToString() + ' Claude scenarios passed; fixtures: ' + $fixture)

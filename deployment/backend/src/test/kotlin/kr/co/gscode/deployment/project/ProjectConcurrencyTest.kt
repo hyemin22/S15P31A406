@@ -58,6 +58,21 @@ class ProjectConcurrencyTest(
     }
 
     @Test
+    fun `서로 다른 회원이 같은 이름을 동시에 등록하면 번호를 나눠 모두 성공한다`() {
+        val first = insertMember("first")
+        val second = insertMember("second")
+        val results =
+            sendConcurrently(
+                first to body("프로젝트", "first-project"),
+                second to body("프로젝트", "second-project"),
+            )
+
+        assertEquals(listOf(201, 201), results.map { it.first }.sorted())
+        assertEquals(setOf("프로젝트", "프로젝트-2"), jdbcTemplate.queryForList("SELECT name FROM app", String::class.java).toSet())
+        assertEquals(2, gitLab.forkRequests.size)
+    }
+
+    @Test
     fun `같은 회원이 마지막 한 자리에 동시에 등록하면 하나만 성공한다`() {
         val owner = insertMember("owner")
         repeat(4) { queryForId(insertAppSql(owner, "기존 앱 $it", "existing-$it")) }

@@ -287,7 +287,15 @@ function Copy-GSCodePlan([string]$Source, [string]$Repository, [string]$Root) {
   return $target
 }
 
-function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]$CloneUrl, [string]$PlanPath, [string]$ProjectName) {
+function Assert-GSCodeRepositoryOrigin([string]$Repository, [string]$CloneUrl) {
+  $null = Assert-GSCodeDirectory $Repository
+  if (-not (Test-Path -LiteralPath (Join-Path $Repository '.git') -PathType Container)) { throw '다운로드 위치에 다른 파일이 있어요. 기존 파일은 그대로 두었습니다.' }
+  $null = Assert-GSCodeDirectory (Join-Path $Repository '.git')
+  $remote = (& git -C $Repository remote get-url origin | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $remote -ne $CloneUrl) { throw '개발 폴더의 저장소 주소를 확인하지 못했어요. 기존 파일은 그대로 두었습니다.' }
+}
+
+function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]$CloneUrl, [string]$PlanPath, [string]$ProjectName, [string]$WorkspaceRoot) {
   if ($ProjectId -notmatch '^[1-9][0-9]{0,14}$') { throw '프로젝트 번호가 올바르지 않습니다.' }
   $config = Get-GSCodeConfig $Root
   $safeUrl = Get-GSCodeRepositoryUri $CloneUrl $config.gitlabUrl
@@ -296,6 +304,12 @@ function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]
   & git ls-remote -- $safeUrl HEAD | Out-Null
   if ($LASTEXITCODE -ne 0) { throw '저장소에 접근하지 못했어요. GitLab 초대 수락과 Git 로그인을 확인해 주세요.' }
   $projectsRoot = Assert-GSCodeDirectory (Join-Path $Root 'projects')
+  $planningRoot = [IO.Path]::GetFullPath((Join-Path $Root 'workspaces')).TrimEnd('\') + '\'
+  if ($WorkspaceRoot) {
+    $WorkspaceRoot = [IO.Path]::GetFullPath($WorkspaceRoot).TrimEnd('\')
+    if (-not $WorkspaceRoot.StartsWith($planningRoot, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) { throw '이 도우미의 현재 기획 작업 폴더를 지정해 주세요.' }
+    $null = Assert-GSCodeDirectory $WorkspaceRoot
+  }
   $container = Get-GSCodeChildPath $projectsRoot ('project-' + $ProjectId)
   $lock = $null
   try {
@@ -306,20 +320,38 @@ function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]
       if ([string]::IsNullOrWhiteSpace($ProjectName)) { $ProjectName = [IO.Path]::GetFileNameWithoutExtension(([Uri]$safeUrl).AbsolutePath) }
       Get-GSCodeNamedWorkspace $container $ProjectName
     }
-    if (Test-Path -LiteralPath $repository) {
-      $null = Assert-GSCodeDirectory $repository
-      if (-not (Test-Path -LiteralPath (Join-Path $repository '.git') -PathType Container)) { throw '다운로드 위치에 다른 파일이 있어요. 기존 파일은 그대로 두었습니다.' }
-      $null = Assert-GSCodeDirectory (Join-Path $repository '.git')
-      $remote = (& git -C $repository remote get-url origin | Out-String).Trim()
-      if ($LASTEXITCODE -ne 0 -or $remote -ne $safeUrl) { throw '기존 폴더의 저장소가 달라요. 기존 파일은 그대로 두었습니다.' }
-    } else {
+    $indexPath = Join-Path $container 'GSCode.workspace.json'
+    if ((Test-Path -LiteralPath $indexPath) -and ((Get-Item -LiteralPath $indexPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '작업 폴더 정보가 연결 파일입니다.' }
+    $index = if (Test-Path -LiteralPath $indexPath) { Get-Content -LiteralPath $indexPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+    if ($null -ne $index -and $index.PSObject.Properties['repositoryPath']) {
+      $repository = [IO.Path]::GetFullPath([string]$index.repositoryPath)
+      if (-not $repository.StartsWith($planningRoot, [StringComparison]::OrdinalIgnoreCase)) { throw '저장된 개발 폴더가 기획 작업 영역을 벗어났습니다.' }
+    } elseif ($WorkspaceRoot -and -not (Test-Path -LiteralPath $repository)) {
+      # 프로젝트명은 기획서·인덱스에 보존하고 실제 저장소는 짧은 하위 폴더 하나만 쓴다.
+      # 이전 버전에서 Clone 후 인계가 실패한 폴더가 있으면 그대로 재사용한다.
+      $legacyContainer = Get-GSCodeChildPath $WorkspaceRoot ('project-' + $ProjectId)
+      $legacyRepository = Get-GSCodeChildPath $legacyContainer ([string]$index.directoryName)
+      $repository = if (Test-Path -LiteralPath $legacyRepository) { $legacyRepository } else { Get-GSCodeChildPath $WorkspaceRoot ('app-' + $ProjectId) }
+    }
+    $cloneRoot = [IO.Path]::GetDirectoryName($repository)
+    $null = Assert-GSCodeDirectory $cloneRoot
+    $exists = Test-Path -LiteralPath $repository
+    if ($exists) { Assert-GSCodeRepositoryOrigin $repository $safeUrl }
+    # Clone 전에 위치를 기록한다. 작성자 설정·PLAN 전달 실패 후에도 같은 저장소에서 재개한다.
+    if ($repository.StartsWith($planningRoot, [StringComparison]::OrdinalIgnoreCase)) {
+      $index | Add-Member -NotePropertyName repositoryPath -NotePropertyValue $repository -Force
+      Write-GSCodeJson $indexPath $index
+    }
+    if (-not $exists) {
       $staging = Get-GSCodeChildPath $projectsRoot ('clone-' + [Guid]::NewGuid().ToString('N'))
       & git -c core.hooksPath=NUL clone --quiet -- $safeUrl $staging | Out-Host
       if ($LASTEXITCODE -ne 0) { throw '저장소 다운로드에 실패했어요. 다시 실행하면 재시도합니다.' }
       # 성공한 임시 폴더만 이동한다. 실패한 다운로드를 정상 저장소로 취급하지 않는다.
       Move-Item -LiteralPath $staging -Destination $repository
+      # 디렉터리 이동 성공만으로 준비 완료를 반환하지 않고 실제 Git 접근까지 확인한다.
+      Assert-GSCodeRepositoryOrigin $repository $safeUrl
     }
-    Set-GSCodeRepositoryGitIdentity $Root $repository
+    Set-GSCodeRepositoryGitIdentity $Root $repository $ProjectId
     $plan = Copy-GSCodePlan $PlanPath $repository $Root
     return [pscustomobject]@{ workspace = $repository; planPath = $plan }
   } finally { if ($null -ne $lock) { $lock.Dispose() } }
@@ -361,7 +393,7 @@ function Set-GSCodeInstalledGitIdentity([string]$InstallRoot, [string]$IdentityC
   Write-GSCodeJson (Get-GSCodeChildPath $InstallRoot 'git-identity.json') $identity
 }
 
-function Set-GSCodeRepositoryGitIdentity([string]$Root, [string]$Repository) {
+function Set-GSCodeRepositoryGitIdentity([string]$Root, [string]$Repository, [string]$ProjectId) {
   $path = Get-GSCodeChildPath $Root 'git-identity.json'
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
   if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '연결 파일은 Git 작성자 정보로 사용할 수 없어요.' }
@@ -370,7 +402,17 @@ function Set-GSCodeRepositoryGitIdentity([string]$Root, [string]$Repository) {
   $config = Get-GSCodeConfig $Root
   $workspace = Assert-GSCodeDirectory $Repository
   $prefix = [IO.Path]::GetFullPath((Join-Path $Root 'projects')).TrimEnd('\') + '\'
-  if (-not $workspace.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or $identity.installRoot -ine [IO.Path]::GetFullPath($Root) -or $identity.serverUrl -cne $config.mcpUrl) { throw 'GSCode가 관리하는 저장소에만 작성자를 설정할 수 있어요.' }
+  $managedLocation = $workspace.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+  $planningPrefix = [IO.Path]::GetFullPath((Join-Path $Root 'workspaces')).TrimEnd('\') + '\'
+  if (-not $managedLocation -and $ProjectId -match '^[1-9][0-9]{0,14}$' -and $workspace.StartsWith($planningPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    $indexPath = Get-GSCodeChildPath $prefix ('project-' + $ProjectId + '/GSCode.workspace.json')
+    if ((Test-Path -LiteralPath $indexPath -PathType Leaf) -and -not ((Get-Item -LiteralPath $indexPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      $null = Assert-GSCodeDirectory ([IO.Path]::GetDirectoryName($indexPath))
+      $index = Get-Content -LiteralPath $indexPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      $managedLocation = $index.PSObject.Properties['repositoryPath'] -and [IO.Path]::GetFullPath([string]$index.repositoryPath) -ieq $workspace
+    }
+  }
+  if (-not $managedLocation -or $identity.installRoot -ine [IO.Path]::GetFullPath($Root) -or $identity.serverUrl -cne $config.mcpUrl) { throw 'GSCode가 관리하는 저장소에만 작성자를 설정할 수 있어요.' }
   $gitDir = Assert-GSCodeDirectory (Join-Path $workspace '.git')
   $gitConfig = Join-Path $gitDir 'config'
   if ((Test-Path -LiteralPath (Join-Path $gitDir 'commondir')) -or ((Test-Path -LiteralPath $gitConfig) -and ((Get-Item -LiteralPath $gitConfig -Force).Attributes -band [IO.FileAttributes]::ReparsePoint))) { throw '공유·연결 Git 설정은 변경하지 않았어요.' }

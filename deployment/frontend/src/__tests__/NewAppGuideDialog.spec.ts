@@ -216,18 +216,20 @@ describe('NewAppGuideDialog', () => {
     expect(view.get('a[href^="gscode://plan"]').attributes('href')).not.toBe(original)
   })
   it('인증된 다운로드를 요청하고 설치 완료라고 단정하지 않는다', async () => {
-    vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
+    const installerFilename = 'GSCode-Setup-1.1.13--fixture-download-ticket.exe'
+    vi.mocked(downloadInstaller).mockResolvedValue(installerFilename)
     const view = await openGuide()
     await view
       .findAll('button')
       .find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
       .trigger('click')
     await flushPromises()
-    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
+    expect(view.get('[role="status"]').text()).toContain('GSCode 설치 파일을 실행해 주세요')
+    expect(view.text()).not.toContain(installerFilename)
     expect(downloadInstaller).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     expect(view.text()).not.toContain('Install-GSCode.cmd')
     expect(view.text()).not.toContain('설치 완료')
-    expect(view.get('[role="status"]').text()).toContain('다운로드를 요청했어요')
+    expect(view.get('[role="status"]').text()).toContain('아래에서 설치 여부를 확인해 주세요')
   })
   it('브라우저 전송의 늦은 실패도 표시하고 새 요청은 이전 오류에 영향받지 않는다', async () => {
     vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
@@ -245,7 +247,7 @@ describe('NewAppGuideDialog', () => {
     oldError?.('이전 요청 오류')
     await flushPromises()
     expect(view.find('[role="alert"]').exists()).toBe(false)
-    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
+    expect(view.get('[role="status"]').text()).toContain('GSCode 설치 파일을 실행해 주세요')
   })
   it('기획할 AI를 바꿔도 공통 설치 파일을 유지하고 실행 요청만 분리한다', async () => {
     vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
@@ -264,7 +266,7 @@ describe('NewAppGuideDialog', () => {
     expect(after.searchParams.get('client')).toBe('claude')
     expect(after.searchParams.get('requestId')).not.toBe(before.searchParams.get('requestId'))
     expect(view.find('.new-app__notice').exists()).toBe(false)
-    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
+    expect(view.get('[role="status"]').text()).toContain('GSCode 설치 파일을 실행해 주세요')
     expect(view.text()).toContain('Claude Code에서 기획 시작')
     expect(view.text()).toContain('Docker')
     expect(view.text()).not.toContain('설치하기.cmd')
