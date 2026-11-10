@@ -1,5 +1,8 @@
 package kr.co.gscode.auth
 
+import jakarta.servlet.http.Cookie
+import kr.co.gscode.auth.appaccess.controller.BrowserCookies
+import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.service.SessionService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -13,9 +16,16 @@ import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import java.net.URI
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 // S15P31A406-265: 검증된 SSO 정보의 저장부터 회원 API까지 실제 DB·Redis로 확인합니다.
@@ -32,6 +42,8 @@ class LoginProfileSyncTests {
 
     @Autowired lateinit var mvc: MockMvc
 
+    @Autowired lateinit var browser: AuthProperties
+
     @BeforeEach
     fun clean() {
         requireNotNull(redis.connectionFactory).connection.use { it.serverCommands().flushDb() }
@@ -44,6 +56,87 @@ class LoginProfileSyncTests {
                 FROM member WHERE sso_subject = ?""",
             subject,
         )
+
+    @Test
+    fun onlyTheRegistrationLoginCarriesTheNewMemberSignal() {
+        val first = sessions.browserLogin("onboarding-first", "가입", "user@example.invalid", null)
+        val memberId = assertNotNull(first.newMemberId)
+        assertEquals(profile("onboarding-first")["member_id"], memberId)
+        val reused = sessions.browserLogin("onboarding-first", "변경", "user@example.invalid", first.browserToken)
+        assertEquals(first.browserToken, reused.browserToken)
+        assertNull(reused.newMemberId)
+        assertNull(sessions.browserLogin("onboarding-first", "변경", "user@example.invalid", null).newMemberId)
+    }
+
+    @Test
+    fun concurrentRegistrationHasExactlyOneNewMemberSignal() {
+        val barrier = CyclicBarrier(2)
+        val grants =
+            Executors.newFixedThreadPool(2).use { pool ->
+                (1..2)
+                    .map {
+                        pool.submit(
+                            Callable {
+                                barrier.await(5, TimeUnit.SECONDS)
+                                sessions.browserLogin("onboarding-concurrent", "가입", "user@example.invalid", null)
+                            },
+                        )
+                    }.map { it.get(15, TimeUnit.SECONDS) }
+            }
+        assertEquals(1, grants.count { it.newMemberId != null })
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member WHERE sso_subject = 'onboarding-concurrent'", Int::class.java))
+        grants.forEach { assertNotNull(sessions.browserAccess(it.browserToken)) }
+    }
+
+    @Test
+    fun appFirstRegistrationIsDeliveredOnlyToThePortalOnce() {
+        val first = sessions.browserLogin("onboarding-app-first", "가입", "user@example.invalid", null)
+        val memberId = assertNotNull(first.newMemberId)
+        val portalOrigin = URI(browser.successUrl).let { "${it.scheme}://${it.rawAuthority}" }
+        // 앱 인증·운영 관리의 인증 복원이 포털에 보낼 가입 신호를 소모하지 않습니다.
+        assertNull(sessions.browserAccess(first.browserToken).newMemberId)
+        val otherOrigin = browser.allowedOrigins.first { it != portalOrigin }
+        mvc
+            .post("/api/v1/auth/browser-token") {
+                header("Origin", otherOrigin)
+                header("X-CSRF-Protection", "1")
+                cookie(Cookie(BrowserCookies.NAME, first.browserToken))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data.newMemberId") { doesNotExist() }
+            }
+        repeat(2) { attempt ->
+            mvc
+                .post("/api/v1/auth/browser-token") {
+                    header("Origin", portalOrigin)
+                    header("X-CSRF-Protection", "1")
+                    cookie(Cookie(BrowserCookies.NAME, first.browserToken))
+                }.andExpect {
+                    status { isOk() }
+                    if (attempt == 0) {
+                        jsonPath("$.data.newMemberId") { value(memberId) }
+                    } else {
+                        jsonPath("$.data.newMemberId") { doesNotExist() }
+                    }
+                    header { string("Cache-Control", "no-store") }
+                }
+        }
+        val next = sessions.browserLogin("onboarding-app-first", "가입", "user@example.invalid", null)
+        assertNull(sessions.browserAccess(next.browserToken, includeOnboarding = true).newMemberId)
+    }
+
+    @Test
+    fun concurrentPortalRequestsConsumeTheSignupSignalExactlyOnce() {
+        val first = sessions.browserLogin("onboarding-delivery-race", "가입", "user@example.invalid", null)
+        val ids =
+            Executors.newFixedThreadPool(4).use { pool ->
+                (1..8)
+                    .map {
+                        pool.submit(Callable { sessions.browserAccess(first.browserToken, includeOnboarding = true).newMemberId })
+                    }.map { it.get(15, TimeUnit.SECONDS) }
+            }
+        assertEquals(listOf(first.newMemberId), ids.filterNotNull())
+    }
 
     @Test
     fun reloginUpdatesProfileAndPreservesMemberIdRoleStatusAndCreatedAt() {

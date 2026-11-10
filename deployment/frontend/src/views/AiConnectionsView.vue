@@ -51,8 +51,8 @@ onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="AI 도구 연결" />
-  <SectionCard title="연결된 도구">
+  <PageHeader title="AI 도구 연결" data-onboarding="ai-connections" />
+  <SectionCard title="연결된 도구" data-onboarding="connection-list">
     <p class="ai-connections__guide">
       Codex · Claude Code에서 배포 플랫폼 기능을 쓰면 브라우저에서 연결 동의를 받습니다. 토큰은
       도구가 스스로 보관·갱신하며, 7일 동안 쓰지 않은 연결은 자동으로 정리됩니다.

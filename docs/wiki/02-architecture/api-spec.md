@@ -167,12 +167,12 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | AUTH-05 | 로그인 방식 목록 | GET | `/api/v1/auth/sso/providers` | 비로그인 | 필수 | | 켜진 Entra 등록 정보(`CORP`·`DEV`)를 조회한다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
-| USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 이름·사번·부서·이메일·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
+| USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 이름·사번·부서·이메일·역할과 내가 담당한 프로젝트 목록을 조회한다. 온보딩 상태는 브라우저에만 저장한다(S15P31A406-128). |
 | USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번·부서·이메일), role. 항목마다 로그인한 Entra 테넌트(`identityProvider`)를 준다. |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
 | USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태·로그인한 Entra 테넌트(`identityProvider`)를 조회한다. |
 | USER-06 | 사용자 프로젝트 상한 변경 | PATCH | `/api/v1/users/{userId}/project-limit` | 관리자 | 필수 | | 사용자가 담당할 수 있는 폐기되지 않은 프로젝트 개수(기본 5)를 0~100으로 바꾼다. 이미 담당한 프로젝트는 그대로 두고 다음 등록(PROJ-04)부터 적용한다. |
-| USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
+| ~~USER-04~~ | ~~온보딩 완료 처리~~ | ~~PATCH~~ | ~~`/api/v1/users/me/onboarding`~~ | | | | 구현하지 않는다. 신규 가입 안내와 완료·건너뛰기는 포털의 회원별 localStorage로 처리한다(S15P31A406-128). |
 | ~~TOKEN-01~~ | ~~개인 액세스 토큰 목록~~ | ~~GET~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). AI 도구는 브라우저 동의로 연결하고, 연결 목록은 CONN-01로 본다. |
 | ~~TOKEN-02~~ | ~~개인 액세스 토큰 발급~~ | ~~POST~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 사용자가 토큰을 발급하지 않는다. |
 | ~~TOKEN-03~~ | ~~개인 액세스 토큰 폐기~~ | ~~DELETE~~ | ~~`/api/v1/users/me/tokens/{tokenId}`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 연결 해제는 CONN-02를 쓴다. |
@@ -194,7 +194,17 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "department", "role", "identityProvider" } }`이며 `Cache-Control: no-store`를 설정합니다.
 `identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)입니다. 회원 식별자의 `tid`로 정하며, 옛 형식이거나 꺼진 테넌트면 `null`입니다(S15P31A406-360). 같은 사람의 회사·개발용 계정은 서로 다른 회원입니다.
 다른 회원 ID를 요청 파라미터로 받아 조회하지 않습니다. 미인증·만료·로그아웃·비활성 회원은 401입니다.
-온보딩 완료 여부와 담당 프로젝트 목록은 아직 포함하지 않습니다.
+담당 프로젝트 목록은 아직 포함하지 않습니다. 온보딩 상태는 이 응답에 포함하지 않습니다.
+
+온보딩(S15P31A406-128): AUTH-02가 실제 신규 등록한 회원의 포털 복귀 주소에만 `?newMember={memberId}`를 붙입니다. 포털은 인증을 복원한 뒤 콜백의 값이 본인 `memberId`와 일치할 때만 안내를 요청하고, 기존 첫 화면 이동에서 쿼리를 없앱니다. 이 힌트는 UI 전용이며 회원 생성·권한 변경을 허용하는 값이 아닙니다. 앱 직접 접속과 MCP·운영 관리의 로그인 복귀를 안내가 가로채지 않습니다.
+
+앱에서 먼저 가입한 경우를 위해 신규 로그인 세션의 Redis 해시에 `onboardingPending=1`을 세션 수명 동안 보관합니다. `POST /api/v1/auth/browser-token`은 인증·CSRF 검증 후 `Origin`이 `AUTH_SUCCESS_URL`의 포털 출처와 같을 때만 이 필드를 원자적으로 삭제하고 응답 `data.newMemberId`로 회원 ID를 한 번 전달합니다. 다른 출처의 토큰 발급은 가입 신호를 소모하지 않습니다. 기존 회원·이미 전달한 세션의 응답에는 이 필드가 없습니다. 포털은 본인 프로필까지 확인한 뒤 ID가 일치하는 신호를 localStorage에 등록합니다. AUTH-03·USER-01에는 신규 여부나 완료 상태를 추가하지 않습니다. 미전달 가입 신호는 세션 만료·폐기와 함께 사라지며 완료 이력을 서버에 저장하는 용도로 쓰지 않습니다.
+
+포털은 신규 가입 신호를 받았을 때만 `gscode:onboarding:{memberId}:registered=1`을 저장해 그 브라우저의 자동 안내 대상을 정합니다. 이 대상은 각 페이지 종류(route name)에 처음 들어갈 때 안내를 한 번씩 자동으로 봅니다. `gscode:onboarding:{memberId}:page:{routeName}`에 `pending`(표시 시작), `completed`(완료), `skipped`(건너뛰기·닫기)를 기록하며, 표시를 시작할 때부터 재방문·새로고침의 자동 반복을 막습니다. 검색 조건·해시·프로젝트 ID가 달라도 같은 페이지 종류는 한 번만 안내합니다. 기존 `gscode:onboarding:{memberId}`는 최근 완료·건너뛰기 상태로 유지하지만 신규 가입 판정에는 쓰지 않습니다.
+
+자동 표시의 기록 확인·저장은 회원·페이지별 Web Lock 안에서 처리해 여러 탭이 동시에 방문해도 한 탭만 안내합니다. 잠금 대기 중 계정·페이지가 바뀌면 기록하거나 표시하지 않습니다. Web Locks 또는 localStorage를 쓸 수 없으면 자동 표시를 생략하고 `?`로 수동 안내를 제공합니다.
+
+기존 회원이 수동으로 안내를 열어도 자동 안내 대상으로 등록하지 않습니다. 한 페이지의 완료·건너뛰기는 다른 페이지의 첫 안내를 생략하지 않습니다. 가입 신호를 이미 전달한 뒤 사이트 데이터를 지우거나 다른 브라우저로 로그인하면 등록 표시도 없으므로 자동 안내를 시작하지 않습니다. `?`의 시작 안내는 이 기록과 무관하게 현재 탭의 설명을 다시 엽니다. 이전·다음은 현재 페이지 안의 안내만 바꾸며 주소와 검색 조건을 유지합니다. localStorage에는 로그인 토큰·개인 프로필을 저장하지 않으며, 페이지별 표시·완료 이력은 서버 DB·Redis에 저장하지 않습니다.
 
 ### 프로젝트
 
