@@ -88,7 +88,7 @@ test('개발용 샘플은 기본으로 꺼져 있고, 샘플 역할은 Athena·�
     '--set-string', 'dataLake.bucket=gscode-data-123456789012',
     '--set-string', 'dataLake.resultsBucket=gscode-athena-results-123456789012'), 'deployment-backend')
   assert.equal(env(on, 'SAMPLE_DATA_ROLE_ARN'), 'arn:aws:iam::123456789012:role/gscode-app-sample-data')
-  // 앱별 공간 업로드 한도(ADR 0055): 앱 하나에 200MB·하루 500건·파일 2,000개
+  // 앱별 공간 업로드 한도(ADR 0056): 앱 하나에 200MB·하루 500건·파일 2,000개
   assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN'), 'arn:aws:iam::123456789012:policy/gscode-app-sample-data-upload-block')
   assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_APP_QUOTA'), '200MB')
   assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_DAILY_LIMIT'), '500')

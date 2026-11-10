@@ -5,7 +5,7 @@ import org.springframework.util.unit.DataSize
 import java.time.Duration
 
 /**
- * 데이터 소스의 개발용 샘플 데이터셋 설정입니다([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md)).
+ * 데이터 소스의 개발용 샘플 데이터셋 설정입니다([ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md)).
  *
  * - 샘플은 관리자(사람)가 샘플 DB·버킷·Glue DB에 직접 넣습니다. 배포 플랫폼은 확인용 pod에 연결하고 로컬 개발에 내려받기 주소를 줍니다.
  * - [database]를 비우면 공용 PostgreSQL 샘플이 꺼집니다. 앱 DB 기능(`gscode.app-db`)이 켜져 있어야 합니다.
@@ -36,7 +36,7 @@ data class SampleDataProperties(
     val maxFiles: Int = 20,
     /**
      * 샘플 공용 역할에 붙은 업로드 차단 정책 ARN(Terraform 출력 `sample_data_upload_block_policy_arn`)입니다. 비우면 앱별 공간 업로드 한도를 세지 않습니다.
-     * 확인용 pod의 앱별 공간마다 아래 세 한도 중 하나라도 넘으면 그 앱 공간의 업로드를 막습니다(ADR 0055 2절).
+     * 확인용 pod의 앱별 공간마다 아래 세 한도 중 하나라도 넘으면 그 앱 공간의 업로드를 막습니다(ADR 0056 2절).
      */
     val uploadBlockPolicyArn: String = "",
     /** 앱별 공간 하나의 용량(지난 버전 포함) 한도입니다. */

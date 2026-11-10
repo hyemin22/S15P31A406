@@ -21,7 +21,7 @@
 
 선택지 1을 채택합니다(사용자 결정 2026-11-03). 함께 정한 것은 다음과 같습니다.
 
-- **공개 승인된 앱의 공개 pod만 받습니다.** 확인용 pod(`dev-rw`)는 회사 데이터 대신 샘플 공용 역할로 개발용 샘플을 받습니다([ADR 0055](0055-dev-sample-datasets.md)). 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, `prod-rw` 연결에만 넣습니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)은 받지 않습니다([ADR 0041](0041-shared-data-database.md)과 같은 원칙).
+- **공개 승인된 앱의 공개 pod만 받습니다.** 확인용 pod(`dev-rw`)는 회사 데이터 대신 샘플 공용 역할로 개발용 샘플을 받습니다([ADR 0056](0056-dev-sample-datasets.md)). 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, `prod-rw` 연결에만 넣습니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)은 받지 않습니다([ADR 0041](0041-shared-data-database.md)과 같은 원칙).
 - **Athena 테이블은 읽기만**, **오브젝트 스토리지는 세부 권한대로**(읽기 `GetObject`·`ListBucket`, 생성·수정 `PutObject`, 삭제 `DeleteObject`) 줍니다.
 - **자원은 팀 계정에 둡니다**(Terraform `app-data.tf`). 관리자가 먼저 만든 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`의 데이터를 새 이름 `gscode-data-<계정>`·`gscode_data`로 옮겨 씁니다(사용자 결정, S3 버킷·Glue DB는 이름을 바꿀 수 없어 복사, 6절). 나중에 GS칼텍스 계정으로 옮길 때는 Pod Identity의 대상 역할(`targetRoleArn`)로 계정을 넘을 수 있습니다(이번 범위 밖).
 - **초과 사용은 세 겹으로 막습니다**(사용자 결정, 4절): 조회 1회 스캔 한도, 앱별 하루 과금량 한도, Athena 월 예산. 오브젝트 스토리지 업로드는 쓰기 가능한 폴더마다 용량·하루 업로드 수·파일 수 한도로 막습니다(사용자 결정).

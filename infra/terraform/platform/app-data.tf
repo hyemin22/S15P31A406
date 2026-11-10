@@ -426,7 +426,7 @@ resource "aws_budgets_budget_action" "athena_block" {
   definition {
     iam_action_definition {
       policy_arn = aws_iam_policy.app_data_block.arn
-      # 확인용 pod의 샘플 조회도 같은 작업 그룹·예산을 쓰므로 함께 막습니다(ADR 0055).
+      # 확인용 pod의 샘플 조회도 같은 작업 그룹·예산을 쓰므로 함께 막습니다(ADR 0056).
       roles = [aws_iam_role.app_data.name, aws_iam_role.app_sample_data.name]
     }
   }

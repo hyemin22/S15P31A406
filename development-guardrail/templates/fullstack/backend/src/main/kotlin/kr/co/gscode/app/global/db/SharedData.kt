@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component
  * 회사 데이터가 있는 공용 데이터 DB 연결입니다(ADR 0041). 앱 전용 DB(JPA)와 다른 DB입니다.
  *
  * - 배포 플랫폼은 공개 요청이 승인된 공개 pod에 회사 데이터 DB의 `GSCODE_SHARED_DATA_URL`·`USERNAME`(로컬은 `PASSWORD`)을 넣습니다.
- * - 확인용 배포에는 같은 값으로 **개발용 샘플 DB**(관리자가 넣은 지어낸 값, ADR 0055)를 넣고 `GSCODE_SHARED_DATA_SAMPLE=true`를 줍니다.
+ * - 확인용 배포에는 같은 값으로 **개발용 샘플 DB**(관리자가 넣은 지어낸 값, ADR 0056)를 넣고 `GSCODE_SHARED_DATA_SAMPLE=true`를 줍니다.
  *   테이블 이름·열이 같으므로 코드는 그대로 돌고, 화면에는 [isSample]로 「샘플 데이터」라고 표시합니다.
  * - 값이 없는 실행(로컬, 데이터 소스가 없는 앱)에서는 [isAvailable]이 false이고 [jdbcClient]는 [SharedDataUnavailableException]을 던집니다.
  *   로컬은 GSCode MCP `get_data_source_sample`로 받은 샘플을 로컬 PostgreSQL에 넣고 이 값을 직접 주면 같은 코드로 시험할 수 있습니다.

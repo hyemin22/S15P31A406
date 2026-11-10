@@ -78,7 +78,7 @@ DATA_LAKE_RESULTS_BUCKET=$($TF output -raw data_lake_results_bucket 2>/dev/null 
 DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN=$($TF output -raw data_lake_upload_block_policy_arn 2>/dev/null || true)
 case "$DATA_LAKE_ROLE_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_ROLE_ARN= DATA_LAKE_BUCKET= DATA_LAKE_RESULTS_BUCKET= ;; esac
 case "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN= ;; esac
-# 개발용 샘플 데이터셋(sample-data.tf, ADR 0055). 아직 적용하지 않았으면 비워 두고, 샘플 DB 이름은 values.yaml sampleData.database로 켭니다.
+# 개발용 샘플 데이터셋(sample-data.tf, ADR 0056). 아직 적용하지 않았으면 비워 두고, 샘플 DB 이름은 values.yaml sampleData.database로 켭니다.
 SAMPLE_DATA_ROLE_ARN=$($TF output -raw sample_data_app_role_arn 2>/dev/null || true)
 SAMPLE_DATA_BUCKET=$($TF output -raw sample_data_bucket 2>/dev/null || true)
 SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN=$($TF output -raw sample_data_upload_block_policy_arn 2>/dev/null || true)
@@ -376,7 +376,7 @@ spec:
           - {name: dataLake.bucket, value: "$DATA_LAKE_BUCKET"}
           - {name: dataLake.resultsBucket, value: "$DATA_LAKE_RESULTS_BUCKET"}
           - {name: dataLake.uploadBlockPolicyArn, value: "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN"}
-          # 개발용 샘플 데이터셋(ADR 0055). 비어 있으면 Athena·오브젝트 스토리지 샘플과 내려받기 주소가 꺼집니다.
+          # 개발용 샘플 데이터셋(ADR 0056). 비어 있으면 Athena·오브젝트 스토리지 샘플과 내려받기 주소가 꺼집니다.
           - {name: sampleData.roleArn, value: "$SAMPLE_DATA_ROLE_ARN"}
           - {name: sampleData.bucket, value: "$SAMPLE_DATA_BUCKET"}
           - {name: sampleData.uploadBlockPolicyArn, value: "$SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN"}

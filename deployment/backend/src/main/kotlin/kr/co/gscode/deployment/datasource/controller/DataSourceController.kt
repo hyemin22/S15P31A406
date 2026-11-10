@@ -65,7 +65,7 @@ class DataSourceController(
     }
 
     /**
-     * DS-06 데이터 소스 개발용 샘플([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md)). 샘플은 지어낸 값이라 로그인한 누구나 봅니다.
+     * DS-06 데이터 소스 개발용 샘플([ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md)). 샘플은 지어낸 값이라 로그인한 누구나 봅니다.
      * 부를 때마다 샘플 버킷에 내려받기 파일을 새로 만들어 15분짜리 주소를 줍니다.
      */
     @McpApi(

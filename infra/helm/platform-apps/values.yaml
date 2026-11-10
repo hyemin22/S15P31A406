@@ -180,7 +180,7 @@ dataLake:
   uploadDailyLimit: 1000
   uploadMaxFiles: 10000
 
-# 데이터 소스의 개발용 샘플 데이터셋(ADR 0055, gscode.sample-data.*). 확인용 pod(dev-rw)가 샘플에 접속하고 로컬 개발은 DS-06으로 내려받습니다.
+# 데이터 소스의 개발용 샘플 데이터셋(ADR 0056, gscode.sample-data.*). 확인용 pod(dev-rw)가 샘플에 접속하고 로컬 개발은 DS-06으로 내려받습니다.
 # 켜는 순서: 배포 정의 저장소 차트(gscode-deploy-manifests !19) → Terraform sample-data.tf → 운영 샘플 DB SQL(aws-infra-setup.md 10-15) → 아래 값.
 # 차트 변경 전에 켜면 확인용 release의 샘플 값(env: dev)을 지금 차트가 렌더링하지 못하므로 비워 둡니다.
 sampleData:

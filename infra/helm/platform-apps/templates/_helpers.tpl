@@ -142,7 +142,7 @@ livenessProbe:
 - {name: DATA_LAKE_UPLOAD_MAX_FILES, value: {{ .uploadMaxFiles | toString | quote }}}
 {{- end }}
 {{- end }}
-{{- /* 개발용 샘플 데이터셋(ADR 0055). 샘플 DB는 앱 DB가 켜져 있을 때, Athena·오브젝트 스토리지 샘플은 그 기능(dataLake.roleArn)도 켜져 있을 때만 씁니다. */}}
+{{- /* 개발용 샘플 데이터셋(ADR 0056). 샘플 DB는 앱 DB가 켜져 있을 때, Athena·오브젝트 스토리지 샘플은 그 기능(dataLake.roleArn)도 켜져 있을 때만 씁니다. */}}
 {{- with $.Values.sampleData }}
 {{- with .database }}
 - {name: SAMPLE_DATA_DATABASE, value: {{ . | quote }}}

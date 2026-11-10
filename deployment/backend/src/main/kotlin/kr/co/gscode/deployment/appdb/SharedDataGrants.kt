@@ -9,7 +9,7 @@ import java.sql.Connection
  * `app-<앱 ID>.prod-rw`가 읽을 수 있는 테이블을 원하는 모양으로 맞춥니다. 공용 데이터 DB는 읽기 전용이라 `SELECT`만 주고,
  * 확인용 계정(`dev-*`)에는 주지 않습니다.
  *
- * 개발용 샘플 DB([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md))도 같은 방식으로 맞춥니다. 그때는 [env]가
+ * 개발용 샘플 DB([ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md))도 같은 방식으로 맞춥니다. 그때는 [env]가
  * [AppDbEnv.DEV]이고 확인용 계정 `app-<앱 ID>.dev-rw`에 줍니다. 한 인스턴스는 한 DB·한 계정만 다룹니다.
  *
  * - DB 제공 계정으로 그 DB에 접속해 실행합니다. 테이블은 공용 데이터 소유 역할이 만들고, DB 제공 계정은 기본 권한으로

@@ -47,7 +47,7 @@ class SharedDataTest {
                 "--gscode.shared-data.url=$url",
                 "--gscode.shared-data.username=${postgres.username}",
                 "--gscode.shared-data.password=${postgres.password}",
-                // 확인용 배포는 개발용 샘플 DB를 같은 값으로 넣고 샘플이라고 알립니다(ADR 0055).
+                // 확인용 배포는 개발용 샘플 DB를 같은 값으로 넣고 샘플이라고 알립니다(ADR 0056).
                 "--gscode.shared-data.sample=true",
             ).use { context ->
                 val sharedData = context.getBean(SharedData::class.java)

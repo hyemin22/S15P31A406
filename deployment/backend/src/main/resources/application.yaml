@@ -190,7 +190,7 @@ gscode:
     upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
     upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
   sample-data:
-    # 데이터 소스의 개발용 샘플 데이터셋(ADR 0055). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 DS-06으로 내려받습니다.
+    # 데이터 소스의 개발용 샘플 데이터셋(ADR 0056). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 DS-06으로 내려받습니다.
     # 공용 PostgreSQL 샘플 DB(운영·로컬 gscode_data_sample). 비우면 꺼집니다. 앱 DB 기능이 켜져 있어야 합니다.
     database: ${SAMPLE_DATA_DATABASE:}
     # 샘플 버킷(Terraform 출력 sample_data_bucket)과 Athena 샘플 Glue DB. 버킷을 비우면 내려받기가 미리보기만 줍니다.

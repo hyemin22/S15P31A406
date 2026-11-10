@@ -46,7 +46,7 @@ private data class GrantSource(
  * - Athena는 앱마다 작업 그룹을 두고, 조회 1회 스캔 한도와 하루 과금량 한도([AthenaUsageMeter])로 막습니다.
  * - 승인 때 바로 맞추고 [RECONCILE_INTERVAL]마다 다시 맞춥니다. 운영 관리의 권한 회수·재부여, 관리자의 데이터 소스 수정이 이 안에 반영됩니다.
  * - 설정([DataLakeProperties.roleArn])이 없거나 앱 DB 기능이 운영 IAM 방식으로 켜져 있지 않으면 아무것도 하지 않습니다.
- * - 개발용 샘플([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md))을 설정하면([Runtime.sample]) 확인용 pod(`dev-rw`)의
+ * - 개발용 샘플([ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md))을 설정하면([Runtime.sample]) 확인용 pod(`dev-rw`)의
  *   연결에도 세션 정책을 넣습니다. 개발 중·운영 중인 앱의 데이터 소스 전부를 샘플 Glue DB·샘플 버킷으로 바꿔 주고, 오브젝트 스토리지 쓰기는
  *   앱별 공간(`apps/app-<앱 ID>/objects/`)에만 줍니다.
  */
@@ -66,7 +66,7 @@ class DataLakeService(
         /** 업로드 한도를 세는 수단입니다. 업로드 차단 정책을 설정하지 않으면 둘 다 null입니다. */
         val uploadUsage: ObjectStorageUsage? = null,
         val uploadBlockPolicy: UploadBlockPolicy? = null,
-        /** 개발용 샘플입니다(ADR 0055). 설정하지 않으면 null입니다. */
+        /** 개발용 샘플입니다(ADR 0056). 설정하지 않으면 null입니다. */
         val sample: Sample? = null,
     ) {
         val policy = DataLakePolicy(properties.resultsBucket)
@@ -97,7 +97,7 @@ class DataLakeService(
 
     val isEnabled: Boolean get() = runtime != null
 
-    /** Athena·오브젝트 스토리지 개발용 샘플이 켜져 있는지입니다(ADR 0055). */
+    /** Athena·오브젝트 스토리지 개발용 샘플이 켜져 있는지입니다(ADR 0056). */
     val isSampleEnabled: Boolean get() = runtime?.sample != null
 
     /** 오브젝트 스토리지 업로드 한도입니다(ADR 0043 4절). 업로드 차단 정책을 설정하지 않으면 null입니다. */
@@ -117,7 +117,7 @@ class DataLakeService(
         }
 
     /**
-     * 개발용 샘플 앱별 공간 업로드 한도입니다(ADR 0055 2절). 쓰기 권한(생성·수정)이 있는 오브젝트 스토리지 데이터 소스를 가진
+     * 개발용 샘플 앱별 공간 업로드 한도입니다(ADR 0056 2절). 쓰기 권한(생성·수정)이 있는 오브젝트 스토리지 데이터 소스를 가진
      * 개발 중·운영 중인 앱마다 앱별 공간 전체를 셉니다. 샘플 업로드 차단 정책을 설정하지 않으면 null입니다.
      */
     val sampleUploads: UploadQuota? =
@@ -221,7 +221,7 @@ class DataLakeService(
     }
 
     /**
-     * 확인용 release에 적을 샘플 값입니다(ADR 0055 5절). 샘플이 꺼져 있거나 백엔드가 없거나, 앱의 데이터 소스에 Athena·오브젝트 스토리지가 없으면 null입니다.
+     * 확인용 release에 적을 샘플 값입니다(ADR 0056 5절). 샘플이 꺼져 있거나 백엔드가 없거나, 앱의 데이터 소스에 Athena·오브젝트 스토리지가 없으면 null입니다.
      * 승인 여부와 관계없이 앱의 데이터 소스를 모두 봅니다. 작업 그룹·조회 결과 경로는 공개 pod와 같이 씁니다.
      */
     fun devReleaseValue(app: App): ReleaseDataLake? {
@@ -233,7 +233,7 @@ class DataLakeService(
     }
 
     /**
-     * 확인용 배포를 커밋하기 전에 확인용 pod의 샘플 권한을 맞춥니다(ADR 0055 3절). 샘플을 쓰지 않으면 아무것도 하지 않습니다.
+     * 확인용 배포를 커밋하기 전에 확인용 pod의 샘플 권한을 맞춥니다(ADR 0056 3절). 샘플을 쓰지 않으면 아무것도 하지 않습니다.
      * 부르는 쪽이 앱 행을 잠그고 부르므로 조정자를 거치지 않습니다. 실패하면 예외이고, 부르는 쪽은 확인용 배포를 계속합니다.
      */
     fun prepareSample(app: App) {
@@ -457,7 +457,7 @@ class DataLakeService(
         return DataLakeGrants(tables, objects)
     }
 
-    /** 샘플 Glue DB의 같은 이름 테이블입니다. 실제 데이터 소스가 다른 DB여도 샘플은 샘플 Glue DB 하나에 둡니다(ADR 0055 1절). */
+    /** 샘플 Glue DB의 같은 이름 테이블입니다. 실제 데이터 소스가 다른 DB여도 샘플은 샘플 Glue DB 하나에 둡니다(ADR 0056 1절). */
     private fun sampleTableName(
         key: String,
         runtime: Runtime,
@@ -594,7 +594,7 @@ class DataLakeService(
         private val OBJECT_PERMISSIONS: Set<DataSourcePermission> =
             setOf(DataSourcePermission.CREATE, DataSourcePermission.READ, DataSourcePermission.UPDATE, DataSourcePermission.DELETE)
 
-        /** 확인용 pod가 앱별 공간에서만 쓰는 권한입니다(ADR 0055 2절). */
+        /** 확인용 pod가 앱별 공간에서만 쓰는 권한입니다(ADR 0056 2절). */
         private val WRITE_PERMISSIONS: Set<DataSourcePermission> =
             setOf(DataSourcePermission.CREATE, DataSourcePermission.UPDATE, DataSourcePermission.DELETE)
 
