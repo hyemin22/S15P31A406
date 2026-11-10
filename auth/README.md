@@ -162,6 +162,7 @@ OIDC 전환 이후 개발용·사측 앱의 실제 로그인과 클레임은 S15
 ## Redis 실행과 저장 구조
 
 로컬에서 `docker compose -f compose.redis.yml up -d`로 실행합니다. 종료는 같은 명령의 `up -d` 대신 `down`을 사용합니다.
+Redis는 비밀번호(requirepass)를 요구합니다(S15P31A406-547). 실행 전에 셸 환경변수나 `auth/.env`에 `AUTH_REDIS_PASSWORD`를 넣고, 인증 서버도 같은 값으로 실행합니다.
 127.0.0.1:6379만 공개하며 컨테이너 256MiB, maxmemory 128MiB, noeviction을 사용합니다. 이 수치는 부하 검증 시작값이며 수용량 보장이 아닙니다.
 로컬 구성은 영속화하지 않으므로 재시작 시 재로그인이 필요합니다. 운영에 그대로 복사하지 않습니다.
 
@@ -174,6 +175,7 @@ OIDC 전환 이후 개발용·사측 앱의 실제 로그인과 클레임은 S15
 연결 설정은 AUTH_REDIS_HOST, AUTH_REDIS_PORT(기본 6379), AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다.
 local만 host가 localhost로 기본 설정됩니다. dev/prod는 반드시 호스트를 전달합니다.
 실제 환경에서는 접근 가능한 서버를 제한하고 ACL·TLS를 구성합니다. Redis는 일반 캐시와 분리하고 noeviction 정책을 유지합니다.
+운영(platform-apps 차트)은 Redis에 비밀번호(`redis.auth.enabled`, SSM `auth/redis-password`)를 걸어 인증 서버에만 `AUTH_REDIS_PASSWORD`로 넣고, NetworkPolicy로 인증 서버 pod의 수신만 받습니다(S15P31A406-547).
 블랙리스트가 임의 퇴출되면 차단 토큰이 다시 허용될 수 있습니다. 메모리 부족 시 쓰기가 실패하므로 사용량·쓰기 실패를 관찰합니다.
 스냅샷 복원이나 오래된 복제본 승격 시 삭제된 세션·과거 세대가 되살아날 수 있습니다. 그런 복구에서는 인증 데이터를 초기화하고 전체 재로그인을 요구합니다.
 리프레시 JWT의 audience는 액세스 audience 뒤에 `:refresh`를 붙이며 token_use=refresh, sid, sub, version, iat, exp를 검증합니다.
