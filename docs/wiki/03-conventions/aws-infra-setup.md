@@ -144,7 +144,7 @@ terraform init -backend-config=backend.hcl
 | --- | --- | --- |
 | `owner` | 담당자 이름 | 모든 자원의 `Owner` 태그 |
 | `cluster_admin_principal_arns` | 팀원 IAM ARN 목록 | EKS 관리자. apply한 사람은 넣지 않아도 관리자입니다(`enable_cluster_creator_admin_permissions`) |
-| `cluster_endpoint_public_access_cidrs` | 팀 출구 IP(`<IP>/32`) | **비우면 `0.0.0.0/0`**으로 EKS API가 열립니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한) |
+| `cluster_endpoint_public_access_cidrs` | 팀 출구 IP(`<IP>/32`) | **필수**입니다. 기본값이 없어 빠지면 plan이 멈추고, 빈 목록·`0.0.0.0/0`(`/0` 대역)은 검증에서 막힙니다(S15P31A406-560). 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한) |
 | `wait_for_certificate_validation` | 처음에는 넣지 않음(`false`) | 5단계에서 `true` |
 | `gateway_alb_dns_name` | 처음에는 넣지 않음 | 8단계에서 넣음 |
 

@@ -44,7 +44,14 @@ variable "kubernetes_version" {
 variable "cluster_endpoint_public_access_cidrs" {
   description = "EKS API 엔드포인트에 접근할 수 있는 CIDR. 팀원 출구 IP로 좁힙니다. (배포는 클러스터 안의 Argo CD가 하므로 Jenkins는 필요 없습니다)"
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  # 기본값을 두지 않습니다. tfvars가 빠진 채 apply해도 EKS API가 인터넷 전체에 열리지 않게 합니다(S15P31A406-560, 보안 점검 V6-TOOLS-02).
+
+  validation {
+    condition = length(var.cluster_endpoint_public_access_cidrs) > 0 && alltrue([
+      for cidr in var.cluster_endpoint_public_access_cidrs : can(cidrhost(cidr, 0)) && !endswith(cidr, "/0")
+    ])
+    error_message = "cluster_endpoint_public_access_cidrs에는 팀 출구 IP(예: 203.0.113.10/32)를 넣습니다. 비워 두거나 0.0.0.0/0처럼 전체를 여는 대역은 쓸 수 없습니다."
+  }
 }
 
 variable "cluster_admin_principal_arns" {
