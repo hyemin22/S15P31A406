@@ -220,3 +220,10 @@ resources:
 
 redis:
   image: redis:7.4-alpine
+  # Redis 비밀번호(requirepass, S15P31A406-547). 켜면 ExternalSecret이 SSM <global.ssmPrefix>/auth/redis-password를 읽어
+  # Secret(secretName, 키 password)을 만들고 Redis와 인증 서버(AUTH_REDIS_PASSWORD)에만 넣습니다.
+  # 값을 등록하기 전에 켜면 ExternalSecret이 실패해 Redis·인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 하고,
+  # 켜면 Redis가 다시 떠서 로그인 세션이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 secretName 버전을 올립니다.
+  auth:
+    enabled: false
+    secretName: redis-auth-v1

@@ -77,6 +77,23 @@ deploymentOpsInternal:
 
 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` JWT를 발급해 `<global.ssmPrefix>/service-tokens/deployment-ops-internal`에 등록한 뒤(`publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`) 켭니다. 켜면 ExternalSecret이 그 경로로 `secretName`의 `token` 키를 만들고, ops와 배포 플랫폼에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다. 배포 플랫폼은 클러스터 안 주소(`OPS_BASE_URL=http://ops-backend:8080`)로 부르므로 HTTPRoute를 더하지 않습니다. 운영 관리 주소의 `/internal`은 지표 수집 대상 목록만 ops-backend로 가고 그 밖의 경로는 운영 관리 화면으로 가서, 이 내부 API는 바깥에서 닿지 않습니다.
 
+## 인증 서버 Redis 보호
+
+인증 서버 Redis에는 로그인 세션과 앱·회원 권한 캐시가 있어, 다른 pod가 읽거나 바꾸면 권한을 올릴 수 있습니다(S15P31A406-547, 보안 점검 V4-EDGE-01). 차트는 두 겹으로 막습니다.
+
+- **NetworkPolicy `redis`(항상 그림)**: Redis pod의 수신을 같은 Namespace의 `app.kubernetes.io/name: auth` pod에서 오는 TCP 6379로만 제한합니다. 다른 플랫폼 pod와 사용자 앱 Namespace는 닿지 않습니다. EKS에서는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)이 켜져야 실제로 동작합니다. 플랫폼 Namespace 전체 default-deny는 아직 두지 않았습니다.
+- **비밀번호 `redis.auth.enabled`(기본 false)**: 켜면 ExternalSecret이 `<global.ssmPrefix>/auth/redis-password`를 읽어 `redis.auth.secretName`(기본 `redis-auth-v1`)의 `password` 키를 만듭니다. Redis는 `--requirepass $(REDIS_PASSWORD)`로 받고 준비 상태 검사의 `redis-cli`는 `REDISCLI_AUTH`로 같은 값을 쓰며, 인증 서버에만 `AUTH_REDIS_PASSWORD`로 넣습니다. 다른 백엔드와 `auth-env`에는 넣지 않습니다.
+
+```yaml
+redis:
+  auth:
+    enabled: true
+    secretName: redis-auth-v1
+```
+
+- SSM 값 없이 켜면 ExternalSecret이 실패해 Redis와 인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다. 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
+- 켜거나 비밀번호를 바꾸면 Redis가 다시 떠서 로그인 세션·MCP 등록이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 SSM 값을 바꾸고 `secretName` 버전을 올려 Redis와 인증 서버가 함께 새 Secret으로 다시 뜨게 합니다.
+
 ## 거버넌스 RAG
 
 배포 플랫폼의 공개 요청 보안 검사([ADR 0044](../../../docs/wiki/02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md)·[0047](../../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md)·[0048](../../../docs/wiki/02-architecture/adr/0048-governance-rag-openai-compatible-llm.md))는 기본값이 꺼짐입니다. 켜는 순서(DB 변경 0023·0025, SSM 등록, 노드 여유 확인)는 [운영 인프라 매뉴얼 10-14](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-14-거버넌스-rag-켜기-s15p31a406-447)에 있습니다.
@@ -104,4 +121,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. `redis-auth.test.mjs`는 Redis 비밀번호 인자·Secret 참조(Redis와 인증 서버만)와 인증 서버 pod만 받는 Redis NetworkPolicy를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
