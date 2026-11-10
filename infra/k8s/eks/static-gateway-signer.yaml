@@ -1,0 +1,13 @@
+# 정적 게이트웨이의 S3 읽기 서명(ADR 0054, S15P31A406-561). 운영 EKS에만 둡니다. 로컬은 SeaweedFS를 서명 없이 읽습니다.
+# 정적 버킷은 정적 게이트웨이 전용 역할(Terraform static.tf의 static_gateway_pod_identity)만 읽을 수 있습니다.
+# 이 서비스 계정에 EKS Pod Identity로 그 역할이 연결되고, 사이드카(kustomization.yaml의 static-gateway 패치)가 그 자격 증명으로 서명합니다.
+# 쿠버네티스 API는 쓰지 않으므로 API 토큰은 마운트하지 않습니다. Pod Identity 토큰은 웹훅이 따로 넣습니다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: static-gateway
+  namespace: gscode-gateway
+  labels:
+    app.kubernetes.io/name: static-gateway
+    app.kubernetes.io/part-of: gscode
+automountServiceAccountToken: false

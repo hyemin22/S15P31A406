@@ -80,6 +80,24 @@ case "$DATA_LAKE_ROLE_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_ROLE_ARN= DATA_LAK
 case "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN= ;; esac
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
+# 정적 게이트웨이(Nginx)가 버킷을 읽을 주소(ADR 0054). 지금 Deployment에 서명 사이드카가 없으면(master 반영 전) 예전처럼 버킷을 직접 읽게 둡니다.
+# 사이드카가 반영된 뒤 다시 실행하면 사이드카 주소로 바뀝니다. 조회가 NotFound 말고 다른 이유로 실패하면 바꾸지 않고 멈춥니다.
+# shellcheck source=static-gateway-origin.sh
+. "$DIR/static-gateway-origin.sh"
+STATIC_GATEWAY_ERR=$(mktemp)
+if ! STATIC_GATEWAY_CONTAINERS=$($K -n gscode-gateway get deployment static-gateway \
+  -o jsonpath='{.spec.template.spec.containers[*].name}' 2>"$STATIC_GATEWAY_ERR"); then
+  if grep -q NotFound "$STATIC_GATEWAY_ERR"; then
+    STATIC_GATEWAY_CONTAINERS=
+  else
+    echo "정적 게이트웨이 Deployment를 읽지 못했습니다: $(cat "$STATIC_GATEWAY_ERR")" >&2
+    rm -f "$STATIC_GATEWAY_ERR"
+    exit 1
+  fi
+fi
+rm -f "$STATIC_GATEWAY_ERR"
+STATIC_S3_ORIGIN=$(static_gateway_s3_origin "$STATIC_GATEWAY_CONTAINERS" "$STATIC_BUCKET_DOMAIN")
+
 # ALB 접속 허용 대역(S15P31A406-389). 사내 IP 대역은 Git에 두지 않고 Parameter Store에서 읽어 Ingress의 inbound-cidrs로 넣습니다.
 # 파라미터가 없거나 비어 있으면 지금처럼 전체 공개(0.0.0.0/0)입니다. 읽기 권한 오류 같은 다른 실패는 ALB를 바꾸지 않고 멈춥니다.
 # Load Balancer Controller는 대역마다 리스너 포트(ingress.yaml listen-ports: 80, 443) 수만큼 ALB 보안 그룹 규칙을 만듭니다.
@@ -123,7 +141,7 @@ cat <<EOF
 클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
 설치              aws-load-balancer-controller $LBC_CHART_VERSION, cluster-autoscaler $CA_CHART_VERSION($CA_IMAGE_TAG), Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
-                  (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
+                  (정적 게이트웨이 → $STATIC_S3_ORIGIN → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
                   (ALB 접속: $ALB_ACCESS)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
                   (앱 전용 DB는 $RDS_HOST:5432에 RDS IAM 인증, 리전 $REGION. env.databaseServer)
@@ -260,13 +278,18 @@ spec:
         - target:
             kind: ConfigMap
             name: static-gateway-env
+          # Nginx는 같은 pod의 서명 프록시 사이드카(S3_ORIGIN)를 부르고, 사이드카가 S3_HOST로 S3_REGION 서명해 보냅니다(ADR 0054).
+          # 사이드카가 아직 없으면 S3_ORIGIN은 예전처럼 버킷 주소입니다(static-gateway-origin.sh). S3_REGION은 키가 없는 master에서도 깨지지 않게 add입니다.
           patch: |-
             - op: replace
               path: /data/S3_ORIGIN
-              value: https://$STATIC_BUCKET_DOMAIN
+              value: $STATIC_S3_ORIGIN
             - op: replace
               path: /data/S3_HOST
               value: $STATIC_BUCKET_DOMAIN
+            - op: add
+              path: /data/S3_REGION
+              value: $REGION
         - target:
             kind: Ingress
             name: gscode-gateway

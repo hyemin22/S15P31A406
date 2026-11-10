@@ -227,7 +227,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | AWS Load Balancer Controller(Terraform이 만든 Pod Identity 역할) | `kube-system`, 플랫폼 노드 |
 | Cluster Autoscaler(Terraform이 만든 Pod Identity 역할, [ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)) | `kube-system`, 플랫폼 노드. 두 노드 그룹을 `min`~`max` 안에서 늘리고 줄임 |
 | Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
-| Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN·ALB 접속 허용 대역(Parameter Store `/gscode/prod/network/allowed-cidrs`, 없으면 전체 공개, [14절](#alb앱포털-주소에-ip-허용-목록-적용))은 kustomize 패치로 넣음 |
+| Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. 정적 버킷 주소·리전(정적 게이트웨이의 서명 사이드카가 읽음, ADR 0054)·인증서 ARN·ALB 접속 허용 대역(Parameter Store `/gscode/prod/network/allowed-cidrs`, 없으면 전체 공개, [14절](#alb앱포털-주소에-ip-허용-목록-적용))은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
 | 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹. 앱 전용 DB 서버 `env.databaseServer`(`rds_endpoint`, 5432, RDS IAM 인증, 리전)와 크기 확인 명령(`sizeGuard.command`)을 넣고, 크기 확인 이미지는 배포 정의 저장소 `platform/size-guard.yaml`을 값 파일로 읽음([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3·4절) |
 | Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
@@ -905,7 +905,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 2026-10-22 첫 설치(S15P31A406-15)에서 위 표를 모두 확인했습니다. ALB 헬스체크는 Envoy 프록시의 `19003` 포트(`/ready`)로 들어와 두 대상이 `healthy`였고, `*.gscode.co.kr`·`*.dev.gscode.co.kr`은 인증서 오류 없이 404, HTTP는 HTTPS로 301이었습니다. platform 노드 한 대가 pod 17개 한도에 닿아 노드 그룹을 2대로 늘렸습니다([13절](#13-비용-줄이기와-정리)). 아래는 아직 남은 것입니다.
 
-- 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
+- 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`). 읽기는 정적 게이트웨이 역할(서명 사이드카)만 허용합니다. 사이드카 로그(`kubectl -n gscode-gateway logs deploy/static-gateway -c s3-signer`)에 자격 증명 오류가 없는지 봅니다([ADR 0054](../02-architecture/adr/0054-static-gateway-signed-s3-read.md)).
 - 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
 - 앱 저장소의 ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445). 플랫폼 저장소(최근 10개 보관)는 운영 중인 태그가 저장소마다 가장 최근 이미지임을 2026-11-05에 확인했습니다(S15P31A406-519).
 
@@ -1082,6 +1082,6 @@ bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트> --yes      # �
 | 무엇 | 이유 |
 | --- | --- |
 | RDS | 공인 IP가 없고(`publicly_accessible = false`) 인터넷 경로가 없는 database 서브넷에 있으며, EKS 노드 보안 그룹의 5432만 받습니다. IP를 더해 여는 방식이 아니라, 클러스터 안의 파드를 거쳐 접속합니다 |
-| 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 VPC 엔드포인트를 거친 읽기만 허용합니다. Jenkins는 IAM 키로 올립니다 |
+| 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 정적 게이트웨이 역할이 VPC 엔드포인트를 거쳐 보낸 읽기만 허용합니다(서명 사이드카, ADR 0054). Jenkins는 IAM 키로 올립니다 |
 | SSAFY EC2 SSH(22) | SSAFY가 지급한 서버의 기본 설정(ufw 22 허용)을 그대로 씁니다. 키 파일로만 접속합니다 |
 | SSAFY EC2 HTTP(80) | Let's Encrypt가 도메인 소유를 확인하는 곳이라 IP를 정할 수 없습니다. 평소에는 ufw로 닫혀 있고, certbot이 인증서를 받거나 갱신하는 동안만 열립니다 |
