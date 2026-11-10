@@ -242,4 +242,5 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info, prometheus
+        # 지표(prometheus)는 열지 않습니다. 플랫폼 백엔드 지표는 수집하지 않고(ADR 0032), 열면 클러스터 안의 다른 Pod가 토큰 없이 읽습니다(S15P31A406-557).
+        include: health, info
