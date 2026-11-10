@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.datalake
 
 import jakarta.annotation.PreDestroy
 import kr.co.gscode.deployment.appdb.AppDatabaseService
+import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
@@ -10,8 +11,10 @@ import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.ReleaseDataLake
+import kr.co.gscode.deployment.manifest.SAMPLE_ENV
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
+import kr.co.gscode.deployment.sampledata.SampleDataProperties
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
@@ -26,6 +29,12 @@ import java.util.concurrent.TimeUnit
 /** 앱의 Athena·오브젝트 스토리지 권한이 바뀌었습니다. 트랜잭션이 커밋된 뒤 [DataLakeService]가 실제 권한을 다시 맞춥니다. */
 data class DataLakeChanged(
     val appId: Long,
+)
+
+/** Athena 샘플 테이블의 열(이름, 타입)과 데이터 위치입니다(DS-06). 샘플이 없으면 둘 다 null입니다. */
+data class SampleTable(
+    val columns: List<Pair<String, String>>?,
+    val location: ObjectStorageLocation?,
 )
 
 /** 데이터 소스 한 행에서 권한을 정하는 데 쓰는 값입니다. */
@@ -45,6 +54,9 @@ private data class GrantSource(
  * - Athena는 앱마다 작업 그룹을 두고, 조회 1회 스캔 한도와 하루 과금량 한도([AthenaUsageMeter])로 막습니다.
  * - 승인 때 바로 맞추고 [RECONCILE_INTERVAL]마다 다시 맞춥니다. 운영 관리의 권한 회수·재부여, 관리자의 데이터 소스 수정이 이 안에 반영됩니다.
  * - 설정([DataLakeProperties.roleArn])이 없거나 앱 DB 기능이 운영 IAM 방식으로 켜져 있지 않으면 아무것도 하지 않습니다.
+ * - 개발용 샘플([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md))을 설정하면([Runtime.sample]) 확인용 pod(`dev-rw`)의
+ *   연결에도 세션 정책을 넣습니다. 개발 중·운영 중인 앱의 데이터 소스 전부를 샘플 Glue DB·샘플 버킷으로 바꿔 주고, 오브젝트 스토리지 쓰기는
+ *   앱별 공간(`apps/app-<앱 ID>/objects/`)에만 줍니다.
  */
 class DataLakeService(
     private val appDatabaseService: AppDatabaseService,
@@ -64,16 +76,28 @@ class DataLakeService(
         /** 업로드 한도를 세는 수단입니다. 업로드 차단 정책을 설정하지 않으면 둘 다 null입니다. */
         val uploadUsage: ObjectStorageUsage? = null,
         val uploadBlockPolicy: UploadBlockPolicy? = null,
+        /** 개발용 샘플입니다(ADR 0054). 설정하지 않으면 null입니다. */
+        val sample: Sample? = null,
     ) {
         val policy = DataLakePolicy(properties.resultsBucket)
         val meter = AthenaUsageMeter(workgroups, properties.dailyQuota.toBytes())
     }
+
+    /** 개발용 샘플 구성 요소입니다. [access]는 확인용 ServiceAccount(`dev-rw`)의 연결을 샘플 공용 역할로 고칩니다. */
+    class Sample(
+        val bucket: String,
+        val glueDatabase: String,
+        val access: DataLakeAccess,
+    )
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val scheduler: ScheduledExecutorService =
         Executors.newSingleThreadScheduledExecutor { Thread(it, "data-lake-reconcile").apply { isDaemon = true } }
 
     val isEnabled: Boolean get() = runtime != null
+
+    /** Athena·오브젝트 스토리지 개발용 샘플이 켜져 있는지입니다(ADR 0054). */
+    val isSampleEnabled: Boolean get() = runtime?.sample != null
 
     /** 오브젝트 스토리지 업로드 한도입니다(ADR 0043 4절). 업로드 차단 정책을 설정하지 않으면 null입니다. */
     val uploads: UploadQuota? =
@@ -192,6 +216,56 @@ class DataLakeService(
         eventPublisher.publishEvent(DataLakeChanged(appId))
     }
 
+    /**
+     * 확인용 release에 적을 샘플 값입니다(ADR 0054 5절). 샘플이 꺼져 있거나 백엔드가 없거나, 앱의 데이터 소스에 Athena·오브젝트 스토리지가 없으면 null입니다.
+     * 승인 여부와 관계없이 앱의 데이터 소스를 모두 봅니다. 작업 그룹·조회 결과 경로는 공개 pod와 같이 씁니다.
+     */
+    fun devReleaseValue(app: App): ReleaseDataLake? {
+        val runtime = runtime ?: return null
+        val sample = runtime.sample ?: return null
+        if (app.type != AppType.FE_BE || app.dataSources.map { sourceOf(it.dataSource) }.none(::isDataLake)) return null
+        val prod = checkNotNull(releaseValue(checkNotNull(app.id)))
+        return prod.copy(database = sample.glueDatabase, env = SAMPLE_ENV, sampleBucket = sample.bucket)
+    }
+
+    /**
+     * 확인용 배포를 커밋하기 전에 확인용 pod의 샘플 권한을 맞춥니다(ADR 0054 3절). 샘플을 쓰지 않으면 아무것도 하지 않습니다.
+     * 부르는 쪽이 앱 행을 잠그고 부르므로 조정자를 거치지 않습니다. 실패하면 예외이고, 부르는 쪽은 확인용 배포를 계속합니다.
+     */
+    fun prepareSample(app: App) {
+        if (devReleaseValue(app) == null) return
+        applySample(checkNotNull(app.id), app.dataSources.map { sourceOf(it.dataSource) })
+    }
+
+    /** 앱의 확인용 pod 샘플 권한을 앱 상태와 데이터 소스대로 맞춥니다. 받을 것이 없으면 연결을 앱 DB 역할로 되돌립니다. */
+    fun syncSample(appId: Long) =
+        coordinator.sync(appId) {
+            if (runtime?.sample == null) return@sync
+            applySample(appId, sampleSources(appId))
+        }
+
+    /**
+     * Glue 샘플 테이블의 열 이름·타입과 데이터 위치입니다(DS-06). 샘플이 꺼져 있으면 null, 샘플 테이블이 없거나 샘플 버킷 밖이면
+     * 열이 null입니다. [key]는 데이터 소스의 테이블명(`t` 또는 `DB.t`)입니다.
+     */
+    fun sampleTable(key: String): SampleTable? {
+        val runtime = runtime ?: return null
+        val sample = runtime.sample ?: return null
+        val name = sampleTableName(key, runtime, sample) ?: return SampleTable(null, null)
+        val location = external("Athena 샘플 테이블 확인") { runtime.catalog.freshLocation(name) }
+        if (location?.bucket != sample.bucket) return SampleTable(null, null)
+        return SampleTable(external("Athena 샘플 테이블 확인") { runtime.catalog.columns(name) }, location)
+    }
+
+    /** 오브젝트 스토리지 데이터 소스([key])의 샘플 위치입니다(DS-06). 샘플이 꺼져 있거나 회사 데이터 버킷의 경로가 아니면 null입니다. */
+    fun sampleObjects(key: String): ObjectStorageLocation? {
+        val runtime = runtime ?: return null
+        val sample = runtime.sample ?: return null
+        val location = ObjectStorageLocation.of(key)
+        if (location.bucket != runtime.properties.bucket) return null
+        return ObjectStorageLocation(sample.bucket, SampleDataProperties.OBJECTS_PREFIX + (location.path ?: ""))
+    }
+
     @TransactionalEventListener(fallbackExecution = true)
     fun onChanged(event: DataLakeChanged) {
         quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
@@ -226,8 +300,10 @@ class DataLakeService(
 
     /** 데이터 소스를 쓰는 모든 백엔드 앱의 권한을 다시 맞춥니다. 승인이 회수된 앱도 되돌리도록 승인 여부와 관계없이 봅니다. */
     fun reconcile() {
-        if (runtime == null) return
-        candidateAppIds().forEach { appId -> quietly(appId) { syncGranted(appId) } }
+        val runtime = runtime ?: return
+        val candidates = candidateAppIds()
+        candidates.forEach { appId -> quietly(appId) { syncGranted(appId) } }
+        if (runtime.sample != null) candidates.forEach { appId -> quietly(appId) { syncSample(appId) } }
     }
 
     @EventListener(ApplicationReadyEvent::class)
@@ -303,6 +379,101 @@ class DataLakeService(
                 .filter { it.location.bucket == bucket && it.permissions.isNotEmpty() }
         return DataLakeGrants(tables, objects)
     }
+
+    /**
+     * 확인용 pod의 샘플 권한을 [sources]대로 맞춥니다. Athena 테이블은 같은 이름의 샘플 Glue 테이블(샘플 버킷 안)을 읽기로,
+     * 오브젝트 스토리지는 샘플 경로 읽기와 앱별 공간의 세부 권한으로 바꿉니다. 세션 정책이 상한을 넘으면 경고만 남기고 샘플 권한을 주지 않습니다.
+     */
+    private fun applySample(
+        appId: Long,
+        sources: Collection<GrantSource>,
+    ) {
+        val runtime = checkNotNull(runtime)
+        val sample = checkNotNull(runtime.sample)
+        val grants = sampleGrants(appId, sources, runtime, sample)
+        if (grants.isEmpty) {
+            sample.access.apply(appId, null)
+            return
+        }
+        val policy =
+            try {
+                runtime.policy.render(appId, grants, AppDbEnv.DEV)
+            } catch (e: DataLakePolicyTooLargeException) {
+                log.warn("확인용 pod 샘플 세션 정책이 상한을 넘어 샘플 권한을 주지 않습니다. appId={} length={}", appId, e.length)
+                sample.access.apply(appId, null)
+                return
+            }
+        if (sample.access.currentPolicy(appId) == null) appDatabaseService.prepareApp(appId)
+        if (grants.tables.isNotEmpty() && runtime.workgroups.isEnabled(appId) == null) runtime.workgroups.ensure(appId)
+        sample.access.apply(appId, policy)
+    }
+
+    private fun sampleGrants(
+        appId: Long,
+        sources: Collection<GrantSource>,
+        runtime: Runtime,
+        sample: Sample,
+    ): DataLakeGrants {
+        val tables =
+            sources
+                .filter { it.target == DataSourceTarget.ATHENA_TABLE && DataSourcePermission.READ in it.permissions && it.key != null }
+                .mapNotNull { sampleTableName(checkNotNull(it.key), runtime, sample) }
+                .distinct()
+                .mapNotNull { name ->
+                    val location = external("Athena 샘플 테이블 확인") { runtime.catalog.location(name) }
+                    if (location?.bucket != sample.bucket) {
+                        log.info("샘플이 없는 Athena 테이블을 건너뜁니다. table={}.{} location={}", name.database, name.table, location)
+                        return@mapNotNull null
+                    }
+                    AthenaTableGrant(name.database, name.table, location)
+                }
+        val objects =
+            sources
+                .filter { it.target == DataSourceTarget.OBJECT_STORAGE && it.key != null }
+                .map { ObjectStorageLocation.of(checkNotNull(it.key)) to (it.permissions intersect OBJECT_PERMISSIONS) }
+                .filter { (location, permissions) -> location.bucket == runtime.properties.bucket && permissions.isNotEmpty() }
+                .flatMap { (location, permissions) ->
+                    val path = location.path ?: ""
+                    listOfNotNull(
+                        ObjectStorageGrant(
+                            ObjectStorageLocation(sample.bucket, SampleDataProperties.OBJECTS_PREFIX + path),
+                            setOf(DataSourcePermission.READ),
+                        ).takeIf { DataSourcePermission.READ in permissions },
+                        ObjectStorageGrant(
+                            ObjectStorageLocation(sample.bucket, SampleDataProperties.appSpacePrefix(appId) + path),
+                            permissions,
+                        ).takeIf { (permissions intersect WRITE_PERMISSIONS).isNotEmpty() },
+                    )
+                }
+        return DataLakeGrants(tables, objects)
+    }
+
+    /** 샘플 Glue DB의 같은 이름 테이블입니다. 실제 데이터 소스가 다른 DB여도 샘플은 샘플 Glue DB 하나에 둡니다(ADR 0054 1절). */
+    private fun sampleTableName(
+        key: String,
+        runtime: Runtime,
+        sample: Sample,
+    ): AthenaTableName? =
+        AthenaTableName.parse(key, runtime.properties.glueDatabase)?.let { AthenaTableName(sample.glueDatabase, it.table) }
+
+    /** 확인용 pod가 받을 데이터 소스입니다. 개발 중·운영 중인 백엔드 앱의 데이터 소스 전부이고 승인 여부는 보지 않습니다. */
+    private fun sampleSources(appId: Long): List<GrantSource> =
+        jdbcTemplate.query(
+            """
+            SELECT ds.target::text AS target, ds.key, ds.permission::text[] AS permission
+              FROM app_data_source ads
+              JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+              JOIN app a ON a.app_id = ads.app_id
+             WHERE ads.app_id = ? AND a.type = 'FE_BE' AND a.status IN ('DEVELOPING', 'OPERATING')
+               AND ds.target IN ('ATHENA_TABLE', 'OBJECT_STORAGE') AND ds.key IS NOT NULL
+            """.trimIndent(),
+            { rs, _ ->
+                @Suppress("UNCHECKED_CAST")
+                val permissions = (rs.getArray("permission").array as Array<String>).map(DataSourcePermission::valueOf).toSet()
+                GrantSource(DataSourceTarget.valueOf(rs.getString("target")), rs.getString("key"), permissions)
+            },
+            appId,
+        )
 
     private fun grantedSources(appId: Long): List<GrantSource> =
         jdbcTemplate.query(
@@ -395,6 +566,10 @@ class DataLakeService(
         /** 오브젝트 스토리지에서 쓰는 세부 권한입니다. 「앱 전용 DB」는 공용 PostgreSQL 전용이라 뺍니다. */
         private val OBJECT_PERMISSIONS: Set<DataSourcePermission> =
             setOf(DataSourcePermission.CREATE, DataSourcePermission.READ, DataSourcePermission.UPDATE, DataSourcePermission.DELETE)
+
+        /** 확인용 pod가 앱별 공간에서만 쓰는 권한입니다(ADR 0054 2절). */
+        private val WRITE_PERMISSIONS: Set<DataSourcePermission> =
+            setOf(DataSourcePermission.CREATE, DataSourcePermission.UPDATE, DataSourcePermission.DELETE)
 
         private fun sourceOf(dataSource: DataSource) = GrantSource(dataSource.target, dataSource.key, dataSource.permissions.toSet())
 

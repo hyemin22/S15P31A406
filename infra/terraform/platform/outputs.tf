@@ -132,3 +132,13 @@ output "data_lake_upload_block_policy_arn" {
   description = "오브젝트 스토리지 업로드 차단 정책. 배포 플랫폼이 한도를 넘은 폴더의 업로드 거부로 내용을 바꿉니다(ADR 0043)."
   value       = aws_iam_policy.app_data_upload_block.arn
 }
+
+output "sample_data_app_role_arn" {
+  description = "앱 확인용 pod(dev-rw)가 개발용 샘플 Athena·오브젝트 스토리지를 쓰는 공용 역할. 배포 플랫폼 SAMPLE_DATA_ROLE_ARN(ADR 0054)."
+  value       = aws_iam_role.app_sample_data.arn
+}
+
+output "sample_data_bucket" {
+  description = "개발용 샘플 버킷. athena/·objects/는 관리자가 올리고, apps/는 확인용 pod, exports/는 배포 플랫폼이 씁니다. SAMPLE_DATA_BUCKET(ADR 0054)."
+  value       = aws_s3_bucket.sample_data.bucket
+}

@@ -29,6 +29,7 @@ class SharedDataTest {
         SpringApplication.run(Application::class.java, "--server.port=0").use { context ->
             val sharedData = context.getBean(SharedData::class.java)
             assertFalse(sharedData.isAvailable)
+            assertFalse(sharedData.isSample)
             assertFailsWith<SharedDataUnavailableException> { sharedData.jdbcClient() }
         }
     }
@@ -46,9 +47,12 @@ class SharedDataTest {
                 "--gscode.shared-data.url=$url",
                 "--gscode.shared-data.username=${postgres.username}",
                 "--gscode.shared-data.password=${postgres.password}",
+                // 확인용 배포는 개발용 샘플 DB를 같은 값으로 넣고 샘플이라고 알립니다(ADR 0054).
+                "--gscode.shared-data.sample=true",
             ).use { context ->
                 val sharedData = context.getBean(SharedData::class.java)
                 assertTrue(sharedData.isAvailable)
+                assertTrue(sharedData.isSample)
                 assertEquals(
                     1,
                     sharedData

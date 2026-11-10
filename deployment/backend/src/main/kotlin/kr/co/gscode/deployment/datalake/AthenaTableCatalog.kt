@@ -44,6 +44,12 @@ interface AthenaTableCatalog {
     /** [location]과 같지만 기억한 값을 쓰지 않습니다. 데이터 소스 등록·수정의 확인에 씁니다. */
     fun freshLocation(name: AthenaTableName): ObjectStorageLocation?
 
+    /**
+     * 테이블의 열 이름과 타입입니다(일반 열 다음 분할 열). 테이블이 없으면 null입니다. 샘플 내려받기(DS-06)에서 씁니다.
+     * 기억한 값을 쓰지 않습니다.
+     */
+    fun columns(name: AthenaTableName): List<Pair<String, String>>? = null
+
     companion object {
         /** `s3://버킷/폴더/`를 버킷과 폴더로 나눕니다. 폴더는 `/`로 끝나게 맞춥니다. S3 주소가 아니면 null입니다. */
         fun parseLocation(location: String?): ObjectStorageLocation? {
@@ -100,6 +106,16 @@ class GlueAthenaTableCatalog(
         cache[name] = Cached(location, clock.instant())
         return location
     }
+
+    override fun columns(name: AthenaTableName): List<Pair<String, String>>? =
+        try {
+            val table = glue.getTable { it.databaseName(name.database).name(name.table) }.table()
+            (table.storageDescriptor()?.columns().orEmpty() + table.partitionKeys().orEmpty()).map { it.name() to it.type() }
+        } catch (e: EntityNotFoundException) {
+            null
+        } catch (e: AccessDeniedException) {
+            null
+        }
 
     companion object {
         fun createClient(region: String): GlueClient =

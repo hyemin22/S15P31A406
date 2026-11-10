@@ -86,7 +86,8 @@ class AppDbUnitTest {
 
     @Test
     fun `역할 설정은 제한 계정에 문장 시간을 걸고 pgaudit 범위를 계정별로 나눈다`() {
-        assertEquals(3, AppDbProvisioner.connectionLimit(AppDbEnv.DEV, AppDbAccount.RW))
+        // 확인용 계정도 개발용 샘플 DB 연결(ADR 0054)을 함께 쓰므로 공개 제한 계정과 같은 5입니다.
+        assertEquals(5, AppDbProvisioner.connectionLimit(AppDbEnv.DEV, AppDbAccount.RW))
         assertEquals(5, AppDbProvisioner.connectionLimit(AppDbEnv.PROD, AppDbAccount.RW))
         assertEquals(4, AppDbProvisioner.connectionLimit(AppDbEnv.DEV, AppDbAccount.ADMIN))
         assertEquals(4, AppDbProvisioner.connectionLimit(AppDbEnv.PROD, AppDbAccount.ADMIN))

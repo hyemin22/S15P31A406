@@ -40,6 +40,11 @@ class PodIdentityDataLakeAccess(
     private val dataRoleArn: String,
     private val appDbRoleArn: String,
     private val jsonMapper: JsonMapper,
+    /**
+     * 연결을 고칠 ServiceAccount입니다. 회사 데이터는 공개 제한 계정 [SERVICE_ACCOUNT](`prod-rw`), 개발용 샘플은 확인용 계정 `dev-rw`와
+     * 샘플 공용 역할([dataRoleArn])입니다([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md)).
+     */
+    private val serviceAccount: String = SERVICE_ACCOUNT,
 ) : DataLakeAccess {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -49,7 +54,7 @@ class PodIdentityDataLakeAccess(
     ) {
         val current = find(appId)
         if (policy != null) {
-            checkNotNull(current) { "공개 제한 계정의 Pod Identity 연결이 없습니다: ${AppDbNames.namespace(appId)}/$SERVICE_ACCOUNT" }
+            checkNotNull(current) { "앱 DB 계정의 Pod Identity 연결이 없습니다: ${AppDbNames.namespace(appId)}/$serviceAccount" }
             if (current.roleArn() == dataRoleArn && current.disableSessionTags() == true && samePolicy(current.policy(), policy)) return
             eks.updatePodIdentityAssociation {
                 it
@@ -59,7 +64,7 @@ class PodIdentityDataLakeAccess(
                     .disableSessionTags(true)
                     .policy(policy)
             }
-            log.info("Athena·오브젝트 스토리지 세션 정책을 넣었습니다. appId={} length={}", appId, policy.length)
+            log.info("Athena·오브젝트 스토리지 세션 정책을 넣었습니다. appId={} serviceAccount={} length={}", appId, serviceAccount, policy.length)
             return
         }
         if (current == null || current.roleArn() != dataRoleArn) return
@@ -68,11 +73,11 @@ class PodIdentityDataLakeAccess(
             it
                 .clusterName(clusterName)
                 .namespace(AppDbNames.namespace(appId))
-                .serviceAccount(SERVICE_ACCOUNT)
+                .serviceAccount(serviceAccount)
                 .roleArn(appDbRoleArn)
                 .tags(mapOf(PodIdentityWorkloadAccess.PURPOSE_TAG to PodIdentityWorkloadAccess.PURPOSE))
         }
-        log.info("Athena·오브젝트 스토리지 세션 정책을 거두고 앱 DB 역할로 되돌렸습니다. appId={}", appId)
+        log.info("Athena·오브젝트 스토리지 세션 정책을 거두고 앱 DB 역할로 되돌렸습니다. appId={} serviceAccount={}", appId, serviceAccount)
     }
 
     override fun currentPolicy(appId: Long): String? = find(appId)?.takeIf { it.roleArn() == dataRoleArn }?.policy()
@@ -98,7 +103,7 @@ class PodIdentityDataLakeAccess(
         val namespace = AppDbNames.namespace(appId)
         val summary =
             eks
-                .listPodIdentityAssociationsPaginator { it.clusterName(clusterName).namespace(namespace).serviceAccount(SERVICE_ACCOUNT) }
+                .listPodIdentityAssociationsPaginator { it.clusterName(clusterName).namespace(namespace).serviceAccount(serviceAccount) }
                 .associations()
                 .firstOrNull() ?: return null
         return eks
@@ -109,5 +114,8 @@ class PodIdentityDataLakeAccess(
     companion object {
         /** 공개 제한 계정 ServiceAccount입니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)에는 주지 않습니다. */
         val SERVICE_ACCOUNT: String = AppDbNames.serviceAccount(AppDbEnv.PROD, AppDbAccount.RW)
+
+        /** 개발용 샘플을 받는 확인용 pod의 ServiceAccount입니다(ADR 0054). */
+        val SAMPLE_SERVICE_ACCOUNT: String = AppDbNames.serviceAccount(AppDbEnv.DEV, AppDbAccount.RW)
     }
 }

@@ -9,6 +9,8 @@ import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.mcp.McpExcluded
+import kr.co.gscode.deployment.sampledata.DataSourceSampleResponse
+import kr.co.gscode.deployment.sampledata.SampleDataService
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController
 class DataSourceController(
     private val dataSourceService: DataSourceService,
     private val currentMemberProvider: CurrentMemberProvider,
+    private val sampleDataService: SampleDataService,
 ) {
     /** DS-01 데이터 소스 목록. 프로젝트 등록·공개 요청 화면의 선택 목록입니다. 데이터 모양 원문은 빼고 형식만 담습니다. */
     @McpApi(
@@ -59,6 +62,28 @@ class DataSourceController(
     ): ApiResponse<DataSourceDetailResponse> {
         currentMemberProvider.currentMemberId()
         return ApiResponse(dataSourceService.get(dataSourceId))
+    }
+
+    /**
+     * DS-06 데이터 소스 개발용 샘플([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md)). 샘플은 지어낸 값이라 로그인한 누구나 봅니다.
+     * 부를 때마다 샘플 버킷에 내려받기 파일을 새로 만들어 15분짜리 주소를 줍니다.
+     */
+    @McpApi(
+        name = "get_data_source_sample",
+        apiId = "DS-06",
+        description =
+            "데이터 소스의 개발용 샘플(관리자가 넣은 지어낸 값)을 봅니다. 로컬 개발에서 회사 데이터 대신 쓸 로컬 전용 시드를 만들 때 부르세요. " +
+                "columns는 열 이름·타입, preview는 공용 PostgreSQL 앞 몇 행, download.url은 샘플 전체(공용 PostgreSQL은 CSV, Athena·오브젝트 스토리지는 zip)를 " +
+                "15분 동안 받는 주소입니다. 주소는 바로 내려받기에만 쓰고 파일·대화·커밋에 남기지 마세요. " +
+                "확인용 배포에서는 플랫폼이 같은 샘플을 자동으로 연결하므로 이 도구가 필요 없습니다. available이 false면 unavailableReason을 사용자에게 알리세요.",
+        readOnly = true,
+    )
+    @GetMapping("/{dataSourceId}/sample")
+    fun sample(
+        @PathVariable dataSourceId: Long,
+    ): ApiResponse<DataSourceSampleResponse> {
+        currentMemberProvider.currentMemberId()
+        return ApiResponse(sampleDataService.sample(dataSourceId))
     }
 }
 

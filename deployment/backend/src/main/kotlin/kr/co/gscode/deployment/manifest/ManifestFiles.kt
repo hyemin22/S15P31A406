@@ -136,31 +136,46 @@ data class ReleaseDatabase(
 )
 
 /**
- * release가 쓰는 공용 데이터 DB입니다(`sharedData: {database}`, ADR 0041). 공용 데이터 권한을 받은 공개 release에만 적고,
+ * release가 쓰는 공용 데이터 DB입니다(`sharedData: {database, env}`, ADR 0041). 공용 데이터 권한을 받은 공개 release에 적고,
  * 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 공용 데이터 DB 접속 환경 변수를 넣습니다.
+ * 확인용 release에는 샘플 DB를 [env] `dev`로 적고, 앱 차트는 확인용 계정(`dev-rw`)으로 접속하게 합니다
+ * ([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md)). [env]가 없으면 `prod`이고 그 줄을 쓰지 않습니다.
  */
 data class ReleaseSharedData(
     val database: String,
-)
+    val env: String? = null,
+) {
+    /** 확인용 샘플 값인지입니다. 승격할 때 지웁니다. */
+    val isSample: Boolean get() = env == SAMPLE_ENV
+}
+
+/** 확인용 샘플 값의 `env`입니다(ADR 0054 5절). */
+const val SAMPLE_ENV = "dev"
 
 /**
  * release가 쓰는 Athena 설정입니다(`dataLake: {region, workgroup, database, outputLocation}`, ADR 0043). Athena·오브젝트 스토리지 권한을 받은
- * 공개 release에만 적고, 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 환경 변수 `GSCODE_DATA_LAKE_*`를 넣습니다. 비밀값은 없습니다.
+ * 공개 release에 적고, 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 환경 변수 `GSCODE_DATA_LAKE_*`를 넣습니다. 비밀값은 없습니다.
+ * 확인용 release에는 샘플 Glue DB와 샘플 버킷([sampleBucket])을 [env] `dev`로 적습니다(ADR 0054). [env]가 없으면 `prod`입니다.
  */
 data class ReleaseDataLake(
     val region: String,
     val workgroup: String,
     val database: String,
     val outputLocation: String,
-)
+    val env: String? = null,
+    val sampleBucket: String? = null,
+) {
+    /** 확인용 샘플 값인지입니다. 승격할 때 지웁니다. */
+    val isSample: Boolean get() = env == SAMPLE_ENV
+}
 
 /**
  * `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다.
  * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
  * [envKeys]·[envVersion]은 앱 환경 변수의 이름(쉼표로 이음)과 버전이고 값은 적지 않습니다(ADR 0034). 변수가 없으면 비어 있습니다.
  * [database]는 앱 DB를 쓰는 release만 적습니다(ADR 0035). 앱 차트가 DB 환경 변수와 PreSync 마이그레이션 Job을 그립니다.
- * [sharedData]는 공용 데이터 권한을 받은 공개 release만 적습니다(ADR 0041). 확인용 배포의 release에는 적지 않습니다.
- * [dataLake]도 같습니다(Athena·오브젝트 스토리지, ADR 0043).
+ * [sharedData]는 공용 데이터 권한을 받은 공개 release에 적습니다(ADR 0041). [dataLake]도 같습니다(Athena·오브젝트 스토리지, ADR 0043).
+ * 확인용 release에는 둘 다 샘플 값(`env: dev`, [ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md))만 적습니다.
  */
 data class ReleaseManifest(
     val release: String,
@@ -191,13 +206,19 @@ data class ReleaseManifest(
             "envKeys" to envKeys,
             "envVersion" to envVersion,
         ) + (database?.let { "database:\n  name: ${it.name}\n  env: ${it.env}\n" } ?: "") +
-            (sharedData?.let { "sharedData:\n  database: ${it.database}\n" } ?: "") +
+            (sharedData?.let { "sharedData:\n  database: ${it.database}\n" + (it.env?.let { env -> "  env: $env\n" } ?: "") } ?: "") +
             (
                 dataLake?.let {
                     "dataLake:\n  region: ${it.region}\n  workgroup: ${it.workgroup}\n  database: ${it.database}\n" +
-                        "  outputLocation: ${it.outputLocation}\n"
+                        "  outputLocation: ${it.outputLocation}\n" +
+                        (it.env?.let { env -> "  env: $env\n" } ?: "") +
+                        (it.sampleBucket?.let { bucket -> "  sampleBucket: $bucket\n" } ?: "")
                 } ?: ""
             )
+
+    /** 확인용 샘플 값(`env: dev`)을 지운 release입니다. 공개 주소로 승격할 때 씁니다(ADR 0054 5절). */
+    fun withoutSample(): ReleaseManifest =
+        copy(sharedData = sharedData?.takeUnless { it.isSample }, dataLake = dataLake?.takeUnless { it.isSample })
 
     companion object {
         fun parse(text: String?): ReleaseManifest? {
@@ -216,14 +237,23 @@ data class ReleaseManifest(
                     val env = database["env"] as? String
                     if (name != null && env != null) ReleaseDatabase(name, env) else null
                 },
-                ((values["sharedData"] as? Map<*, *>)?.get("database") as? String)?.let(::ReleaseSharedData),
+                (values["sharedData"] as? Map<*, *>)?.let { sharedData ->
+                    (sharedData["database"] as? String)?.let { ReleaseSharedData(it, sharedData["env"] as? String) }
+                },
                 (values["dataLake"] as? Map<*, *>)?.let { dataLake ->
                     val region = dataLake["region"] as? String
                     val workgroup = dataLake["workgroup"] as? String
                     val database = dataLake["database"] as? String
                     val outputLocation = dataLake["outputLocation"] as? String
                     if (region != null && workgroup != null && database != null && outputLocation != null) {
-                        ReleaseDataLake(region, workgroup, database, outputLocation)
+                        ReleaseDataLake(
+                            region,
+                            workgroup,
+                            database,
+                            outputLocation,
+                            dataLake["env"] as? String,
+                            dataLake["sampleBucket"] as? String,
+                        )
                     } else {
                         null
                     }

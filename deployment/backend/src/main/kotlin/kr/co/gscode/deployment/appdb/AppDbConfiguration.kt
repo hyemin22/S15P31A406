@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.appdb
 
 import kr.co.gscode.deployment.appenv.ProcessKubectlRunner
+import kr.co.gscode.deployment.sampledata.SampleDataProperties
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -27,6 +28,7 @@ class AppDbConfiguration {
         jdbcTemplate: JdbcTemplate,
         transactionManager: PlatformTransactionManager,
         jsonMapper: JsonMapper,
+        sampleData: SampleDataProperties,
     ): AppDatabaseService {
         val transactions = TransactionTemplate(transactionManager)
         if (!properties.enabled) {
@@ -34,12 +36,17 @@ class AppDbConfiguration {
             return AppDatabaseService(repository, transactions, null)
         }
         log.info(
-            "앱 DB 기능을 켭니다. auth={} host={} sharedData={}",
+            "앱 DB 기능을 켭니다. auth={} host={} sharedData={} sampleData={}",
             properties.auth,
             properties.host,
             properties.sharedDataDatabase.ifBlank { "(없음)" },
+            sampleData.database.ifBlank { "(없음)" },
         )
-        return AppDatabaseService(repository, transactions, runtime(properties, repository, jdbcTemplate, transactions, jsonMapper))
+        return AppDatabaseService(
+            repository,
+            transactions,
+            runtime(properties, repository, jdbcTemplate, transactions, jsonMapper, sampleDataDatabase = sampleData.database),
+        )
     }
 
     companion object {
@@ -53,6 +60,7 @@ class AppDbConfiguration {
             iamSigner: RdsTokenSigner? = null,
             freeStorage: FreeStorageProbe? = null,
             workloadAccess: AppDbWorkloadAccess? = null,
+            sampleDataDatabase: String = "",
         ): AppDatabaseService.Runtime {
             require(properties.host.isNotBlank()) { "APP_DB_HOST가 필요합니다." }
             val credentials: AppDbCredentials =
@@ -102,6 +110,10 @@ class AppDbConfiguration {
                     properties.sharedDataDatabase
                         .takeIf { it.isNotBlank() }
                         ?.let { SharedDataGrants(connector, properties.provisionerUser, it) },
+                sampleData =
+                    sampleDataDatabase
+                        .takeIf { it.isNotBlank() }
+                        ?.let { SharedDataGrants(connector, properties.provisionerUser, it, AppDbEnv.DEV) },
             )
         }
     }
