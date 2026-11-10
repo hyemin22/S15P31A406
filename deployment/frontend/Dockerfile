@@ -14,9 +14,13 @@ ARG VITE_OPS_URL=https://admin.gscode.co.kr
 ENV VITE_AUTH_BASE_URL=$VITE_AUTH_BASE_URL VITE_OPS_URL=$VITE_OPS_URL
 # build:error-pages는 인증 서버 소스(auth/)에 오류 화면을 쓰는 단계라 이미지 빌드에서는 앱만 빌드합니다.
 RUN npm run build:app
+# 운영 관리가 iframe으로 여는 포털 embed 화면의 frame-ancestors에 운영 관리 출처를 넣습니다(nginx.conf의 __OPS_ORIGIN__).
+# 주소가 비었거나 올바르지 않으면 빌드를 멈춥니다.
+RUN OPS_ORIGIN="$(node -p 'new URL(process.env.VITE_OPS_URL).origin')" \
+    && sed "s|__OPS_ORIGIN__|${OPS_ORIGIN}|g" nginx.conf > /app/nginx.rendered.conf
 
 # 비루트 Nginx(UID 101, 8080 포트)입니다. API(/api)는 Gateway가 백엔드로 보내므로 Nginx는 정적 파일만 줍니다.
 FROM nginxinc/nginx-unprivileged:1.30-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/nginx.rendered.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
