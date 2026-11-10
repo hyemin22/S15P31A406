@@ -158,13 +158,13 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
   } else if (review?.status === 'PROMOTING') {
-    // 승인 뒤 공개 주소 · 데이터 권한을 반영하는 동안 전환 중입니다. 앱 DB를 쓰는 앱은 공개 DB도 복제 · 마이그레이션합니다(ADR 0035).
+    // 승인 뒤 데이터 권한을 받은 새 버전이 뜨고 공개 주소를 바꿀 때까지 전환 중입니다(S15P31A406-564). 앱 DB를 쓰는 앱은 공개 DB도 복제 · 마이그레이션합니다(ADR 0035).
     reviewStep.state = 'running'
     reviewStep.summary = REVIEW_LABELS.PROMOTING
     reviewStep.notes = [
       isAppDatabaseStep(review.promotionStep)
         ? '공개 DB를 복제 · 마이그레이션하는 중입니다.'
-        : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다.',
+        : '데이터 권한을 받은 새 버전을 띄우는 중입니다. 다 뜨면 공개 주소를 바꿉니다.',
     ]
   } else if (review) {
     const result =

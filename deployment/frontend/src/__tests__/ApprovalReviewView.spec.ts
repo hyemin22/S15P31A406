@@ -272,7 +272,7 @@ describe('ApprovalReviewView', () => {
       expect(wrapper.find('textarea').exists()).toBe(false)
       expect(wrapper.text()).toContain('승인됨 · 공개 전환 중')
       expect(wrapper.find('.x-spinner').exists()).toBe(true)
-      expect(wrapper.text()).toContain('공개 주소와 데이터 권한에 승인을 반영하는 중입니다.')
+      expect(wrapper.text()).toContain('데이터 권한을 받은 새 버전을 띄우는 중입니다.')
 
       await vi.advanceTimersByTimeAsync(5000)
       await flushPromises()

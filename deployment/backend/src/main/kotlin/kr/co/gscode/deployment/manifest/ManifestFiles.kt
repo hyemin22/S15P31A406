@@ -25,6 +25,14 @@ class AppDirectory(
 
     fun releaseFile(release: String) = "$releasesPath/$release/values.yaml"
 
+    /** [path]가 release의 값 파일([releaseFile])이면 그 release 이름이고, 아니면 null입니다. */
+    fun releaseOf(path: String): String? =
+        path
+            .removePrefix("$releasesPath/")
+            .takeIf { it != path }
+            ?.removeSuffix("/values.yaml")
+            ?.takeIf { it.isNotEmpty() && '/' !in it && path == releaseFile(it) }
+
     /** ApplicationSet(gscode-releases)이 만드는 이름 `<앱>-r<배포 ID sha256 앞 10자>`와 같아야 합니다. */
     fun releaseApplication(release: String) = "$name-r${sha256Hex(release).take(10)}"
 
