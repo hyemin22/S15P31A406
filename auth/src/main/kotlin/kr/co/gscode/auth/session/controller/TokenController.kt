@@ -4,12 +4,14 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.security.SecurityErrors
+import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.service.SessionService
 import org.springframework.dao.DataAccessException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.transaction.TransactionException
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
+import java.net.URI
 
 @RestController
 class TokenController(
@@ -17,7 +19,10 @@ class TokenController(
     private val cookies: RefreshCookies,
     private val browsers: BrowserCookies,
     private val errors: SecurityErrors,
+    properties: AuthProperties,
 ) {
+    private val portalOrigin = URI(properties.successUrl).let { "${it.scheme}://${it.rawAuthority}" }
+
     @PostMapping("/api/v1/auth/refresh")
     fun refresh(
         request: HttpServletRequest,
@@ -51,9 +56,11 @@ class TokenController(
         response: HttpServletResponse,
     ): Any? =
         try {
-            val pair = sessions.browserAccess(browsers.read(request))
+            val pair = sessions.browserAccess(browsers.read(request), includeOnboarding = request.getHeader("Origin") == portalOrigin)
             response.setHeader("Cache-Control", "no-store")
-            mapOf("data" to mapOf("accessToken" to pair.accessToken, "tokenType" to "Bearer", "expiresIn" to pair.expiresIn))
+            val data = mutableMapOf<String, Any>("accessToken" to pair.accessToken, "tokenType" to "Bearer", "expiresIn" to pair.expiresIn)
+            pair.newMemberId?.let { data["newMemberId"] = it }
+            mapOf("data" to data)
         } catch (_: org.springframework.transaction.TransactionException) {
             errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
             null

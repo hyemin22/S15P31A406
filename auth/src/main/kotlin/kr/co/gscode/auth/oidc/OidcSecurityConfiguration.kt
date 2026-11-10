@@ -150,7 +150,7 @@ class OidcSecurityConfiguration {
                                 if (appState ==
                                     null
                                 ) {
-                                    browser.successUrl
+                                    grant.newMemberId?.let { "${browser.successUrl}?newMember=$it" } ?: browser.successUrl
                                 } else {
                                     appAccess.login(appState, grant.browserToken)
                                 },

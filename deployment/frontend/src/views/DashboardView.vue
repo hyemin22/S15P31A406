@@ -188,12 +188,12 @@ onMounted(load)
 
 <template>
   <div class="dashboard">
-    <PageHeader title="앱 만들기">
+    <PageHeader title="앱 만들기" data-onboarding="dashboard">
       <template #description>
         <p class="x-fc--secondary hp-fs--sm">내가 담당한 앱의 진행 상황과 다음에 할 일을 봅니다.</p>
       </template>
       <template #actions>
-        <div class="dashboard__create">
+        <div class="dashboard__create" data-onboarding="create">
           <x-button
             v-if="!limitReached"
             shape="solid"
@@ -233,7 +233,7 @@ onMounted(load)
       </div>
 
       <x-page-contents>
-        <x-box title="내 앱">
+        <x-box title="내 앱" data-onboarding="dashboard-projects">
           <div v-if="dashboard.projects.length === 0" class="dashboard__empty">
             <p class="hp-fw--bold">아직 만든 앱이 없습니다</p>
             <p class="x-fc--secondary">

@@ -40,6 +40,7 @@ class RedisSessionRepository(
             if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
             if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
             redis.call('HSET', KEYS[1], 'memberId', ARGV[1], 'expiresAt', ARGV[2], 'version', '1', 'epoch', ARGV[3])
+            if ARGV[4] == '1' then redis.call('HSET', KEYS[1], 'onboardingPending', '1') end
             redis.call('EXPIREAT', KEYS[1], ARGV[2])
             return 1
             """.trimIndent(),
@@ -78,7 +79,19 @@ class RedisSessionRepository(
         redis.opsForValue().set(memberKey(memberId), UUID.randomUUID().toString(), ttl)
     }
 
-    fun create(session: LoginSession) {
+    private val consumeOnboardingScript =
+        DefaultRedisScript(
+            """
+            if redis.call('HGET', KEYS[1], 'memberId') ~= ARGV[1] then return 0 end
+            return redis.call('HDEL', KEYS[1], 'onboardingPending')
+            """.trimIndent(),
+            Long::class.java,
+        )
+
+    fun create(
+        session: LoginSession,
+        newlyRegistered: Boolean = false,
+    ) {
         check(
             redis.execute(
                 createScript,
@@ -86,10 +99,17 @@ class RedisSessionRepository(
                 session.memberId.toString(),
                 session.expiresAt.epochSecond.toString(),
                 session.epoch,
+                if (newlyRegistered) "1" else "0",
             ) ==
                 1L,
         )
     }
+
+    /** 포털에 아직 전달하지 않은 가입 신호만 소비합니다. 완료 이력은 브라우저에만 둡니다. */
+    fun consumeOnboarding(
+        sessionId: UUID,
+        memberId: Long,
+    ): Boolean = redis.execute(consumeOnboardingScript, listOf(key(sessionId)), memberId.toString()) == 1L
 
     fun session(id: UUID): LoginSession? {
         val values = redis.opsForHash<String, String>().entries(key(id))

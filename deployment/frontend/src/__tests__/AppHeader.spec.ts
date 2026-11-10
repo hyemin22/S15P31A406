@@ -23,6 +23,8 @@ import { getSession } from '@/auth/runtime'
 import type { NotificationItem } from '../api/notification'
 import App from '../App.vue'
 import router from '../router'
+import { clearOnboardingRequest, requestNewMemberOnboarding } from '@/lib/onboarding'
+import { stubWebLocks } from './helpers/webLocks'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -55,12 +57,19 @@ function signInAs(roles: string[]) {
     expiresAt: Date.now() + 900000,
   }
 }
-beforeEach(() => signInAs(['DEVELOPER']))
+let locks: ReturnType<typeof stubWebLocks>
+beforeEach(() => {
+  signInAs(['DEVELOPER'])
+  locks = stubWebLocks()
+})
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+  locks.restore()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.mocked(getSession().invalidate).mockClear()
+  clearOnboardingRequest()
+  localStorage.clear()
 })
 
 /** 알림 API는 notifications로, 나머지 업무 API는 빈 목록으로 답합니다. */
@@ -68,6 +77,20 @@ function stubFetch(notifications: (url: string, init?: RequestInit) => Response)
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input)
     if (url.startsWith('/api/v1/notifications')) return notifications(url, init)
+    if (url === '/api/v1/dashboard/me')
+      return jsonResponse(200, {
+        data: {
+          summary: {
+            total: 0,
+            projectLimit: 5,
+            developing: 0,
+            pendingReview: 0,
+            operating: 0,
+            stopped: 0,
+          },
+          projects: [],
+        },
+      })
     return jsonResponse(200, { data: [], page: 1, totalCount: 0 })
   })
   vi.stubGlobal('fetch', fetch)
@@ -91,6 +114,60 @@ function bell(wrapper: VueWrapper) {
 }
 
 describe('헤더', () => {
+  it('신규 회원은 탭마다 한 번씩 자동 안내하고 재방문에는 수동으로 다시 볼 수 있다', async () => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    requestNewMemberOnboarding('11')
+    const wrapper = await mountAt('/apps', { attachTo: document.body })
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      '필요한 앱을 먼저 찾아보세요',
+    )
+    for (const [path, title] of [
+      ['/dashboard', '내 앱은 여기서 관리해요'],
+      ['/inquiries', '해결하기 어려운 문제를 문의하세요'],
+      ['/settings/ai-connections', 'AI 도구 연결을 확인해요'],
+    ]) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      await router.push(path!)
+      await flushPromises()
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(title)
+      expect(wrapper.get('.app-shell').attributes('inert')).toBeDefined()
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    await router.push('/apps')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(wrapper.get('.app-shell').attributes('inert')).toBeUndefined()
+    await wrapper.get('#app-gnb-help').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      '필요한 앱을 먼저 찾아보세요',
+    )
+  })
+  it.each([
+    ['/inquiries?mine=true', '해결하기 어려운 문제를 문의하세요'],
+    ['/settings/ai-connections', 'AI 도구 연결을 확인해요'],
+  ])('%s에서 헤더의 시작 안내를 누르면 현재 탭의 안내만 연다', async (path, title) => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    const wrapper = await mountAt(path!, { attachTo: document.body })
+    await wrapper.get('#app-gnb-help').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(title)
+    expect(router.currentRoute.value.fullPath).toBe(path)
+  })
+  it('신규 가입 후 첫 렌더에서도 안내를 띄우고 배경을 조작하지 못하게 한다', async () => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    requestNewMemberOnboarding('11')
+    const wrapper = await mountAt('/apps', { attachTo: document.body })
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      '필요한 앱을 먼저 찾아보세요',
+    )
+    expect(wrapper.get('.app-shell').attributes('inert')).toBeDefined()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.get('.app-shell').attributes('inert')).toBeUndefined()
+  })
   it('GS 심벌 로고와 이름·역할을 담은 내 정보 버튼, 로그아웃을 보여 준다', async () => {
     stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
     const wrapper = await mountAt('/apps')
@@ -172,6 +249,7 @@ describe('헤더', () => {
     const buttons = wrapper.get('header .app-gnb__end').findAll(':scope > a, :scope > button')
 
     expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
+      '시작 안내',
       '운영 관리로 전환',
       '알림',
       '내 정보(홍길동 · 관리자)',
@@ -180,9 +258,9 @@ describe('헤더', () => {
     for (const button of buttons) {
       expect(button.attributes('title')).toBeUndefined()
       expect(button.text()).toBe('')
-      // 네 버튼은 같은 아이콘 버튼 모양(.app-gnb__item)이고, 아이콘은 바탕 없이 같은 크기(sm-md)로 바로 둡니다.
+      // 모든 버튼은 같은 아이콘 버튼 모양이고, 아이콘은 바탕 없이 같은 크기로 바로 둡니다.
       expect(button.classes()).toContain('app-gnb__item')
-      expect(button.get(':scope > .x-icon').attributes('style')).toContain('--x-size-icon-sm-md')
+      expect(button.get('.x-icon').attributes('style')).toContain('--x-size-icon-sm-md')
     }
   })
 
@@ -197,6 +275,7 @@ describe('헤더', () => {
       document.getElementById(button.attributes('aria-describedby')!)!
 
     expect(buttons.map((button) => popoverOf(button).textContent?.trim())).toEqual([
+      '시작 안내',
       '운영 관리로 전환',
       '알림, 읽지 않은 알림 4개',
       '내 정보(홍길동 · 관리자)',

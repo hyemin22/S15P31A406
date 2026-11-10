@@ -212,6 +212,25 @@ class OidcBrowserFlowTests {
     }
 
     @Test
+    fun newlyRegisteredMemberReturnsToThePortalWithAnOnboardingHint() {
+        given(sessions.browserLogin(anyString(), anyString(), anyString(), nullable(String::class.java), anyString(), anyString()))
+            .willReturn(BrowserLoginGrant("a".repeat(64), Instant.now().plusSeconds(300), newMemberId = 41))
+        val result = complete(start())
+        assertEquals(302, result.response.status)
+        assertEquals("https://gscode.localhost:5173/auth/callback?newMember=41", result.response.redirectedUrl)
+    }
+
+    @Test
+    fun newMemberHintDoesNotReplaceAnAppLoginReturnPath() {
+        given(sessions.browserLogin(anyString(), anyString(), anyString(), nullable(String::class.java), anyString(), anyString()))
+            .willReturn(BrowserLoginGrant("a".repeat(64), Instant.now().plusSeconds(300), newMemberId = 41))
+        val state = "6".repeat(64)
+        val target = "https://app.example.invalid/_gscode/auth/callback?state=synthetic"
+        given(access.login(state, "a".repeat(64))).willReturn(target)
+        assertEquals(target, complete(start(state)).response.redirectedUrl)
+    }
+
+    @Test
     fun localHttpCallbackCanRelayToHttpsAndCreateTheExistingPlatformSession() {
         given(registrations.findByRegistrationId("entra-corp")).willReturn(
             org.springframework.security.oauth2.client.registration.ClientRegistration
