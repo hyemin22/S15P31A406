@@ -46,6 +46,28 @@ describe('로그인 확인', () => {
     )
   })
 
+  it('인증 서버의 5분 토큰은 만료 30초 전까지 그대로 쓰고 그 뒤에 다시 받는다', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
+    try {
+      const first = jwt(Date.now() + 300_000)
+      const second = jwt(Date.now() + 600_000)
+      const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ data: { accessToken: first } }))
+        .mockResolvedValueOnce(Response.json({ data: { accessToken: second } }))
+      const target = createSession('https://auth.example.invalid', 'https://portal.example.invalid')
+      expect(await target.accessToken()).toBe(first)
+      vi.setSystemTime(1_000_000 + 269_000)
+      expect(await target.accessToken()).toBe(first)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      vi.setSystemTime(1_000_000 + 271_000)
+      expect(await target.accessToken()).toBe(second)
+      expect(fetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('로그인하지 않았으면 포털 로그인으로 보내고 화면을 열지 않는다', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
     const navigate = vi.fn<(url: string) => void>()

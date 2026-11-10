@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**` | springdoc-openapi | API 문서 |
 | `/actuator/health/**` | Spring Boot Actuator | Kubernetes liveness·readiness 프로브 |
-| `/actuator/prometheus` | Spring Boot Actuator | Prometheus 수집 |
+| `/actuator/prometheus` | Spring Boot Actuator | 열지 않음(404). 플랫폼 백엔드 지표는 수집하지 않습니다(ADR 0032, S15P31A406-557) |
 
 > 새 비즈니스 API는 예외 경로에 추가하지 않습니다. SSO 경로(`/api/v1/auth/sso/**`)도 기본 경로 아래에 있습니다.
 

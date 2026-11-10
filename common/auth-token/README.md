@@ -19,7 +19,7 @@
 | `PlatformJwtVerifierConfiguration` | 토큰을 검증하는 앱이 `@Import`하는 설정. 공개키·발급자·대상으로 `JwtDecoder` 빈을 만듭니다. |
 | `TestPlatformJwts` (testFixtures) | 테스트용 토큰 발급기. 실행할 때마다 RSA 키를 새로 만듭니다. |
 
-이 모듈은 서명과 클레임만 확인합니다. Redis 세션·폐기 목록 확인은 인증 서버만 `PlatformJwt.decoder`에 검증기를 더해서 합니다. 배포·운영 앞단의 만료·폐기 세션 차단은 ALB에서 인증 서버가 맡습니다.
+이 모듈은 서명과 클레임만 확인합니다. Redis 세션·폐기 목록 확인은 인증 서버만 `PlatformJwt.decoder`에 검증기를 더해서 합니다. 배포·운영 API 앞단(ALB·Gateway)에는 세션 확인이 없으므로, 로그아웃·폐기된 세션의 액세스 토큰도 만료(최대 5분)까지 배포·운영 API를 통과합니다. 현재 위험과 후속안은 [ADR 0008 「현재 상태」](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)에 있습니다.
 
 ## 쓰는 방법
 

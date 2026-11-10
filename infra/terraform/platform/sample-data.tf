@@ -1,9 +1,9 @@
-# 데이터 소스의 개발용 샘플 데이터셋(ADR 0054). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 배포 플랫폼(DS-06)으로 내려받습니다.
+# 데이터 소스의 개발용 샘플 데이터셋(ADR 0055). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 배포 플랫폼(DS-06)으로 내려받습니다.
 #
 # - 샘플 버킷(sample-data)에 Athena 샘플 테이블 데이터(athena/<테이블>/)와 오브젝트 스토리지 샘플(objects/<경로>)을 관리자(사람)가 올립니다.
 #   확인용 pod는 같은 경로를 앱별 공간(apps/app-<앱 ID>/objects/<경로>)에만 씁니다. 배포 플랫폼은 내려받기 파일을 exports/에 만듭니다.
 # - Athena 샘플 테이블은 Glue DB gscode_data_sample에 관리자가 만듭니다(위치는 샘플 버킷 안).
-# - 공용 PostgreSQL 샘플 DB(gscode_data_sample)는 RDS에 사람이 SQL로 만듭니다(ADR 0054 6절). Terraform은 만들지 않습니다.
+# - 공용 PostgreSQL 샘플 DB(gscode_data_sample)는 RDS에 사람이 SQL로 만듭니다(ADR 0055 6절). Terraform은 만들지 않습니다.
 # - 확인용 pod는 샘플 공용 역할(app-sample-data) 하나를 맡고, 배포 플랫폼이 앱의 dev-rw 연결에 세션 정책을 넣어 그 앱의 데이터 소스만 남깁니다.
 #   이 역할은 회사 데이터 버킷·Glue DB와 app-*.prod-rw를 허용하지 않아, 세션 정책이 잘못돼도 회사 데이터로 넘어가지 않습니다.
 #
@@ -102,7 +102,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "sample_data" {
 # Athena 샘플 테이블을 두는 Glue DB입니다. 테이블은 관리자가 Athena에서 CREATE EXTERNAL TABLE로 만듭니다(위치는 샘플 버킷 athena/ 아래).
 resource "aws_glue_catalog_database" "sample_data" {
   name        = local.sample_data_glue_database
-  description = "GSCode 데이터 소스 개발용 샘플 Athena 테이블(ADR 0054)"
+  description = "GSCode 데이터 소스 개발용 샘플 Athena 테이블(ADR 0055)"
 }
 
 # ---------------------------------------------------------------------------
@@ -110,7 +110,7 @@ resource "aws_glue_catalog_database" "sample_data" {
 # ---------------------------------------------------------------------------
 resource "aws_iam_role" "app_sample_data" {
   name               = "${local.name}-app-sample-data"
-  description        = "User app dev pods read sample Athena tables and S3 paths and write only to their app space; narrowed per app by Pod Identity session policy (ADR 0054)"
+  description        = "User app dev pods read sample Athena tables and S3 paths and write only to their app space; narrowed per app by Pod Identity session policy (ADR 0055)"
   assume_role_policy = data.aws_iam_policy_document.app_data_trust.json
   # 회사 데이터 역할과 같이 권한 정책과 같은 범위의 권한 경계를 둡니다.
   permissions_boundary = aws_iam_policy.app_sample_data_boundary.arn
@@ -118,7 +118,7 @@ resource "aws_iam_role" "app_sample_data" {
 
 resource "aws_iam_policy" "app_sample_data_boundary" {
   name        = "${local.name}-app-sample-data-boundary"
-  description = "Permissions boundary of gscode-app-sample-data (ADR 0054)"
+  description = "Permissions boundary of gscode-app-sample-data (ADR 0055)"
   policy      = data.aws_iam_policy_document.app_sample_data.json
 }
 
@@ -192,11 +192,11 @@ resource "aws_iam_role_policy" "app_sample_data" {
   policy = data.aws_iam_policy_document.app_sample_data.json
 }
 
-# 앱별 공간 업로드 차단 정책(ADR 0054 2절). 배포 플랫폼이 5분마다 한도를 넘은 앱 공간의 s3:PutObject 거부로 바꿉니다.
+# 앱별 공간 업로드 차단 정책(ADR 0055 2절). 배포 플랫폼이 5분마다 한도를 넘은 앱 공간의 s3:PutObject 거부로 바꿉니다.
 # 처음에는 없는 경로 하나만 거부합니다. 내용은 배포 플랫폼이 관리하므로 Terraform은 바꾸지 않습니다.
 resource "aws_iam_policy" "app_sample_data_upload_block" {
   name        = "${local.name}-app-sample-data-upload-block"
-  description = "Deny uploads to dev pod app spaces over quota; managed by the deployment platform (ADR 0054)"
+  description = "Deny uploads to dev pod app spaces over quota; managed by the deployment platform (ADR 0055)"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

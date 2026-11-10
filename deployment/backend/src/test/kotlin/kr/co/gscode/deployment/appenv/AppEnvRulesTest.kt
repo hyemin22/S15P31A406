@@ -40,7 +40,24 @@ class AppEnvRulesTest {
         ).forEach { assertNotNull(AppEnvRules.keyViolation(it), it) }
         assertEquals("GSCODE_로 시작하는 이름은 플랫폼이 쓰므로 등록할 수 없습니다.", AppEnvRules.keyViolation("GSCODE_X"))
         // 접두어와 이름이 겹치기만 하는 이름은 받습니다.
-        listOf("AWSOME", "DB_HOSTNAME", "SPRINGBOARD", "PATHS").forEach { assertNull(AppEnvRules.keyViolation(it), it) }
+        listOf("AWSOME", "DB_HOSTNAME", "SPRINGBOARD", "PATHS", "LDAP_URL").forEach { assertNull(AppEnvRules.keyViolation(it), it) }
+    }
+
+    @Test
+    fun `런타임이 실행 옵션으로 읽는 이름은 예약 접두어가 아니어도 받지 않는다`() {
+        // JAVA_ 접두어를 피해 JVM 옵션·디버그 포트·프로필을 바꾸거나, 동적 링커로 라이브러리를 끼워 넣는 이름입니다(V2-DEP-CORE-01).
+        listOf(
+            "JDK_JAVA_OPTIONS",
+            "JAVA_OPTS",
+            "_JAVA_OPTIONS",
+            "CATALINA_OPTS",
+            "NODE_OPTIONS",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LD_AUDIT",
+        ).forEach { assertNotNull(AppEnvRules.keyViolation(it), it) }
+        assertEquals("플랫폼이 쓰는 이름이라 등록할 수 없습니다.", AppEnvRules.keyViolation("JDK_JAVA_OPTIONS"))
+        assertEquals("LD_로 시작하는 이름은 플랫폼이 쓰므로 등록할 수 없습니다.", AppEnvRules.keyViolation("LD_PRELOAD"))
     }
 
     @Test

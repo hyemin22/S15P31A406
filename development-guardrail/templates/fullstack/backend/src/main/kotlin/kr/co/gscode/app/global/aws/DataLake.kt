@@ -26,7 +26,7 @@ data class AthenaResult(
  *
  * - 배포 플랫폼은 공개 요청이 승인된 공개 pod에 `GSCODE_DATA_LAKE_REGION`·`WORKGROUP`·`DATABASE`·`OUTPUT_LOCATION`을 넣습니다.
  *   AWS 자격은 pod의 Pod Identity로 받고, 데이터 소스로 받은 테이블·경로만 쓸 수 있습니다.
- * - 확인용 배포에는 **개발용 샘플**(관리자가 넣은 지어낸 값, ADR 0054)을 넣습니다. `DATABASE`가 샘플 Glue DB라 SQL에 DB 이름을 적지 않으면
+ * - 확인용 배포에는 **개발용 샘플**(관리자가 넣은 지어낸 값, ADR 0055)을 넣습니다. `DATABASE`가 샘플 Glue DB라 SQL에 DB 이름을 적지 않으면
  *   같은 테이블 이름으로 샘플을 조회합니다. 오브젝트 스토리지는 `GSCODE_DATA_LAKE_SAMPLE_BUCKET`이 있어 [isSample]이 true이고, 위치는
  *   [objectLocation](읽기: 샘플 버킷 `objects/<경로>`)·[uploadLocation](쓰기: 앱별 공간 `apps/app-<ID>/objects/<경로>`)으로 바꿔 씁니다.
  * - 값이 없는 실행(로컬 등)에서는 [isAvailable]이 false이고 [query]·[s3]는 [DataLakeUnavailableException]을 던집니다.
@@ -233,7 +233,7 @@ class DataLake internal constructor(
         /** 한 번에 읽는 결과의 최대 줄 수입니다. 화면에 보여 줄 만큼만 조회합니다. */
         const val MAX_ROWS = 10_000
 
-        /** 샘플 버킷에서 오브젝트 스토리지 샘플을 두는 접두사입니다(ADR 0054). */
+        /** 샘플 버킷에서 오브젝트 스토리지 샘플을 두는 접두사입니다(ADR 0055). */
         const val SAMPLE_OBJECTS_PREFIX = "objects/"
     }
 }

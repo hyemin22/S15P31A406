@@ -21,7 +21,7 @@
 
 선택지 1을 채택합니다(사용자 결정 2026-11-03). 함께 정한 것은 다음과 같습니다.
 
-- **공개 승인된 앱의 공개 pod만 받습니다.** 확인용 pod(`dev-rw`)는 회사 데이터 대신 샘플 공용 역할로 개발용 샘플을 받습니다([ADR 0054](0054-dev-sample-datasets.md)). 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, `prod-rw` 연결에만 넣습니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)은 받지 않습니다([ADR 0041](0041-shared-data-database.md)과 같은 원칙).
+- **공개 승인된 앱의 공개 pod만 받습니다.** 확인용 pod(`dev-rw`)는 회사 데이터 대신 샘플 공용 역할로 개발용 샘플을 받습니다([ADR 0055](0055-dev-sample-datasets.md)). 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, `prod-rw` 연결에만 넣습니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)은 받지 않습니다([ADR 0041](0041-shared-data-database.md)과 같은 원칙).
 - **Athena 테이블은 읽기만**, **오브젝트 스토리지는 세부 권한대로**(읽기 `GetObject`·`ListBucket`, 생성·수정 `PutObject`, 삭제 `DeleteObject`) 줍니다.
 - **자원은 팀 계정에 둡니다**(Terraform `app-data.tf`). 관리자가 먼저 만든 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`의 데이터를 새 이름 `gscode-data-<계정>`·`gscode_data`로 옮겨 씁니다(사용자 결정, S3 버킷·Glue DB는 이름을 바꿀 수 없어 복사, 6절). 나중에 GS칼텍스 계정으로 옮길 때는 Pod Identity의 대상 역할(`targetRoleArn`)로 계정을 넘을 수 있습니다(이번 범위 밖).
 - **초과 사용은 세 겹으로 막습니다**(사용자 결정, 4절): 조회 1회 스캔 한도, 앱별 하루 과금량 한도, Athena 월 예산. 오브젝트 스토리지 업로드는 쓰기 가능한 폴더마다 용량·하루 업로드 수·파일 수 한도로 막습니다(사용자 결정).
@@ -99,7 +99,7 @@ S3는 저장 용량보다 업로드 요청이 위험합니다(1,000건당 0.005 
 
 [ADR 0041](0041-shared-data-database.md) 3절과 같습니다.
 
-- **공개 승인, 앱 DB 전환 없음**: 앱의 데이터 소스를 승인한 것으로 맞춘 뒤 앱 DB 역할·연결과 앱 작업 그룹을 만들고(멱등) 세션 정책을 넣고, 공개 release에 `dataLake`를 커밋합니다. 실패하면 ERR-COMMON-07(502)로 승인하지 않습니다.
+- **공개 승인, 앱 DB 전환 없음**: 요청한 데이터 소스대로 앱 DB 역할·연결과 앱 작업 그룹을 만들고(멱등) 세션 정책을 넣은 뒤, 공개할 release(새 버전은 심사한 개발 주소의 release)에 `dataLake`를 커밋하고 그 pod가 공개 계정으로 다시 떠 Healthy가 된 뒤에 공개 주소를 바꿔 승인으로 끝냅니다(S15P31A406-564). 처음에는 공개 release에 커밋하고 바로 승인으로 끝내, 승인 뒤 몇 분 동안 공개 주소의 pod가 자격 없이 응답했습니다. 반영하지 못하면 승인 대기로, 새 pod가 뜨지 못하면 `PROMOTION_FAILED`로 끝내며 둘 다 `dataLake`와 연결을 승인 전 상태로 돌립니다([API 명세](../api-spec.md#공개-승인-비동기-반영)).
 - **공개 승인, 앱 DB 전환**: 1단계 `RESERVE_SPACE`에서 세션 정책을 먼저 넣고, 4단계 `MIGRATE`에서 `database`와 함께 `dataLake`를 커밋합니다. 실패하면 release를 테스트 DB로 되돌리면서 `dataLake`를 지우고 연결을 승인 전 상태로 돌립니다.
 - **주기 정리(1분)**: 데이터 소스를 가진 모든 백엔드 앱을 `granted_at` 기준으로 다시 맞춥니다. 운영 관리의 중지(회수)·재가동, 관리자의 데이터 소스 수정이 반영됩니다. 전환 중(PROMOTING)인 앱은 건너뜁니다. Glue 위치는 10분 동안 기억해 Glue 요청을 무료 범위 안에서 씁니다. EKS가 돌려준 정책과 JSON으로 비교해 같으면 고치지 않습니다.
 - **롤백(DEP-13)**: 새 release는 지금 공개 release의 `dataLake`를 이어받습니다(권한은 버전이 아니라 지금 승인 상태).

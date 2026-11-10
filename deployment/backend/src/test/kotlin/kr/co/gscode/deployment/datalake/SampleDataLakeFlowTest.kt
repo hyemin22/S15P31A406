@@ -3,7 +3,6 @@ package kr.co.gscode.deployment.datalake
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.datasource.domain.ObjectStorageLocation
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.SAMPLE_ENV
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.shareddata.SharedDataApprovalFlowTest
@@ -12,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
@@ -28,7 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Athena·오브젝트 스토리지 개발용 샘플(ADR 0054)을 실제 PostgreSQL 16에서 봅니다. AWS는 가짜입니다.
+ * Athena·오브젝트 스토리지 개발용 샘플(ADR 0055)을 실제 PostgreSQL 16에서 봅니다. AWS는 가짜입니다.
  * 개발 중인 앱의 데이터 소스(승인 전)로 확인용 연결(`dev-rw`)에만 샘플 세션 정책을 넣고, 앱별 공간 업로드 한도를 넘으면 그 앱 공간만 막는지 확인합니다.
  */
 @IntegrationTest
@@ -202,17 +200,13 @@ class SampleDataLakeFlowTest(
         @Primary
         fun sampleDataLakeService(
             appDatabaseService: AppDatabaseService,
-            deployManifestService: DeployManifestService,
             jdbcTemplate: JdbcTemplate,
-            eventPublisher: ApplicationEventPublisher,
             coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
             usage: SampleUsage,
             blockPolicy: SampleBlockPolicy,
         ) = DataLakeService(
             appDatabaseService,
-            deployManifestService,
             jdbcTemplate,
-            eventPublisher,
             DataLakeService.Runtime(
                 DataLakeProperties(roleArn = "arn:aws:iam::1:role/gscode-app-data", bucket = BUCKET, resultsBucket = RESULTS_BUCKET),
                 "us-east-2",

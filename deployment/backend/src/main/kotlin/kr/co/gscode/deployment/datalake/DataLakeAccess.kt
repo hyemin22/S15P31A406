@@ -42,7 +42,7 @@ class PodIdentityDataLakeAccess(
     private val jsonMapper: JsonMapper,
     /**
      * 연결을 고칠 ServiceAccount입니다. 회사 데이터는 공개 제한 계정 [SERVICE_ACCOUNT](`prod-rw`), 개발용 샘플은 확인용 계정 `dev-rw`와
-     * 샘플 공용 역할([dataRoleArn])입니다([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md)).
+     * 샘플 공용 역할([dataRoleArn])입니다([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md)).
      */
     private val serviceAccount: String = SERVICE_ACCOUNT,
 ) : DataLakeAccess {
@@ -115,7 +115,7 @@ class PodIdentityDataLakeAccess(
         /** 공개 제한 계정 ServiceAccount입니다. 확인용 pod(`dev-*`)와 마이그레이션 Job(`prod-admin`)에는 주지 않습니다. */
         val SERVICE_ACCOUNT: String = AppDbNames.serviceAccount(AppDbEnv.PROD, AppDbAccount.RW)
 
-        /** 개발용 샘플을 받는 확인용 pod의 ServiceAccount입니다(ADR 0054). */
+        /** 개발용 샘플을 받는 확인용 pod의 ServiceAccount입니다(ADR 0055). */
         val SAMPLE_SERVICE_ACCOUNT: String = AppDbNames.serviceAccount(AppDbEnv.DEV, AppDbAccount.RW)
     }
 }

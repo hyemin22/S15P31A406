@@ -30,7 +30,7 @@ data class DevSampleValues(
 )
 
 /**
- * 데이터 소스의 개발용 샘플 데이터셋입니다([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md)).
+ * 데이터 소스의 개발용 샘플 데이터셋입니다([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md)).
  *
  * - 확인용 배포: 샘플 값([devValues])을 release에 적기 전에 확인용 계정의 샘플 권한을 맞춥니다([prepareDev]). 실패해도 배포는 계속합니다.
  *   권한 맞추기 자체는 [SharedDataService](샘플 DB)·[DataLakeService](샘플 Glue DB·버킷)가 하고, 1분마다 다시 맞춥니다.

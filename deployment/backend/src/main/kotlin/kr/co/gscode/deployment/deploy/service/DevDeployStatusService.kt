@@ -143,7 +143,7 @@ class DevDeployStatusService(
         database: ReleaseDatabase?,
     ): Boolean {
         val id = deploymentId.value
-        // 개발용 샘플 데이터(ADR 0054): 확인용 계정의 샘플 권한을 먼저 맞추고 release에 샘플 값을 적습니다. 권한 맞추기가 실패해도 배포는 계속합니다.
+        // 개발용 샘플 데이터(ADR 0055): 확인용 계정의 샘플 권한을 먼저 맞추고 release에 샘플 값을 적습니다. 권한 맞추기가 실패해도 배포는 계속합니다.
         val sample = sampleDataService.devValues(app)
         if (sample.sharedData != null || sample.dataLake != null) sampleDataService.prepareDev(app)
         val committed =

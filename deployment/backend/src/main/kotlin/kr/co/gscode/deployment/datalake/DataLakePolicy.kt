@@ -52,7 +52,7 @@ class DataLakePolicy(
 ) {
     /**
      * [env]는 정책을 넣을 연결의 계정입니다. 공개 pod는 [AppDbEnv.PROD](`prod-rw`), 개발용 샘플을 받는 확인용 pod는 [AppDbEnv.DEV](`dev-rw`,
-     * [ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md))입니다. 그 계정의 앱 DB 접속만 엽니다.
+     * [ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md))입니다. 그 계정의 앱 DB 접속만 엽니다.
      */
     fun render(
         appId: Long,

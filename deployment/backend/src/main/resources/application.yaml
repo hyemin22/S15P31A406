@@ -49,6 +49,9 @@ server:
     max-swallow-size: 8MB
 
 gscode:
+  # 감사 기록(앱 DB SQL 콘솔)의 요청 IP를 정할 때 믿는 앞단 프록시 수(ClientIpResolver). X-Forwarded-For 끝에서 이만큼 건너뛴 주소를 씁니다.
+  # 운영은 ALB → Envoy 2단이라 2(차트가 넣음), 프록시 없이 띄우는 로컬은 0(헤더를 보지 않고 연결 주소만 씀)입니다.
+  trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:0}
   rag:
     # 거버넌스 RAG(공개 요청 보안 검사, ADR 0044). 켜면 기동할 때 multilingual-e5-small을 올리고(힙 밖 약 550MB) 정책 문서를 DB에 맞춥니다.
     # DB에 vector 확장과 rag_chunk(db-changes 0023)가 있어야 합니다. 끄면 RAG-01은 ERR-RAG-03이고 공개 요청(DEP-02)은 검사하지 않습니다.
@@ -187,7 +190,7 @@ gscode:
     upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
     upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
   sample-data:
-    # 데이터 소스의 개발용 샘플 데이터셋(ADR 0054). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 DS-06으로 내려받습니다.
+    # 데이터 소스의 개발용 샘플 데이터셋(ADR 0055). 확인용 pod(dev-rw)가 샘플에 접속하고, 로컬 개발은 DS-06으로 내려받습니다.
     # 공용 PostgreSQL 샘플 DB(운영·로컬 gscode_data_sample). 비우면 꺼집니다. 앱 DB 기능이 켜져 있어야 합니다.
     database: ${SAMPLE_DATA_DATABASE:}
     # 샘플 버킷(Terraform 출력 sample_data_bucket)과 Athena 샘플 Glue DB. 버킷을 비우면 내려받기가 미리보기만 줍니다.
@@ -261,4 +264,5 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info, prometheus
+        # 지표(prometheus)는 열지 않습니다. 플랫폼 백엔드 지표는 수집하지 않고(ADR 0032), 열면 클러스터 안의 다른 Pod가 토큰 없이 읽습니다(S15P31A406-557).
+        include: health, info

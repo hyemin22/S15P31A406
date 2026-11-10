@@ -139,7 +139,7 @@ class SharedDataGrantsIntegrationTest(
 
     @Test
     fun `개발용 샘플 DB 권한은 확인용 계정에만 주고, 공개 계정 권한과 따로 세며 열·행을 읽어 내보낸다`() {
-        // 테스트에서는 같은 DB를 샘플 DB로도 씁니다. 계정(env)만 다릅니다(ADR 0054).
+        // 테스트에서는 같은 DB를 샘플 DB로도 씁니다. 계정(env)만 다릅니다(ADR 0055).
         val samples = SharedDataGrants(runtime.connector, "gscode_app_provisioner", SharedDataTestDatabase.DATABASE, AppDbEnv.DEV)
         service.prepareApp(appId)
 

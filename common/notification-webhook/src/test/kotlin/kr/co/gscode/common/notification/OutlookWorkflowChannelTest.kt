@@ -62,6 +62,17 @@ class OutlookWorkflowChannelTest {
     }
 
     @Test
+    fun `사용자가 정한 제목의 태그는 메일 본문에서 링크가 되지 않는다`() {
+        channel().send(
+            ExternalMessage("「<a href=\"https://e.example\">앱</a>」 공개 요청", "내용", null, listOf("홍길동"), listOf("hong@example.com")),
+        )
+
+        val body = received().path("body").asString()
+        assertContains(body, "&lt;a href=&quot;https://e.example&quot;&gt;앱&lt;/a&gt;")
+        assertFalse(body.contains("<a href=\"https://e.example\""))
+    }
+
+    @Test
     fun `링크가 없으면 버튼 없이 내용만 보낸다`() {
         channel().send(ExternalMessage("제목", "내용", null, listOf("홍길동"), listOf("hong@example.com")))
 

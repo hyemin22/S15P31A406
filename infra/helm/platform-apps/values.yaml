@@ -180,7 +180,7 @@ dataLake:
   uploadDailyLimit: 1000
   uploadMaxFiles: 10000
 
-# 데이터 소스의 개발용 샘플 데이터셋(ADR 0054, gscode.sample-data.*). 확인용 pod(dev-rw)가 샘플에 접속하고 로컬 개발은 DS-06으로 내려받습니다.
+# 데이터 소스의 개발용 샘플 데이터셋(ADR 0055, gscode.sample-data.*). 확인용 pod(dev-rw)가 샘플에 접속하고 로컬 개발은 DS-06으로 내려받습니다.
 # 켜는 순서: 배포 정의 저장소 차트(gscode-deploy-manifests !19) → Terraform sample-data.tf → 운영 샘플 DB SQL(aws-infra-setup.md 10-15) → 아래 값.
 # 차트 변경 전에 켜면 확인용 release의 샘플 값(env: dev)을 지금 차트가 렌더링하지 못하므로 비워 둡니다.
 sampleData:
@@ -238,3 +238,11 @@ resources:
 
 redis:
   image: redis:7.4-alpine
+  # Redis 비밀번호(requirepass, S15P31A406-547). 켜면 ExternalSecret이 SSM <global.ssmPrefix>/auth/redis-password를 읽어
+  # Secret(secretName, 키 password)을 만들고 Redis와 인증 서버(AUTH_REDIS_PASSWORD)에만 넣습니다.
+  # 값을 등록하기 전에 켜면 ExternalSecret이 실패해 Redis·인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 하고,
+  # 켜면 Redis가 다시 떠서 로그인 세션이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 secretName 버전을 올립니다.
+  # 운영 SSM 값은 2026-11-10에 등록하고 켰습니다(보안 점검 4-3절 2단계). SSM 값이 없는 환경에 이 차트를 쓰면 false로 덮습니다.
+  auth:
+    enabled: true
+    secretName: redis-auth-v1

@@ -4,10 +4,8 @@ import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDbAuth
 import kr.co.gscode.deployment.appdb.AppDbProperties
 import kr.co.gscode.deployment.appdb.PodIdentityWorkloadAccess
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.sampledata.SampleDataProperties
 import org.slf4j.LoggerFactory
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.jdbc.core.JdbcTemplate
@@ -26,9 +24,7 @@ class DataLakeConfiguration {
         properties: DataLakeProperties,
         appDbProperties: AppDbProperties,
         appDatabaseService: AppDatabaseService,
-        deployManifestService: DeployManifestService,
         jdbcTemplate: JdbcTemplate,
-        eventPublisher: ApplicationEventPublisher,
         coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
         jsonMapper: JsonMapper,
         sampleData: SampleDataProperties,
@@ -57,7 +53,7 @@ class DataLakeConfiguration {
                 runtime.sample?.let { "켬 bucket=${it.bucket} glueDatabase=${it.glueDatabase}" } ?: "꺼짐(SAMPLE_DATA_ROLE_ARN)",
             )
         }
-        return DataLakeService(appDatabaseService, deployManifestService, jdbcTemplate, eventPublisher, runtime, coordinator)
+        return DataLakeService(appDatabaseService, jdbcTemplate, runtime, coordinator)
     }
 
     private fun runtime(

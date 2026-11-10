@@ -4,7 +4,7 @@ import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import java.time.Instant
 
 /**
- * DS-06 데이터 소스 개발용 샘플입니다([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md) 4절).
+ * DS-06 데이터 소스 개발용 샘플입니다([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md) 4절).
  *
  * - [available]이 false면 샘플이 없거나 기능이 꺼진 것이고 [unavailableReason]에 이유가 있습니다.
  * - [sample]은 확인용 pod가 읽는 샘플 위치(`gscode_data_sample.public.t`, `gscode_data_sample.t`, `s3://버킷/objects/경로`)입니다.

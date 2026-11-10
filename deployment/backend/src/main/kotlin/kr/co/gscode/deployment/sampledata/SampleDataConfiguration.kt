@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.json.JsonMapper
 
-/** 개발용 샘플 데이터셋(ADR 0054)을 조립합니다. 샘플 버킷이 없으면 내려받기 주소 없이 미리보기만 줍니다. */
+/** 개발용 샘플 데이터셋(ADR 0055)을 조립합니다. 샘플 버킷이 없으면 내려받기 주소 없이 미리보기만 줍니다. */
 @Configuration(proxyBeanMethods = false)
 class SampleDataConfiguration {
     private val log = LoggerFactory.getLogger(javaClass)

@@ -88,6 +88,11 @@ output "static_bucket_domain" {
   value       = aws_s3_bucket.static.bucket_regional_domain_name
 }
 
+output "static_gateway_role_arn" {
+  description = "정적 게이트웨이(gscode-gateway/static-gateway)가 정적 버킷을 읽는 Pod Identity 역할(ADR 0054). 운영 적용 뒤 확인에 씁니다."
+  value       = module.static_gateway_pod_identity.iam_role_arn
+}
+
 output "nat_public_ips" {
   description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
   value       = module.vpc.nat_public_ips
@@ -134,16 +139,16 @@ output "data_lake_upload_block_policy_arn" {
 }
 
 output "sample_data_app_role_arn" {
-  description = "앱 확인용 pod(dev-rw)가 개발용 샘플 Athena·오브젝트 스토리지를 쓰는 공용 역할. 배포 플랫폼 SAMPLE_DATA_ROLE_ARN(ADR 0054)."
+  description = "앱 확인용 pod(dev-rw)가 개발용 샘플 Athena·오브젝트 스토리지를 쓰는 공용 역할. 배포 플랫폼 SAMPLE_DATA_ROLE_ARN(ADR 0055)."
   value       = aws_iam_role.app_sample_data.arn
 }
 
 output "sample_data_upload_block_policy_arn" {
-  description = "확인용 pod 앱별 공간 업로드 차단 정책. 배포 플랫폼이 한도를 넘은 앱 공간의 업로드 거부로 내용을 바꿉니다. SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN(ADR 0054)."
+  description = "확인용 pod 앱별 공간 업로드 차단 정책. 배포 플랫폼이 한도를 넘은 앱 공간의 업로드 거부로 내용을 바꿉니다. SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN(ADR 0055)."
   value       = aws_iam_policy.app_sample_data_upload_block.arn
 }
 
 output "sample_data_bucket" {
-  description = "개발용 샘플 버킷. athena/·objects/는 관리자가 올리고, apps/는 확인용 pod, exports/는 배포 플랫폼이 씁니다. SAMPLE_DATA_BUCKET(ADR 0054)."
+  description = "개발용 샘플 버킷. athena/·objects/는 관리자가 올리고, apps/는 확인용 pod, exports/는 배포 플랫폼이 씁니다. SAMPLE_DATA_BUCKET(ADR 0055)."
   value       = aws_s3_bucket.sample_data.bucket
 }

@@ -142,7 +142,7 @@ class AppDbConsoleApiTest(
             jsonPath("$.data[0].sqlState") { value("00000") }
             jsonPath("$.data[1].rowCount") { value(2) }
         }
-        // 요청 IP는 프록시가 넘긴 X-Forwarded-For의 첫 값입니다. 기록은 바꿀 수 없습니다(트리거).
+        // 요청 IP는 믿는 프록시(ALB·Envoy)가 붙인 사용자 주소입니다. 요청자가 보낸 첫 값이 아닙니다. 기록은 바꿀 수 없습니다(트리거).
         assertEquals(
             listOf("203.0.113.7"),
             jdbcTemplate.queryForList("SELECT DISTINCT client_ip FROM app_sql_audit", String::class.java),
@@ -396,7 +396,8 @@ class AppDbConsoleApiTest(
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/projects/$projectId/database/$env/query") {
             header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember, roles))
-            header("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
+            // 요청자가 앞에 붙인 값(198.51.100.66)은 믿지 않습니다. 뒤의 두 값은 ALB(사용자 주소)와 Envoy(ALB 주소)가 붙인 것입니다.
+            header("X-Forwarded-For", "198.51.100.66, 203.0.113.7, 10.0.0.1")
             contentType = MediaType.APPLICATION_JSON
             content = body
         }

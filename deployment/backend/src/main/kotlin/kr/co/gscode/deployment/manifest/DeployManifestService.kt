@@ -95,7 +95,7 @@ class DeployManifestService(
      * 배포 정의에 넣었으면(이미 같아 커밋하지 않은 경우 포함) true, 저장소 설정이 없거나 digest가 없어 넣지 않았으면 false입니다.
      * 앱 DB를 쓰는 배포는 [database]에 테스트 DB를 적습니다(`database: {name, env: dev}`, ADR 0035 3절 「커밋 순서」 4).
      * 개발용 샘플 데이터를 받는 앱은 [sharedData]·[dataLake]에 샘플 값(`env: dev`)을 적고, `app.yaml`에도 켜서 ServiceAccount를 만들게 합니다
-     * ([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md) 5절).
+     * ([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md) 5절).
      */
     fun deployDev(
         app: App,
@@ -195,7 +195,7 @@ class DeployManifestService(
     /**
      * 공개 배포 승인(APR-03) 때 지금 개발 주소의 release를 공개 주소로 승격합니다. 다시 빌드·배포하지 않습니다([ADR 0011](docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)).
      * 개발 주소의 release가 심사한 산출물([imageName])이 아니면 ERR-DEP-09(409)입니다.
-     * 확인용 샘플 값(`env: dev`인 `sharedData`·`dataLake`, [ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md))은 같은 커밋에서 지웁니다.
+     * 확인용 샘플 값(`env: dev`인 `sharedData`·`dataLake`, [ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md))은 같은 커밋에서 지웁니다.
      * 공개 pod가 샘플에 접속하지 않게 하고, 회사 데이터 값은 승인 반영이 따로 적습니다.
      */
     fun promote(
@@ -292,57 +292,51 @@ class DeployManifestService(
         )
     }
 
-    /**
-     * 공개 주소가 가리키는 release의 공용 데이터 DB(`sharedData`, [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md))를
-     * [sharedData]로 바꿔 커밋합니다. 앱 DB 전환이 없는 공개 승인이 부릅니다. 켤 때는 `app.yaml`에 `sharedData: true`도 적어
-     * 라우팅 차트가 공개 제한 계정 ServiceAccount를 만들게 합니다(ServiceAccount가 늦게 생기면 ReplicaSet이 pod 만들기를 다시 시도).
-     * 공개 주소가 없거나 이미 같으면 커밋하지 않고 null입니다.
-     */
-    fun setProdSharedData(
-        app: App,
-        sharedData: ReleaseSharedData?,
-    ): ManifestCommit? {
+    /** 공개 주소가 가리키는 release입니다. 저장소 설정이 없거나 공개 주소가 없으면 null입니다. */
+    fun prodRelease(app: App): String? {
         if (!store.isEnabled) return null
-        val directory = AppDirectory(app)
-        val prod = Routing.parse(store.read(directory.routingFile)).prod ?: return null
-        val path = directory.releaseFile(prod.release)
-        val text = store.read(path) ?: return null
-        val current = ReleaseManifest.parse(text) ?: return null
-        val appText = store.read(directory.appFile)
-        val appManifest = AppManifest.of(app, directory, appText, sharedData = sharedData != null)
-        return commitIfChanged(
-            directory,
-            "deploy: ${directory.name} release ${prod.release} 공용 데이터 ${sharedData?.database ?: "없음"}",
-            listOf(
-                FileChange(directory.appFile, appManifest.render(), appText),
-                FileChange(path, current.copy(sharedData = sharedData).render(), text),
-            ),
-        )
+        return Routing.parse(store.read(AppDirectory(app).routingFile)).prod?.release
+    }
+
+    /** [release]의 값 파일입니다. 저장소 설정이 없거나 release가 없으면 null입니다. */
+    fun releaseManifest(
+        app: App,
+        release: String,
+    ): ReleaseManifest? {
+        if (!store.isEnabled) return null
+        return ReleaseManifest.parse(store.read(AppDirectory(app).releaseFile(release)))
     }
 
     /**
-     * 공개 주소가 가리키는 release의 Athena 설정(`dataLake`, [ADR 0043](docs/wiki/02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md))을
-     * [dataLake]로 바꿔 커밋합니다. 앱 DB 전환이 없는 공개 승인이 부릅니다. 켤 때는 `app.yaml`에 `dataLake: true`도 적어 라우팅 차트가
-     * 공개 제한 계정 ServiceAccount를 만들게 합니다. 공개 주소가 없거나 이미 같으면 커밋하지 않고 null입니다.
+     * [release]의 공용 데이터 DB(`sharedData`, [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md))와
+     * Athena 설정(`dataLake`, [ADR 0043](docs/wiki/02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md))을 한 커밋으로 바꿉니다.
+     * 앱 DB 전환이 없는 공개 승인([kr.co.gscode.deployment.approval.service.ApprovalPublisher])이 공개 주소를 바꾸기 전에 부르고,
+     * 반영하지 못하면 승인 전 값으로 되돌릴 때도 부릅니다. 값이 바뀌면 그 release pod가 다시 뜹니다.
+     * 켤 때는 `app.yaml`에 `sharedData: true`·`dataLake: true`도 적어 라우팅 차트가 공개 제한 계정 ServiceAccount를 만들게 합니다
+     * (한번 켠 표시는 그대로 둡니다. ServiceAccount가 늦게 생기면 ReplicaSet이 pod 만들기를 다시 시도).
+     * 저장소 설정이 없거나 release가 없거나 이미 같으면 커밋하지 않고 null입니다.
      */
-    fun setProdDataLake(
+    fun setReleaseData(
         app: App,
+        release: String,
+        sharedData: ReleaseSharedData?,
         dataLake: ReleaseDataLake?,
     ): ManifestCommit? {
         if (!store.isEnabled) return null
         val directory = AppDirectory(app)
-        val prod = Routing.parse(store.read(directory.routingFile)).prod ?: return null
-        val path = directory.releaseFile(prod.release)
+        val path = directory.releaseFile(release)
         val text = store.read(path) ?: return null
         val current = ReleaseManifest.parse(text) ?: return null
         val appText = store.read(directory.appFile)
-        val appManifest = AppManifest.of(app, directory, appText, dataLake = dataLake != null)
+        val appManifest = AppManifest.of(app, directory, appText, sharedData = sharedData != null, dataLake = dataLake != null)
+        val summary =
+            "공용 데이터 ${sharedData?.database ?: "없음"}, Athena·오브젝트 스토리지 ${if (dataLake != null) "켬" else "없음"}"
         return commitIfChanged(
             directory,
-            "deploy: ${directory.name} release ${prod.release} Athena·오브젝트 스토리지 ${if (dataLake != null) "켬" else "없음"}",
+            "deploy: ${directory.name} release $release $summary",
             listOf(
                 FileChange(directory.appFile, appManifest.render(), appText),
-                FileChange(path, current.copy(dataLake = dataLake).render(), text),
+                FileChange(path, current.copy(sharedData = sharedData, dataLake = dataLake).render(), text),
             ),
         )
     }
@@ -809,6 +803,13 @@ class DeployManifestService(
         log.info("배포 정의를 커밋했습니다. app={} commit={} message={}", directory.name, commit.sha, message)
         // 기다리지 않고 바로 다시 읽게 합니다. 새 release Application은 ApplicationSet이 저장소를 다시 읽을 때 생깁니다.
         argoCd.refresh(directory.routingApplication)
+        // 이미 있는 release의 값을 바꿨으면 그 release Application도 다시 읽게 합니다. 요청하지 않으면 Argo CD의 주기(운영 기본 3분)를
+        // 기다려, 공개 승인에서 데이터 설정을 받은 pod가 그만큼 늦게 뜹니다(S15P31A406-564).
+        changes
+            .filter { it.previous != null && it.content != null && !it.isNoop }
+            .mapNotNull { directory.releaseOf(it.path) }
+            .distinct()
+            .forEach { argoCd.refresh(directory.releaseApplication(it)) }
         return commit
     }
 

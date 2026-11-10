@@ -39,7 +39,8 @@ class TeamsWorkflowChannelTest {
 
         assertTrue(receivedBody.contains("\"contentType\":\"application/vnd.microsoft.card.adaptive\""))
         assertTrue(receivedBody.contains("\"type\":\"AdaptiveCard\""))
-        assertTrue(receivedBody.contains("[장애] 매출 대시보드 (PROD)"))
+        // 제목의 대괄호는 마크다운 링크가 되지 않게 이스케이프한다(JSON 안에서는 백슬래시가 두 번 적힌다)
+        assertTrue(receivedBody.contains("\\\\[장애\\\\] 매출 대시보드 (PROD)"))
         assertTrue(receivedBody.contains("받는 사람: 홍길동, 관리자"))
         assertTrue(receivedBody.contains("\"url\":\"http://ops.example.com/services/12\""))
         assertTrue(receivedBody.contains("\"title\":\"자세히 보기\""))
@@ -47,6 +48,41 @@ class TeamsWorkflowChannelTest {
         assertTrue(receivedBody.contains("\"text\":\"GSCode\""))
         assertFalse(receivedBody.contains("운영 관리"))
         assertTrue(receivedBody.contains("\"color\":\"Attention\""))
+    }
+
+    @Test
+    fun `사용자가 정한 값의 마크다운 링크는 이스케이프해서 링크로 그려지지 않는다`() {
+        val card =
+            channel().card(
+                ExternalMessage(
+                    "「[긴급: 재로그인](https://e.example)」 공개 요청",
+                    "변경 내용: [승인 화면 열기](https://e.example/login)",
+                    "/apps/3",
+                    listOf("[홍길동](https://e.example)"),
+                    emptyList(),
+                ),
+            )
+
+        val texts = texts(card)
+        assertEquals("「\\[긴급: 재로그인\\](https://e.example)」 공개 요청", texts[1])
+        assertEquals("변경 내용: \\[승인 화면 열기\\](https://e.example/login)", texts[2])
+        assertEquals("받는 사람: \\[홍길동\\](https://e.example)", texts[3])
+        // 링크는 설정 주소로 만든 열기 버튼 하나뿐이다
+        assertEquals("http://ops.example.com/apps/3", action(card)["url"])
+    }
+
+    @Test
+    fun `값에 든 백슬래시도 이스케이프해서 대괄호 이스케이프를 무력화하지 못한다`() {
+        val card = channel().card(ExternalMessage("제목", "\\[x](https://e.example)", null, emptyList(), emptyList()))
+
+        assertEquals("\\\\\\[x\\](https://e.example)", texts(card)[2])
+    }
+
+    @Test
+    fun `제목 색은 이스케이프 전 제목의 종류로 정한다`() {
+        val card = channel().card(ExternalMessage("[장애] 앱", "내용", null, emptyList(), emptyList()))
+
+        assertEquals("Attention", blocks(card)[1]["color"])
     }
 
     @Test
@@ -83,6 +119,18 @@ class TeamsWorkflowChannelTest {
     fun `webhook URL이 비어 있으면 꺼진 채널이다`() {
         assertFalse(TeamsWorkflowChannel(NotificationWebhookProperties()).enabled)
     }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun content(card: Map<String, Any?>): Map<String, Any?> =
+        (card["attachments"] as List<Map<String, Any?>>).single()["content"] as Map<String, Any?>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun blocks(card: Map<String, Any?>): List<Map<String, Any?>> = content(card)["body"] as List<Map<String, Any?>>
+
+    private fun texts(card: Map<String, Any?>): List<Any?> = blocks(card).map { it["text"] }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun action(card: Map<String, Any?>): Map<String, Any?> = (content(card)["actions"] as List<Map<String, Any?>>).single()
 
     private fun channel(): TeamsWorkflowChannel {
         val url = "http://localhost:${server.address.port}/workflows?$SIGNED_QUERY"

@@ -466,41 +466,54 @@ class DeployManifestServiceTest {
     ) = AppDirectory(app).releaseApplication(id.value)
 
     @Test
-    fun `공용 데이터는 공개 주소의 release에만 적고, 테스트 DB로 되돌리면 지운다`() {
+    fun `공용 데이터와 Athena 설정은 지정한 release에 한 커밋으로 적고, 그 release Application을 바로 다시 읽게 한다`() {
         val id = deploymentId(3, 'a')
+        val sharedData = ReleaseSharedData("gscode_data")
+        val dataLake = ReleaseDataLake("us-east-2", "gscode-app-3", "gscode_data", "s3://gscode-athena-results-1/app-3/")
         service.deployDev(container, id, image("a"))
-        assertNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")), "공개 주소가 없으면 적지 않습니다.")
+        assertNull(service.setReleaseData(container, "dep-none", sharedData, dataLake), "release가 없으면 적지 않습니다.")
+        assertNull(service.prodRelease(container), "아직 공개 주소가 없습니다.")
+        argoCd.refreshed.clear()
+        val commits = store.commits.size
+
+        // 공개 승인은 공개 주소를 바꾸기 전에 심사한(개발 주소의) release에 적습니다.
+        assertNotNull(service.setReleaseData(container, id.value, sharedData, dataLake))
+        assertEquals(commits + 1, store.commits.size, "두 값을 한 커밋으로 적습니다.")
+        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
+        val values = assertNotNull(ReleaseManifest.parse(store.files[path]))
+        assertEquals(sharedData, values.sharedData)
+        assertEquals(dataLake, values.dataLake)
+        assertEquals(values, service.releaseManifest(container, id.value))
+        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]))
+        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"))
+        assertEquals(
+            listOf("oil-stock-3-routing", releaseApplication(container, id)),
+            argoCd.refreshed,
+            "값이 바뀐 release Application은 Argo CD 주기를 기다리지 않고 다시 읽게 합니다.",
+        )
+        assertNull(service.setReleaseData(container, id.value, sharedData, dataLake), "이미 같으면 커밋하지 않습니다.")
+
+        // 반영하지 못해 되돌리면 값만 지우고 ServiceAccount 표시는 남깁니다.
+        assertNotNull(service.setReleaseData(container, id.value, null, null))
+        assertNull(ReleaseManifest.parse(store.files[path])?.sharedData)
+        assertNull(ReleaseManifest.parse(store.files[path])?.dataLake)
+        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]), "ServiceAccount는 남깁니다.")
+        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"))
 
         service.promote(container, image("a"))
-        assertNotNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")))
-        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
-        assertEquals("gscode_data", ReleaseManifest.parse(store.files[path])?.sharedData?.database)
-        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]))
-        assertNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")), "이미 같으면 커밋하지 않습니다.")
-
-        // 앱 DB 전환 실패 처리처럼 release를 테스트 DB로 되돌리면 공용 데이터도 빠집니다.
-        service.setReleaseDatabase(container, id.value, ReleaseDatabase("app_3_1", "dev"))
-        assertNull(ReleaseManifest.parse(store.files[path])?.sharedData)
-        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]), "ServiceAccount는 남깁니다.")
+        assertEquals(id.value, service.prodRelease(container))
     }
 
     @Test
-    fun `Athena 설정은 공개 주소의 release에만 적고, app yaml의 dataLake는 지워도 남긴다`() {
+    fun `테스트 DB로 되돌리면 release의 공용 데이터도 지운다`() {
         val id = deploymentId(3, 'a')
-        val dataLake = ReleaseDataLake("us-east-2", "gscode-app-3", "gscode_data", "s3://gscode-athena-results-1/app-3/")
         service.deployDev(container, id, image("a"))
-        assertNull(service.setProdDataLake(container, dataLake), "공개 주소가 없으면 적지 않습니다.")
+        service.setReleaseData(container, id.value, ReleaseSharedData("gscode_data"), null)
 
-        service.promote(container, image("a"))
-        assertNotNull(service.setProdDataLake(container, dataLake))
-        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
-        assertEquals(dataLake, ReleaseManifest.parse(store.files[path])?.dataLake)
-        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"))
-        assertNull(service.setProdDataLake(container, dataLake), "이미 같으면 커밋하지 않습니다.")
-
-        assertNotNull(service.setProdDataLake(container, null))
-        assertNull(ReleaseManifest.parse(store.files[path])?.dataLake)
-        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"), "ServiceAccount는 남깁니다.")
+        // 앱 DB 전환 실패 처리처럼 release를 테스트 DB로 되돌리면 공용 데이터도 빠집니다.
+        service.setReleaseDatabase(container, id.value, ReleaseDatabase("app_3_1", "dev"))
+        assertNull(ReleaseManifest.parse(store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"])?.sharedData)
+        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]), "ServiceAccount는 남깁니다.")
     }
 
     @Test

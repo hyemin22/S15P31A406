@@ -42,7 +42,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /**
- * 개발용 샘플 데이터셋(ADR 0054)의 공용 PostgreSQL 흐름을 실제 PostgreSQL 16에서 봅니다.
+ * 개발용 샘플 데이터셋(ADR 0055)의 공용 PostgreSQL 흐름을 실제 PostgreSQL 16에서 봅니다.
  * 개발 중인 앱의 데이터 소스(승인 전)로 확인용 계정만 샘플 DB를 읽고, 확인용 release 값과 샘플 내려받기(DS-06)가 맞는지 확인합니다.
  * 테스트에서는 공용 데이터 테스트 DB를 샘플 DB로 씁니다.
  */

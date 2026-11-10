@@ -53,7 +53,7 @@ interface UploadBlockPolicy {
  *   업로드 수는 다음 날 0시에 풀립니다.
  * - IAM 정책은 요청할 때마다 평가되므로 pod가 이미 받은 자격에도 곧바로 적용됩니다. 공용 역할의 권한 경계(Terraform)가 있어
  *   이 정책에 허용 문장이 들어가도 권한이 넓어지지 않습니다.
- * - 개발용 샘플의 앱별 공간(ADR 0054)도 같은 방식으로 셉니다. 그때는 [folders]가 앱별 공간(`apps/app-<앱 ID>/objects/`)이고,
+ * - 개발용 샘플의 앱별 공간(ADR 0055)도 같은 방식으로 셉니다. 그때는 [folders]가 앱별 공간(`apps/app-<앱 ID>/objects/`)이고,
  *   [policy]는 샘플 공용 역할에 붙은 정책이며, 정책이 상한을 넘으면 [fallbackPrefix](`apps/`) 아래 업로드만 막습니다.
  */
 class UploadQuota(

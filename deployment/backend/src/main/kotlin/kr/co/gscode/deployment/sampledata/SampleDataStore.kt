@@ -22,7 +22,7 @@ data class SampleObject(
 )
 
 /**
- * 샘플 버킷을 읽고 내보낸 파일을 올려 내려받기 주소를 만듭니다([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md) 4절).
+ * 샘플 버킷을 읽고 내보낸 파일을 올려 내려받기 주소를 만듭니다([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md) 4절).
  * 배포 플랫폼 역할은 샘플 버킷 읽기와 `exports/` 쓰기만 받습니다.
  */
 interface SampleDataStore {

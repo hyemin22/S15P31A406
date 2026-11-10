@@ -161,7 +161,7 @@ class DevDeploymentTest(
             ),
         )
 
-        pipeline(otherId, deploymentId).andExpect {
+        pipeline(ownerId, deploymentId).andExpect {
             status { isOk() }
             jsonPath("$.data.deploymentId") { value(deploymentId) }
             jsonPath("$.data.projectId") { value(projectId) }
@@ -176,6 +176,24 @@ class DevDeploymentTest(
             jsonPath("$.data.stages[*].status") { value(contains("SUCCESS", "FAILURE", "NOT_RUN")) }
             jsonPath("$.data.stages[2].durationMs") { value(null) }
         }
+    }
+
+    @Test
+    fun `DEP-06·09 다른 직원은 남의 앱 배포 ID로 결과·실패 사유를 보지 못하고 관리자는 본다`() {
+        val deploymentId = DeploymentId.create(projectId).value
+        jenkins.putRun("oil-stock-$projectId", deploymentId, PipelineRun(PipelineStatus.FAILED))
+
+        pipeline(otherId, deploymentId).andExpect { error(403, "ERR-COMMON-03") }
+        failure(otherId, deploymentId).andExpect { error(403, "ERR-COMMON-03") }
+        assertErrorCode(ErrorCode.FORBIDDEN) { devDeploymentService.pipeline(otherId, deploymentId) }
+        assertErrorCode(ErrorCode.FORBIDDEN) { devDeploymentService.failure(otherId, deploymentId) }
+
+        pipeline(adminId, deploymentId).andExpect { status { isOk() } }
+        failure(adminId, deploymentId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("FAILED") }
+        }
+        failure(ownerId, deploymentId).andExpect { status { isOk() } }
     }
 
     @Test
@@ -209,6 +227,12 @@ class DevDeploymentTest(
         deploymentId: String,
     ): ResultActionsDsl =
         mockMvc.get("/api/v1/deployments/$deploymentId/pipeline") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+
+    private fun failure(
+        memberId: Long,
+        deploymentId: String,
+    ): ResultActionsDsl =
+        mockMvc.get("/api/v1/deployments/$deploymentId/failure") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
 
     private fun MockMvcResultMatchersDsl.error(
         httpStatus: Int,

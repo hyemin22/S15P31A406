@@ -350,7 +350,7 @@ class AppDatabasePromoter(
                         AppDbEnv.DEV,
                     )?.let { ReleaseDatabase(it.name, AppDbEnv.DEV.code) }
             quietly("release를 테스트 DB로 되돌리기", publishRequestId) {
-                // 확인용 release로 돌아가므로 개발용 샘플 값(ADR 0054)도 함께 되돌립니다.
+                // 확인용 release로 돌아가므로 개발용 샘플 값(ADR 0055)도 함께 되돌립니다.
                 deployManifestService.setReleaseDatabase(
                     target.app,
                     target.release,

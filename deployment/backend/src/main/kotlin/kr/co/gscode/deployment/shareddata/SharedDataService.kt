@@ -8,27 +8,19 @@ import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.ReleaseSharedData
 import kr.co.gscode.deployment.manifest.SAMPLE_ENV
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.event.EventListener
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
-import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-
-/** 앱의 공용 데이터 권한이 바뀌었습니다. 트랜잭션이 커밋된 뒤 [SharedDataService]가 실제 DB 권한을 다시 맞춥니다. */
-data class SharedDataChanged(
-    val appId: Long,
-)
 
 /**
  * 공용 데이터 DB(회사 데이터)의 테이블을 데이터 소스로 앱에 연결합니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
@@ -41,15 +33,13 @@ data class SharedDataChanged(
  * - 승인 때 바로 맞추고, [RECONCILE_INTERVAL]마다 모든 앱을 다시 맞춥니다. 운영 관리의 권한 회수·재부여(`granted_at`),
  *   관리자의 데이터 소스 권한 수정, 실패한 공개 승인 전환이 이 주기 안에 실제 DB 권한에 반영됩니다. 전환 중(PROMOTING)인 앱은 건너뜁니다.
  * - 앱 DB 기능이 꺼져 있거나 공용 데이터 DB 이름을 설정하지 않으면 아무것도 하지 않습니다(데이터 소스는 지금처럼 등록·심사만 됨).
- * - 개발용 샘플 DB([ADR 0054](docs/wiki/02-architecture/adr/0054-dev-sample-datasets.md))도 함께 맞춥니다. 개발 중·운영 중인 백엔드 앱의
+ * - 개발용 샘플 DB([ADR 0055](docs/wiki/02-architecture/adr/0055-dev-sample-datasets.md))도 함께 맞춥니다. 개발 중·운영 중인 백엔드 앱의
  *   데이터 소스 전부(승인 여부와 관계없음)를 확인용 계정 `app-<앱 ID>.dev-rw`에 `SELECT`로 주고, 확인용 release에 샘플 값을 적습니다.
  */
 @Service
 class SharedDataService(
     private val appDatabaseService: AppDatabaseService,
-    private val deployManifestService: DeployManifestService,
     private val jdbcTemplate: JdbcTemplate,
-    private val eventPublisher: ApplicationEventPublisher,
     private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -61,7 +51,7 @@ class SharedDataService(
 
     val isEnabled: Boolean get() = grants != null
 
-    /** 개발용 샘플 DB가 켜져 있는지입니다(ADR 0054). */
+    /** 개발용 샘플 DB가 켜져 있는지입니다(ADR 0055). */
     val isSampleEnabled: Boolean get() = samples != null
 
     /** 개발용 샘플 DB 이름입니다. 꺼져 있으면 null입니다. */
@@ -103,24 +93,7 @@ class SharedDataService(
     }
 
     /**
-     * 앱 DB 전환이 없는 공개 승인(APR-03)에서 부릅니다. 호출하는 쪽이 앱 행을 잠그고, 앱의 데이터 소스를 승인한 것으로 맞춘 뒤 부릅니다.
-     * 승인된 데이터 소스에 공용 데이터가 있으면 계정·권한을 준비하고 공개 release에 `sharedData`를 커밋합니다. 없으면 권한을 거두고 값을 지웁니다.
-     * 커밋된 뒤 다시 한 번 실제 권한을 맞춥니다([SharedDataChanged]).
-     */
-    fun applyToProd(app: App) {
-        if (!isEnabled || app.type != AppType.FE_BE) return
-        val granted = app.dataSources.filter { it.grantedAt != null }.map { it.dataSource }
-        if (uses(app, granted)) {
-            prepare(app, granted)
-            deployManifestService.setProdSharedData(app, releaseValue)
-        } else {
-            deployManifestService.setProdSharedData(app, null)
-        }
-        eventPublisher.publishEvent(SharedDataChanged(checkNotNull(app.id)))
-    }
-
-    /**
-     * 확인용 release에 적을 샘플 DB 값입니다(ADR 0054 5절). 샘플 DB가 꺼져 있거나, 백엔드가 없거나, 앱의 데이터 소스에 공용 데이터 테이블이 없으면 null입니다.
+     * 확인용 release에 적을 샘플 DB 값입니다(ADR 0055 5절). 샘플 DB가 꺼져 있거나, 백엔드가 없거나, 앱의 데이터 소스에 공용 데이터 테이블이 없으면 null입니다.
      * 승인 여부와 관계없이 앱의 데이터 소스를 모두 봅니다.
      */
     fun devReleaseValue(app: App): ReleaseSharedData? {
@@ -130,7 +103,7 @@ class SharedDataService(
     }
 
     /**
-     * 확인용 배포를 커밋하기 전에 확인용 계정과 샘플 DB 권한을 맞춥니다(ADR 0054 3절). 샘플을 쓰지 않으면 아무것도 하지 않습니다.
+     * 확인용 배포를 커밋하기 전에 확인용 계정과 샘플 DB 권한을 맞춥니다(ADR 0055 3절). 샘플을 쓰지 않으면 아무것도 하지 않습니다.
      * 실패하면 예외이고, 부르는 쪽은 확인용 배포를 계속합니다(주기 정리가 다시 맞춤).
      * 부르는 쪽이 앱 행을 잠그고 부르므로 조정자를 거치지 않습니다(같은 행을 새 트랜잭션에서 다시 잠그면 자기 자신을 기다림).
      * Spring 트랜잭션을 쓰지 않아 실패해도 부르는 쪽 트랜잭션이 롤백 전용이 되지 않습니다.
@@ -161,11 +134,6 @@ class SharedDataService(
         limit: Int,
         consumer: (List<String?>) -> Unit,
     ): Boolean = samples?.let { external("샘플 DB 테이블 읽기") { it.readRows(table, limit, consumer) } } ?: false
-
-    @TransactionalEventListener(fallbackExecution = true)
-    fun onChanged(event: SharedDataChanged) {
-        quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
-    }
 
     /**
      * 앱의 공용 데이터 권한을 승인 상태(`granted_at`이 있는 데이터 소스)대로 맞춥니다. 받을 권한이 있는데 역할이 없으면
@@ -228,7 +196,7 @@ class SharedDataService(
             .toSet()
 
     /**
-     * 확인용 pod가 읽을 샘플 테이블입니다(ADR 0054 2절). 개발 중·운영 중인 백엔드 앱의 데이터 소스 전부이고, 승인 여부는 보지 않습니다.
+     * 확인용 pod가 읽을 샘플 테이블입니다(ADR 0055 2절). 개발 중·운영 중인 백엔드 앱의 데이터 소스 전부이고, 승인 여부는 보지 않습니다.
      * 다른 상태의 앱은 빈 집합이라 권한을 거둡니다.
      */
     private fun sampleTables(appId: Long): Set<String> =

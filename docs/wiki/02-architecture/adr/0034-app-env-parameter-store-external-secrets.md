@@ -37,7 +37,7 @@
 ### 이름·개수·길이
 
 - 이름은 `^[A-Z][A-Z0-9_]{0,63}$`입니다. 셸, Spring Boot(완화된 바인딩), Kubernetes가 모두 그대로 읽습니다.
-- 플랫폼·차트·런타임이 쓰는 이름은 받지 않습니다. 접두어 `GSCODE_`(플랫폼 예약), `AWS_`(Pod Identity 자격 증명), `KUBERNETES_`(서비스 주소), `SPRING_`·`JAVA_`(실행 설정 우회), `LOGGING_`(차트가 넣는 `LOGGING_STRUCTURED_FORMAT_CONSOLE`, G-11), `SERVER_`·`MANAGEMENT_`(템플릿이 고정한 포트 8080과 상태 확인·지표 주소, G-06), 이름 `PATH`·`HOME`·`HOSTNAME`·`PORT`·`DB_HOST`·`DB_USER`(앱 전용 DB 논의 S15P31A406-288에서 플랫폼이 넣을 수 있음)입니다. 규칙은 `AppEnvRules` 한 곳(포털은 `src/lib/appEnvRules.ts`)에 둡니다.
+- 플랫폼·차트·런타임이 쓰는 이름은 받지 않습니다. 접두어 `GSCODE_`(플랫폼 예약), `AWS_`(Pod Identity 자격 증명), `KUBERNETES_`(서비스 주소), `SPRING_`·`JAVA_`(실행 설정 우회), `LOGGING_`(차트가 넣는 `LOGGING_STRUCTURED_FORMAT_CONSOLE`, G-11), `SERVER_`·`MANAGEMENT_`(템플릿이 고정한 포트 8080과 상태 확인·지표 주소, G-06), `LD_`(동적 링커 설정), 이름 `PATH`·`HOME`·`HOSTNAME`·`PORT`·`DB_HOST`·`DB_USER`(앱 전용 DB 논의 S15P31A406-288에서 플랫폼이 넣을 수 있음)와 `JDK_JAVA_OPTIONS`·`CATALINA_OPTS`·`NODE_OPTIONS`(접두어로 막히지 않지만 런타임이 실행 옵션으로 읽음, S15P31A406-555)입니다. 규칙은 `AppEnvRules` 한 곳(포털은 `src/lib/appEnvRules.ts`)에 둡니다.
 - 앱마다 **50개**, 값 하나는 **1~4096 UTF-8 바이트**입니다(Standard 파라미터 값 한도 4KB). 50개 × 4KB여도 Secret 한도(1MiB)와 컨테이너 환경 크기에 넉넉합니다. 계정의 Standard 파라미터 한도(10,000개)에서 앱 200개분입니다.
 
 ### 권한

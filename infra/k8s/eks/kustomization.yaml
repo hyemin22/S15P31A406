@@ -2,6 +2,7 @@
 # - Envoy 프록시와 정적 게이트웨이를 플랫폼 노드 그룹(gscode.kr/zone=platform)에 둡니다.
 # - Envoy 프록시 Service 이름을 gscode-gateway로 고정해 ALB Ingress(ingress.yaml)가 가리킵니다.
 # - 환경 값(정적 게이트웨이의 S3 주소, ALB의 ACM 인증서)은 Git에 두지 않고 Application의 kustomize 패치로 넣습니다.
+# - 정적 게이트웨이는 S3 서명 프록시 사이드카와 전용 서비스 계정(Pod Identity)으로 정적 버킷을 읽습니다(ADR 0054).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -10,6 +11,7 @@ resources:
   - envoyproxy.yaml
   - clienttrafficpolicy.yaml
   - static-gateway-env.yaml
+  - static-gateway-signer.yaml
   - ingress.yaml
   - argocd-notifications-secret.yaml
 
@@ -33,3 +35,4 @@ patches:
         path: /spec/template/spec/nodeSelector
         value:
           gscode.kr/zone: platform
+  - path: static-gateway-signer.patch.yaml
