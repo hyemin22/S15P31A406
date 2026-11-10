@@ -24,7 +24,7 @@ data class PlatformJwtVerifierProperties(
 /**
  * 플랫폼 JWT를 서명·클레임만으로 검증하는 [JwtDecoder]를 등록합니다. 앱에서 `@Import`해서 씁니다.
  * Redis 세션·폐기 목록은 확인하지 않습니다. 플랫폼 API 앞단(ALB·Gateway)에도 세션 확인이 없으므로,
- * 로그아웃·세션 폐기(역할 변경, MCP 연결 해제 포함)된 액세스 토큰도 만료(최대 15분)까지 통과합니다.
+ * 로그아웃·세션 폐기(역할 변경, MCP 연결 해제 포함)된 액세스 토큰도 만료(최대 5분)까지 통과합니다.
  * 현재 위험과 후속안은 [ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md) 「현재 상태」에 있습니다.
  */
 @Configuration(proxyBeanMethods = false)

@@ -26,7 +26,7 @@ data class McpClientInfo(
 
 /**
  * AI 도구 연결을 조회·해제·정리합니다. 연결 행과 Redis의 토큰 버전을 함께 지워, 끊은 연결의 리프레시 토큰을 바로 쓸 수 없게 합니다.
- * 이미 발급한 액세스 토큰(최대 15분)은 배포 플랫폼이 서명만 확인하므로 만료될 때까지 남습니다.
+ * 이미 발급한 액세스 토큰(최대 5분)은 배포 플랫폼이 서명만 확인하므로 만료될 때까지 남습니다.
  */
 @Service
 @EnableConfigurationProperties(McpOAuthProperties::class)

@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper
 /**
  * local이 아닌 환경의 인증입니다. `/internal/` 하위는 ops 서비스 JWT로, [PUBLIC_PATHS]를 뺀 나머지는 플랫폼 JWT로 인증합니다.
  * 관리자 API([ADMIN_PATH])는 토큰의 역할이 관리자여야 합니다. 요청 본문을 검증하기 전에 막으므로 관리자가 아니면 항상 403입니다.
- * 서명·클레임만 확인합니다. 앞단(ALB·Gateway)에도 세션 확인이 없어, 로그아웃·폐기된 세션의 토큰도 만료(최대 15분)까지 통과합니다
+ * 서명·클레임만 확인합니다. 앞단(ALB·Gateway)에도 세션 확인이 없어, 로그아웃·폐기된 세션의 토큰도 만료(최대 5분)까지 통과합니다
  * ([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md) 「현재 상태」).
  *
  * AI 도구의 MCP 연결 토큰(대상 `gscode.mcp.resource`)도 같은 방식으로 받습니다([ADR 0020](docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)).

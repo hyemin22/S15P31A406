@@ -56,7 +56,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 3. 도구가 브라우저로 인가 요청을 엽니다. 인가 코드 + PKCE(S256)만 받고 `resource`는 MCP 자원이어야 합니다. 인증 서버는 브라우저 세션 쿠키(`__Host-gscode_browser`)로 로그인한 사용자를 알아보고, 로그인 전이면 포털 `/login?continue=<인가 주소>`로 보냅니다. 포털은 SSO 로그인 뒤 그 주소로 돌아갑니다(인증 서버의 `/oauth2/authorize` 주소와 운영 관리 출처의 주소만, 10분 동안 sessionStorage에 보관. 운영 관리 주소는 S15P31A406-431).
 4. 인증 서버가 포털 동의 화면 `/oauth/consent?client_id&scope&state`로 보냅니다. 동의하면 포털이 `client_id`, `state`, `scope`를 인증 서버 `/oauth2/authorize`로 form POST하고, 거절하면 `scope` 없이 보내 도구가 `access_denied`를 받습니다.
 5. 도구는 localhost 콜백으로 받은 코드를 PKCE와 함께 `/oauth2/token`에서 바꿉니다.
-   - 액세스 토큰: 플랫폼 JWT(RS256, 15분, `sub`=회원 ID, `roles`, `sid`=연결 ID, `aud`=`<배포 플랫폼 주소>/mcp`)
+   - 액세스 토큰: 플랫폼 JWT(RS256, 5분, `sub`=회원 ID, `roles`, `sid`=연결 ID, `aud`=`<배포 플랫폼 주소>/mcp`)
    - 리프레시 토큰: 불투명 값. 쓸 때마다 새 값으로 바뀌고 이전 값은 못 씁니다. 7일 안에 쓰면 계속 유효합니다.
 6. MCP 대상(`aud`) 토큰은 배포 백엔드만 받습니다(`/mcp`와 도구가 내부에서 부르는 `/api/v1`). 인증 서버와 운영 관리는 거절합니다.
 - 연결(`sid`)별 분당 30회 도구 호출을 허용합니다. 초과하면 HTTP 429 대신 `isError: true`, `ERR-MCP-01`, `retryAfterSeconds`로 안내합니다. 초기화·도구 목록 조회는 세지 않습니다.
@@ -149,13 +149,13 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 - `auth/`에서 JWT 발급·검증, Redis 세션·리프레시 세대 회전, OIDC 설정 기반 연동을 구현합니다. 실제 Azure AD 검증은 환경 제공 후 후속 이슈 [S15P31A406-316](https://ssafy.atlassian.net/browse/S15P31A406-316)에서 수행합니다.
 - local/dev/prod 모두 OIDC 인증을 사용합니다. mock 로그인 API는 제거했습니다. local은 HTTPS 기본이며 OIDC 미설정 시 503을 반환합니다. dev/prod는 OIDC 설정이 필수입니다. 프론트 HTTPS와 콜백 구현은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
-- 액세스 JWT는 최대 15분, 로그인 세션은 최초 로그인부터 최대 8시간이며 갱신해도 전체 제한을 늘리지 않습니다.
+- 액세스 JWT는 최대 5분([ADR 0006 「변경 기록」](adr/0006-auth-token-session.md#변경-기록)), 로그인 세션은 최초 로그인부터 최대 8시간이며 갱신해도 전체 제한을 늘리지 않습니다.
 - 액세스는 token_use=access, 리프레시는 별도 audience와 token_use=refresh를 사용합니다. Redis에 세션별 현재 version을 저장하고 원자적으로 증가시킵니다. 과거 세대 재사용은 세션 삭제로 처리합니다. 회원 테이블 외 인증 테이블은 추가하지 않습니다.
-- AUTH-03은 만료된 액세스 JWT가 아니라 리프레시 쿠키로 인증합니다. 응답은 `{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 900 } }`이며 새 리프레시 쿠키를 함께 설정합니다.
+- AUTH-03은 만료된 액세스 JWT가 아니라 리프레시 쿠키로 인증합니다. 응답은 `{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 300 } }`이며 새 리프레시 쿠키를 함께 설정합니다.
 - AUTH-03·04는 `POST`, 허용 목록과 일치하는 `Origin`, `X-CSRF-Protection: 1`을 요구합니다. 프론트는 `credentials: 'include'`를 사용하며 갱신 요청에 만료된 Bearer 토큰을 붙이지 않습니다.
 - 운영 쿠키는 `__Host-gscode_refresh`, HttpOnly, Secure, SameSite=Strict, Path=/, Domain 미지정입니다. 인증 호스트에 전송되며 refresh/logout에서만 인증에 사용합니다. 같은 HTTPS 사이트의 프론트·인증 서버 구성을 전제로 합니다. local 프로필도 동일한 Secure 쿠키를 사용합니다.
 - AUTH-04의 현재 구현은 플랫폼 세션 폐기와 쿠키 삭제(204)까지입니다. Azure AD SLO는 후속 작업이며, 다른 API 모듈도 세션 유효성 검사를 연동해야 즉시 폐기를 공유합니다.
-- 배포 플랫폼·운영 관리 API는 공통 모듈(`common/auth-token`)로 액세스 JWT의 서명·발급자·대상·만료·클레임만 검증하고 Redis 세션은 확인하지 않습니다. 앞단(ALB·Gateway)에도 세션 확인이 없으므로, 로그아웃·폐기된 세션(역할 변경, MCP 연결 해제 포함)의 액세스 토큰도 만료(최대 15분)까지 배포·운영 API를 통과합니다. 현재 위험과 후속안은 [ADR 0008 「현재 상태」](adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)에 있습니다.
+- 배포 플랫폼·운영 관리 API는 공통 모듈(`common/auth-token`)로 액세스 JWT의 서명·발급자·대상·만료·클레임만 검증하고 Redis 세션은 확인하지 않습니다. 앞단(ALB·Gateway)에도 세션 확인이 없으므로, 로그아웃·폐기된 세션(역할 변경, MCP 연결 해제 포함)의 액세스 토큰도 만료(최대 5분)까지 배포·운영 API를 통과합니다. 현재 위험과 후속안은 [ADR 0008 「현재 상태」](adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)에 있습니다.
 - Redis/DB 저장소 장애 시 갱신·로그아웃·SSO 세션 생성은 503/ERR-AUTH-04입니다. 로그아웃 저장 실패를 성공으로 반환하지 않습니다. Bearer 인증은 저장소 검사가 불가능하면 거절합니다.
 - AUTH-01은 OIDC 설정이 비활성일 때 503/ERR-AUTH-04를 반환합니다. 등록되지 않은 출처·CSRF 검사 실패는 403/ERR-COMMON-03, 무효·만료·재사용 리프레시와 무효 JWT는 401/ERR-AUTH-03입니다.
 - 사용자·역할 관리 API와 동적 CORS 등록은 이 변경에 포함하지 않습니다. 상세 설정은 [auth/README.md](../../../auth/README.md)를 참고합니다.

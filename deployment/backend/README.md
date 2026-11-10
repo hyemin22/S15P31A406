@@ -150,7 +150,7 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
 
 - 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`. API 문서는 운영에서 꺼져 있음)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
-- 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않고 앞단(ALB·Gateway)에도 세션 확인이 없어, 로그아웃·폐기된 세션의 액세스 토큰도 만료(최대 15분)까지 통과합니다([ADR 0008 「현재 상태」](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)).
+- 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않고 앞단(ALB·Gateway)에도 세션 확인이 없어, 로그아웃·폐기된 세션의 액세스 토큰도 만료(최대 5분)까지 통과합니다([ADR 0008 「현재 상태」](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)).
 - 요청한 회원은 토큰의 `sub`(회원 ID)이고, 역할·세션 ID도 `JwtCurrentMemberProvider.currentPrincipal()`로 읽을 수 있습니다.
 - 설정은 인증 서버와 같은 환경 변수로 넣습니다. 공개키 위치가 없으면 앱이 시작하지 않습니다.
 
