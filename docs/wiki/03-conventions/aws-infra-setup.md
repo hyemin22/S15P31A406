@@ -881,7 +881,7 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 ### 10-15. 개발용 샘플 데이터셋 켜기 (S15P31A406-563)
 
-> 운영 상태(2026-11-10): 아직 켜지 않았습니다. 배포 정의 저장소 차트 MR(gscode-deploy-manifests !19)이 먼저 병합돼야 합니다.
+> 운영 상태(2026-11-11): 1~4를 마쳤습니다. 차트 !19 병합, Terraform `-target` 적용(12개 추가·2개 변경), 마스터 계정 SQL로 `gscode_data_sample`을 만들고 샘플 테이블 `refinery_unit_daily`(98행)·`crude_import_monthly`(36행)·`station_master`(12행), Glue 샘플 테이블 `oil_price_daily`·`opinet_price_daily`·`station_sales`, 오브젝트 스토리지 샘플 5개 폴더의 파일 8개(모두 지어낸 값)를 넣었습니다. 5는 platform-apps 값 `sampleData.database: gscode_data_sample`을 켜고 bootstrap을 다시 실행해 master 릴리스로 반영합니다.
 
 데이터 소스마다 관리자가 넣은 지어낸 샘플을 확인용 pod(`dev-rw`)에 연결하고, 로컬 개발이 내려받게 합니다([ADR 0056](../02-architecture/adr/0056-dev-sample-datasets.md)). 공용 PostgreSQL 샘플은 10-10·10-11, Athena·오브젝트 스토리지 샘플은 10-13이 먼저 있어야 합니다. 순서를 지킵니다. 차트보다 먼저 켜면 확인용 release의 `env: dev` 값을 지금 차트가 렌더링하지 못해 확인용 배포가 동기화되지 않습니다.
 
