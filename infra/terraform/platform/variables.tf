@@ -53,6 +53,17 @@ variable "cluster_admin_principal_arns" {
   default     = []
 }
 
+variable "node_azs" {
+  description = "워커 노드를 둘 가용 영역 (azs 중 일부). RDS·NAT가 있는 AZ에 모아 AZ 사이 전송 요금을 줄입니다"
+  type        = list(string)
+  default     = ["us-east-2a"]
+
+  validation {
+    condition     = length(var.node_azs) > 0 && alltrue([for az in var.node_azs : contains(var.azs, az)])
+    error_message = "node_azs는 비어 있지 않아야 하고 azs에 있는 가용 영역이어야 합니다."
+  }
+}
+
 variable "node_instance_type" {
   description = "워커 노드 인스턴스 타입 (ARM64)"
   type        = string

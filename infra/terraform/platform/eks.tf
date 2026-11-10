@@ -9,6 +9,12 @@ locals {
     ami_type       = "AL2023_ARM_64_STANDARD"
     instance_types = [var.node_instance_type]
 
+    # 노드는 node_azs의 사설 서브넷에만 둡니다(S15P31A406-545). RDS·NAT·Redis가 us-east-2a 하나에만 있어,
+    # 노드가 다른 AZ에 있으면 요청마다 AZ 사이 전송 요금(보내고 받을 때 GB당 0.01 USD씩)이 붙습니다.
+    # 제어 평면(아래 subnet_ids)은 EKS 요구사항대로 두 AZ를 그대로 씁니다.
+    # 노드 그룹 서브넷은 제자리에서 못 바꿔 값이 바뀌면 노드 그룹이 새로 만들어집니다(새 그룹을 먼저 만들고 이전 그룹을 지움).
+    subnet_ids = [for s in module.vpc.private_subnet_objects : s.id if contains(var.node_azs, s.availability_zone)]
+
     # vpc-cni prefix delegation(ADR 0022)에 맞춰 노드당 pod 수를 110(관리형 노드 그룹 상한)으로 둡니다.
     # 관리형 노드 그룹은 노드 그룹을 만들거나 시작 템플릿이 바뀔 때만 max pods를 다시 정하므로, 애드온 설정만 바꾸면
     # 새로 뜨는 노드도 17개 그대로였습니다. 이 값이 바뀌면 시작 템플릿 새 버전으로 노드가 차례로 교체됩니다.
