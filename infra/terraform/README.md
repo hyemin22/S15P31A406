@@ -40,7 +40,7 @@ infra/terraform/
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 자동 생성. 수명 주기 정책은 `release-` 태그 보존, untagged 7일 후 삭제, 최근 30개 보관 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
 | S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
-| S3 정적 앱 | `gscode-static-<account-id>` (`static.tf`) | 정적 앱 빌드 결과(`<앱 Job>/sha256-<digest>/`). 퍼블릭 차단, 읽기는 S3 Gateway VPC 엔드포인트를 거친 요청만, HTTPS만. 버전 관리 없음(경로가 digest라 덮어쓰지 않음) |
+| S3 정적 앱 | `gscode-static-<account-id>` (`static.tf`) | 정적 앱 빌드 결과(`<앱 Job>/sha256-<digest>/`). 퍼블릭 차단, 읽기는 정적 게이트웨이 역할(`static_gateway_pod_identity`, 서명 사이드카, ADR 0054)이 S3 Gateway VPC 엔드포인트를 거친 요청만, HTTPS만. 버전 관리 없음(경로가 digest라 덮어쓰지 않음) |
 | Route 53 / ACM | `gscode.co.kr`, `*.gscode.co.kr` | DNS 검증. `gateway_alb_dns_name`을 넣으면 두 주소를 Gateway ALB로 보내는 A(alias) 레코드도 만듦 |
 | IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | 파드용 서비스 계정 |
 | IAM 사용자 `gscode-jenkins` | ECR Push, 정적 앱 버킷 업로드(지우기 없음) | Jenkins용 서비스 계정. 액세스 키는 Terraform 밖에서 발급 |
@@ -230,6 +230,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `gscode-ops-<account-id>` | 운영 관리: 배포 로그(`logs/`), 중지 전 앱 DB 백업(`backups/`), 소스 아카이브(`source/`), 빌드 산출물(`builds/`) | `gscode-s3-ops` | 운영 관리 `gscode/gscode-ops` |
 | `gscode-guides-<account-id>` | 배포 플랫폼: 개발 가이드라인 문서(`guides/`), 거버넌스 RAG 문서 원본(`rag/`) | `gscode-s3-guides` | 배포 플랫폼 `gscode/gscode-platform` |
+| `gscode-static-<account-id>` | 정적 앱 파일 읽기만(`s3:GetObject`, VPC 엔드포인트 조건). 버킷 정책도 이 역할만 허용(`static.tf`, [ADR 0054](../../docs/wiki/02-architecture/adr/0054-static-gateway-signed-s3-read.md)) | `gscode-static-gateway` | 정적 게이트웨이의 서명 사이드카 `gscode-gateway/static-gateway` |
 
 ```mermaid
 flowchart LR

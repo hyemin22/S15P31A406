@@ -88,6 +88,11 @@ output "static_bucket_domain" {
   value       = aws_s3_bucket.static.bucket_regional_domain_name
 }
 
+output "static_gateway_role_arn" {
+  description = "정적 게이트웨이(gscode-gateway/static-gateway)가 정적 버킷을 읽는 Pod Identity 역할(ADR 0054). 운영 적용 뒤 확인에 씁니다."
+  value       = module.static_gateway_pod_identity.iam_role_arn
+}
+
 output "nat_public_ips" {
   description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
   value       = module.vpc.nat_public_ips
