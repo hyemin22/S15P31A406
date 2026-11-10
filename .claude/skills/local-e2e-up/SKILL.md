@@ -47,7 +47,7 @@ ls .local-certs   # localhost.pem, localhost-key.pem, jwt-public.pem, jwt-privat
 
 ```sh
 R=$(pwd -W)
-test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" \
+test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/"   -e "s/^REDIS_PASSWORD=\$/REDIS_PASSWORD=$(openssl rand -hex 16)/" \
   -e "s/^JENKINS_ADMIN_PASSWORD=\$/JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 16)/" \
   -e "s/^JENKINS_PLATFORM_PASSWORD=\$/JENKINS_PLATFORM_PASSWORD=$(openssl rand -hex 16)/" \
   -e "s/^PLATFORM_WEBHOOK_TOKEN=\$/PLATFORM_WEBHOOK_TOKEN=$(openssl rand -hex 24)/" \
@@ -59,7 +59,8 @@ test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand
   .env.example > .env
 ```
 
-- `.env`가 이미 있는데 `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD` 줄이 없으면(이 키들이 생기기 전에 만든 `.env`) 무작위 값으로 줄을 덧붙인다. 이미 있는 줄은 바꾸지 않는다.
+- `.env`가 이미 있는데 `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`, `REDIS_PASSWORD` 줄이 없으면(이 키들이 생기기 전에 만든 `.env`) 무작위 값으로 줄을 덧붙인다. 이미 있는 줄은 바꾸지 않는다.
+- `AUTH_REDIS_PASSWORD` 줄이 없으면 `AUTH_REDIS_PASSWORD=${REDIS_PASSWORD}`를 덧붙인다. 없으면 Redis가 비밀번호를 요구해(S15P31A406-547) 인증 서버의 로그인·세션 API가 Redis 오류(503)로 실패한다. 이미 떠 있던 비밀번호 없는 Redis는 `docker compose up -d --wait redis`로 다시 만든다(로그인 세션은 사라진다).
 - `AUTH_SUCCESS_URL`은 배포 프론트의 콜백 `https://gscode.localhost:5173/auth/callback`이다. 사용자가 임시 로그인 페이지로 테스트하겠다고 하면 `https://localhost:5175/callback`으로 바꾼다.
 - 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`, `VITE_OPS_URL=https://admin.gscode.localhost:5174`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:18081`, `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080`, `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`, `VITE_PORTAL_URL=https://gscode.localhost:5173`을 넣는다. 운영 프론트 파일이 이미 있는데 `VITE_AUTH_BASE_URL`·`VITE_PORTAL_URL` 줄이 없으면 덧붙인다(운영 관리 로그인 확인, S15P31A406-253). 배포 프론트 파일에 `VITE_OPS_URL` 줄이 없어도 덧붙인다(내 정보의 운영 관리 버튼, S15P31A406-264). 운영 프론트 파일에 `OPS_DEPLOYMENT_API_TARGET` 줄이 없으면 덧붙인다(운영 관리 앱 관리·데이터 소스가 부르는 배포 플랫폼 API, S15P31A406-306. 비워도 기본값 8080이지만 명시한다).
 - 로컬 Kubernetes에서 앱 접근 인증을 켤 때(문서 3-1절)는 `.local-certs/gscode-localhost.pem`·`gscode-localhost-key.pem`이 없으면 사용자에게 3-1절의 mkcert 명령을 안내한다. 인증서·키 파일 내용은 읽지 않는다.

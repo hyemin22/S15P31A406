@@ -80,9 +80,10 @@ Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의
 cp .env.example .env
 ```
 
-- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra 개발용(`AUTH_OIDC_DEV_ISSUER_URI`, `AUTH_OIDC_DEV_CLIENT_ID`, `AUTH_OIDC_DEV_CLIENT_SECRET`, 회사 Entra로도 시험할 때만 `AUTH_OIDC_CORP_*`. 콜백 주소는 `AUTH_PUBLIC_ORIGIN`으로 정해집니다), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **채울 값:** `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra 개발용(`AUTH_OIDC_DEV_ISSUER_URI`, `AUTH_OIDC_DEV_CLIENT_ID`, `AUTH_OIDC_DEV_CLIENT_SECRET`, 회사 Entra로도 시험할 때만 `AUTH_OIDC_CORP_*`. 콜백 주소는 `AUTH_PUBLIC_ORIGIN`으로 정해집니다), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
-- **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
+- **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호, Redis 비밀번호(`AUTH_REDIS_PASSWORD`), 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${REDIS_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
+- **Redis도 비밀번호를 겁니다(S15P31A406-547).** 이 키가 생기기 전에 만든 `.env`에는 `REDIS_PASSWORD=<무작위 값>`과 `AUTH_REDIS_PASSWORD=${REDIS_PASSWORD}`를 덧붙이고 `docker compose up -d --wait redis`로 Redis를 다시 만듭니다. 빠뜨리면 Compose가 `REDIS_PASSWORD`를 설정하라며 멈추거나, 인증 서버가 Redis 인증 오류로 로그인에 실패합니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
 - **경로는 `file:C:/...`처럼 `/`를 씁니다.** `<저장소>`는 저장소 루트의 절대 경로입니다.
 
