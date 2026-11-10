@@ -43,12 +43,10 @@ class DeploymentController(
     @GetMapping("/{deploymentId}/failure")
     fun failure(
         @PathVariable deploymentId: String,
-    ): ApiResponse<kr.co.gscode.deployment.deploy.dto.FailureResponse> {
-        currentMemberProvider.currentMemberId()
-        return ApiResponse(devDeploymentService.failure(deploymentId))
-    }
+    ): ApiResponse<kr.co.gscode.deployment.deploy.dto.FailureResponse> =
+        ApiResponse(devDeploymentService.failure(currentMemberProvider.currentMemberId(), deploymentId))
 
-    /** DEP-06 파이프라인 진행 상황 */
+    /** DEP-06 파이프라인 진행 상황. 담당 현업자와 관리자만 봅니다. */
     @McpApi(
         name = "get_pipeline_status",
         apiId = "DEP-06",
@@ -62,10 +60,7 @@ class DeploymentController(
     @GetMapping("/{deploymentId}/pipeline")
     fun pipeline(
         @PathVariable deploymentId: String,
-    ): ApiResponse<PipelineResponse> {
-        currentMemberProvider.currentMemberId()
-        return ApiResponse(devDeploymentService.pipeline(deploymentId))
-    }
+    ): ApiResponse<PipelineResponse> = ApiResponse(devDeploymentService.pipeline(currentMemberProvider.currentMemberId(), deploymentId))
 
     /** DEP-10 빌드 로그. 담당 현업자와 관리자만 봅니다. 길면 뒷부분만 줍니다. */
     @McpApi(
