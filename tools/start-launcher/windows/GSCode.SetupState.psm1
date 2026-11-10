@@ -1,6 +1,16 @@
 ﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function ConvertFrom-GSCodeSetupJson([string]$Text) {
+  # Windows PowerShell 5.1의 ConvertFrom-Json은 대소문자만 다른 JSON 키를 거절한다.
+  # .NET 기본 JSON 읽기는 대소문자를 구분하는 Dictionary로 모든 사용자 키를 보존한다.
+  Add-Type -AssemblyName System.Web.Extensions
+  $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+  $serializer.MaxJsonLength = [int]::MaxValue
+  $serializer.RecursionLimit = 100
+  return ,($serializer.DeserializeObject($Text))
+}
+
 function Get-GSCodeSetupDigest([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return 'absent' }
   if (Test-Path -LiteralPath $Path -PathType Leaf) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
@@ -11,6 +21,10 @@ function Get-GSCodeSetupDigest([string]$Path) {
 
 function ConvertTo-GSCodeSetupCanonical($Value) {
   if ($null -eq $Value) { return 'null' }
+  if ($Value -is [Collections.IDictionary]) {
+    $pairs = @($Value.get_Keys() | Sort-Object -CaseSensitive | ForEach-Object { ($_ | ConvertTo-Json -Compress) + ':' + (ConvertTo-GSCodeSetupCanonical $Value[$_]) })
+    return '{' + ($pairs -join ',') + '}'
+  }
   if ($Value -is [pscustomobject]) {
     $pairs = @($Value.PSObject.Properties | Sort-Object Name -CaseSensitive | ForEach-Object { ($_.Name | ConvertTo-Json -Compress) + ':' + (ConvertTo-GSCodeSetupCanonical $_.Value) })
     return '{' + ($pairs -join ',') + '}'
@@ -22,6 +36,11 @@ function ConvertTo-GSCodeSetupCanonical($Value) {
 function Get-GSCodeSetupJsonSlot($Object, [string[]]$Keys) {
   $cursor = $Object
   foreach ($key in $Keys) {
+    if ($cursor -is [Collections.IDictionary]) {
+      if ($cursor.get_Keys() -cnotcontains $key) { return @{ exists = $false; value = $null } }
+      $cursor = $cursor[$key]
+      continue
+    }
     if ($null -eq $cursor -or $cursor -isnot [pscustomobject]) { return @{ exists = $false; value = $null } }
     $property = @($cursor.PSObject.Properties | Where-Object { $_.Name -ceq $key })
     if (-not $property.Count) { return @{ exists = $false; value = $null } }
@@ -34,16 +53,33 @@ function Set-GSCodeSetupJsonSlot($Object, [string[]]$Keys, $Slot) {
   $cursor = $Object
   for ($index = 0; $index -lt $Keys.Count - 1; $index++) {
     $key = $Keys[$index]
+    if ($cursor -is [Collections.IDictionary]) {
+      if ($cursor.get_Keys() -cnotcontains $key) {
+        if (-not $Slot.exists) { return }
+        if ($cursor.ContainsKey($key)) { throw 'GSSETUP: 설정 키의 대소문자가 충돌해 자동 복원을 중단했습니다.' }
+        $cursor[$key] = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+      }
+      if ($cursor[$key] -isnot [Collections.IDictionary] -and $cursor[$key] -isnot [pscustomobject]) { throw 'GSSETUP: 설정 구조가 변경되어 자동 복원을 중단했습니다. 백업을 확인해 주세요.' }
+      $cursor = $cursor[$key]
+      continue
+    }
     $exact = @($cursor.PSObject.Properties | Where-Object { $_.Name -ceq $key })
     if (-not $exact.Count) {
       if (-not $Slot.exists) { return }
       if ($cursor.PSObject.Properties[$key]) { throw 'GSSETUP: 설정 키의 대소문자가 충돌해 자동 복원을 중단했습니다.' }
       $cursor | Add-Member -NotePropertyName $key -NotePropertyValue ([pscustomobject]@{})
     }
-    if ($cursor.$key -isnot [pscustomobject]) { throw 'GSSETUP: 설정 구조가 변경되어 자동 복원을 중단했습니다. 백업을 확인해 주세요.' }
+    if ($cursor.$key -isnot [pscustomobject] -and $cursor.$key -isnot [Collections.IDictionary]) { throw 'GSSETUP: 설정 구조가 변경되어 자동 복원을 중단했습니다. 백업을 확인해 주세요.' }
     $cursor = $cursor.$key
   }
   $key = $Keys[-1]
+  if ($cursor -is [Collections.IDictionary]) {
+    if ($Slot.exists) {
+      if ($cursor.get_Keys() -cnotcontains $key -and $cursor.ContainsKey($key)) { throw 'GSSETUP: 설정 키의 대소문자가 충돌해 자동 복원을 중단했습니다.' }
+      $cursor[$key] = $Slot.value
+    } elseif ($cursor.get_Keys() -ccontains $key) { $null = $cursor.Remove($key) }
+    return
+  }
   $exact = @($cursor.PSObject.Properties | Where-Object { $_.Name -ceq $key })
   if ($Slot.exists) {
     if (-not $exact.Count -and $cursor.PSObject.Properties[$key]) { throw 'GSSETUP: 설정 키의 대소문자가 충돌해 자동 복원을 중단했습니다.' }
@@ -131,9 +167,9 @@ function Remove-GSCodeSetupOwnedText([string]$Text, $Owned) {
 
 function Get-GSCodeSetupRollbackContent($Entry, [string]$Before, [string]$After, [string]$Current) {
   if ($Entry.kind -eq 'json') {
-    $old = if ($Before) { ConvertFrom-Json $Before } else { [pscustomobject]@{} }
-    $installed = if ($After) { ConvertFrom-Json $After } else { [pscustomobject]@{} }
-    $result = if ($Current) { ConvertFrom-Json $Current } else { [pscustomobject]@{} }
+    $old = if ($Before) { ConvertFrom-GSCodeSetupJson $Before } else { [pscustomobject]@{} }
+    $installed = if ($After) { ConvertFrom-GSCodeSetupJson $After } else { [pscustomobject]@{} }
+    $result = if ($Current) { ConvertFrom-GSCodeSetupJson $Current } else { [pscustomobject]@{} }
     foreach ($keys in $Entry.keys) {
       $original = Get-GSCodeSetupJsonSlot $old $keys
       $expected = Get-GSCodeSetupJsonSlot $installed $keys
@@ -146,7 +182,8 @@ function Get-GSCodeSetupRollbackContent($Entry, [string]$Before, [string]$After,
         $parentKeys = @($keys[0..($depth - 1)])
         $parent = Get-GSCodeSetupJsonSlot $result $parentKeys
         $oldParent = Get-GSCodeSetupJsonSlot $old $parentKeys
-        if ($parent.exists -and $parent.value -is [pscustomobject] -and @($parent.value.PSObject.Properties).Count -eq 0 -and -not $oldParent.exists) { Set-GSCodeSetupJsonSlot $result $parentKeys @{ exists = $false; value = $null } }
+        $emptyObject = ($parent.value -is [Collections.IDictionary] -and $parent.value.get_Count() -eq 0) -or ($parent.value -is [pscustomobject] -and @($parent.value.PSObject.Properties).Count -eq 0)
+        if ($parent.exists -and $emptyObject -and -not $oldParent.exists) { Set-GSCodeSetupJsonSlot $result $parentKeys @{ exists = $false; value = $null } }
       }
     }
     if ((ConvertTo-GSCodeSetupCanonical $result) -ceq (ConvertTo-GSCodeSetupCanonical $old)) { return $Before }

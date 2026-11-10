@@ -73,17 +73,18 @@ function Get-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [s
     } elseif ($client -eq 'claude') {
       $text = Get-GSCodeSetupText $homes.claudeConfig
       if ($text) {
-        $json = $text | ConvertFrom-Json
-        if ($json.PSObject.Properties['mcpServers'] -and $json.mcpServers.PSObject.Properties['gscode-start-claude']) {
-          $server = $json.mcpServers.'gscode-start-claude'
-          if (@($server.PSObject.Properties.Name | Where-Object { $_ -notin @('type','url') }).Count -or -not $server.PSObject.Properties['url'] -or -not $server.PSObject.Properties['type'] -or $server.type -ne 'http') { throw 'GSSETUP: Claude GSCode 연결에 사용자 지정 옵션이 있습니다. user 범위 설정을 확인해 주세요.' }
-          $url = Get-GSCodeSetupSafeUrl $server.url
+        $json = ConvertFrom-GSCodeSetupJson $text
+        $slot = Get-GSCodeSetupJsonSlot $json @('mcpServers','gscode-start-claude')
+        if ($slot.exists) {
+          $server = $slot.value
+          if ($server -isnot [Collections.IDictionary] -or @($server.get_Keys() | Where-Object { $_ -cnotin @('type','url') }).Count -or -not $server.ContainsKey('url') -or -not $server.ContainsKey('type') -or $server['type'] -ne 'http') { throw 'GSSETUP: Claude GSCode 연결에 사용자 지정 옵션이 있습니다. user 범위 설정을 확인해 주세요.' }
+          $url = Get-GSCodeSetupSafeUrl $server['url']
           if ($url -cne $next) { $changes += 'Claude: ' + ([Uri]$url).GetLeftPart([UriPartial]::Authority) }
         }
       }
       $settingsText = Get-GSCodeSetupText (Join-Path $homes.claude 'settings.json')
       if ($settingsText) {
-        $settings = $settingsText | ConvertFrom-Json
+        $settings = ConvertFrom-GSCodeSetupJson $settingsText
         $slot = Get-GSCodeSetupJsonSlot $settings @('pluginConfigs','gscode@gscode-start-claude','options','server_url')
         if ($slot.exists) {
           $url = Get-GSCodeSetupSafeUrl $slot.value
@@ -270,12 +271,12 @@ function Set-GSCodeSetupConnection([string]$Root, [string]$Client, [string]$Tran
     $text = Get-GSCodeSetupText $path
     $settingsPath = Join-Path $homes.claude 'settings.json'
     $settingsText = Get-GSCodeSetupText $settingsPath
-    $settings = if ($settingsText) { $settingsText | ConvertFrom-Json } else { $null }
+    $settings = if ($settingsText) { ConvertFrom-GSCodeSetupJson $settingsText } else { $null }
     $pluginUrl = if ($null -ne $settings) { Get-GSCodeSetupJsonSlot $settings @('pluginConfigs','gscode@gscode-start-claude','options','server_url') } else { @{exists=$false} }
     if ($text) {
-      $json = $text | ConvertFrom-Json
-      if ($json.PSObject.Properties['mcpServers']) {
-        $json.mcpServers.PSObject.Properties.Remove('gscode-start-claude')
+      $json = ConvertFrom-GSCodeSetupJson $text
+      if ((Get-GSCodeSetupJsonSlot $json @('mcpServers')).exists) {
+        Set-GSCodeSetupJsonSlot $json @('mcpServers','gscode-start-claude') @{exists=$false;value=$null}
         Set-GSCodeSetupAtomicFile $path ([Text.UTF8Encoding]::new($false).GetBytes(($json | ConvertTo-Json -Depth 100)))
       }
     }

@@ -13,6 +13,10 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 
 interface AppRepository : JpaRepository<App, Long> {
+    /** 등록·이름 수정·이관의 이름 확인과 저장을 직렬화합니다. 다른 행 잠금보다 먼저 얻습니다. */
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(5420542)", nativeQuery = true)
+    fun lockNames(): Int
+
     /** 지연된 이전 실행 제어 요청이 새 작업에 반영되지 않도록 시작 이벤트를 확인한다. */
     @Query(
         value =
