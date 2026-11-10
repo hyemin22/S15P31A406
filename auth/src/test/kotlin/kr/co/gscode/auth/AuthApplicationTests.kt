@@ -316,7 +316,7 @@ class AuthApplicationTests {
         val second = sessions.refresh(first.refresh.token)
         val jwt = decoder.decode(first.accessToken)
         blocklist.block(jwt)
-        assertTrue(redis.getExpire("auth:blacklist:" + jwt.id) in 1..900)
+        assertTrue(redis.getExpire("auth:blacklist:" + jwt.id) in 1..300)
         assertFailsWith<JwtException> { decoder.decode(first.accessToken) }
         decoder.decode(second.accessToken)
         sessions.refresh(second.refresh.token)
@@ -395,7 +395,9 @@ class AuthApplicationTests {
         val pair = sessions.refresh(initial.token)
         val jwt = decoder.decode(pair.accessToken)
         assertEquals(listOf("DEVELOPER"), jwt.getClaimAsStringList("roles"))
-        assertTrue(pair.expiresIn in 1..900)
+        // 액세스 토큰 수명은 5분이다(S15P31A406-551). 세션이 8시간이라 세션 만료로 줄지 않는다.
+        assertTrue(pair.expiresIn in 1..300)
+        assertEquals(Duration.ofMinutes(5), Duration.between(jwt.issuedAt, jwt.expiresAt))
         assertNotNull(jwt.getClaimAsString("sid"))
         assertNotEquals(initial.token, pair.refresh.token)
         assertEquals(initial.expiresAt, pair.refresh.expiresAt)

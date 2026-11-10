@@ -13,7 +13,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 - 같은 `sso_subject`로 재로그인하면 검증된 이름·이메일·사번·부서를 갱신(S15P31A406-265). 기존 브라우저 세션을 재사용해도 반영하며 회원 ID·역할·활성 상태·생성일은 유지. 비활성 회원은 로그인을 거절하고 프로필 변경을 롤백함. 이름·이메일·사번이 같아도 다른 SSO 식별자의 회원과 합치지 않음.
 - 첫 회원 등록(S15P31A406-128)은 `INSERT ... ON CONFLICT DO NOTHING RETURNING` 결과로 구분합니다. 동시 가입에서도 실제 INSERT 한 건만 신규입니다. 기존 회원은 별도 UPDATE로 프로필을 동기화합니다. 신규 회원이 포털로 복귀할 때만 콜백에 `?newMember={memberId}`를 붙이고, 기존 회원·세션 재사용·토큰 갱신에는 붙이지 않습니다. 앱 직접 로그인은 기존 `appState` 복귀를 우선합니다. 이 값은 안내용 힌트이며 인증·권한의 근거로 쓰지 않습니다.
 - 앱에서 먼저 가입한 회원의 안내가 빠지지 않도록 Redis 로그인 세션에 미전달 가입 신호(`onboardingPending`)를 세션 수명 동안 둡니다. 포털 출처의 `browser-token` 응답에서만 원자적으로 소비해 `data.newMemberId`를 한 번 전달하며, 운영 관리 등 다른 출처에서는 소모하지 않습니다. 포털은 본인 프로필 확인 후 localStorage에 등록합니다. 페이지별 표시·완료 이력은 서버에 저장하지 않습니다.
-- 액세스 JWT: RS256, 최대 15분, iss/sub/aud/iat/exp/jti/sid/roles.
+- 액세스 JWT: RS256, 최대 5분(MCP 액세스 토큰도 5분, ADR 0006 「변경 기록」), iss/sub/aud/iat/exp/jti/sid/roles.
 - 리프레시: RS256 서명 JWT. Redis에는 세션별 memberId·version·expiresAt만 저장하며 토큰 원문은 저장하지 않음. 별도 audience와 token_use로 액세스와 구분.
 - 최초 로그인부터 8시간의 절대 세션 제한. 갱신해도 만료가 연장되지 않음.
 - Redis Lua로 세대 비교·증가를 원자 처리. 과거 세대 재사용 시 세션 삭제 후 401. TTL은 갱신해도 연장하지 않음.
@@ -38,7 +38,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 갱신 응답:
 
 ```json
-{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 900 } }
+{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 300 } }
 ```
 
 1. 로그인 버튼은 로그인 시작 URL로 브라우저를 이동시킵니다.

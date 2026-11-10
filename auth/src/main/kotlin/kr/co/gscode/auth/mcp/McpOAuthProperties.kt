@@ -15,7 +15,8 @@ data class McpOAuthProperties(
     val resource: String = "",
     /** 배포 포털 주소입니다. 로그인(`/login`)과 동의 화면(`/oauth/consent`)이 여기에 있습니다. */
     val portalUrl: String = "",
-    val accessTokenTimeToLive: Duration = Duration.ofMinutes(15),
+    /** MCP 액세스 토큰 수명. 연결 해제 뒤에도 배포 플랫폼이 이 시간까지 받으므로 짧게 둡니다(ADR 0006). 15분을 넘길 수 없습니다. */
+    val accessTokenTimeToLive: Duration = Duration.ofMinutes(5),
     /** 쓰지 않으면 연결이 끊기는 기간입니다. 리프레시 토큰 수명이며, 같은 기간 쓰지 않은 클라이언트 등록도 정리합니다. */
     val idleTimeToLive: Duration = Duration.ofDays(7),
 ) {

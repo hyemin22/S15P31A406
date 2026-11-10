@@ -601,7 +601,7 @@ codex
 
 기획 스킬은 "프로젝트 생성 없이 기획만 저장"을 요청해도 미정인 기능·디자인·자료를 질문한 뒤 저장해야 합니다. 질문 도중 같은 시작 문구를 다시 보내도 확인된 답을 유지하고 첫 미완료 질문부터 이어져야 하며 `create_project`는 호출하지 않습니다. 추천 항목을 임의로 선택해 첫 응답에서 저장하고 끝나면 실패입니다. 재진입과 명시적인 즉시 초안 저장의 구분은 [기획 회귀 시나리오](../../../development-guardrail/tests/gscode-plan/tests/agent-planning-ux.md#기획만-저장재진입-회귀-시나리오)로 실제 AI 대화에서 확인합니다.
 
-Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 15분마다 바뀌므로 401이 나면 다시 복사합니다.
+Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 5분마다 바뀌므로 401이 나면 다시 복사합니다.
 
 | # | 단계 | 호출 | 기대 결과 |
 | --- | --- | --- | --- |
@@ -627,7 +627,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 
 - 앱 로그(13-3, LOG-01)는 배포 백엔드가 운영 관리 내부 API(INT-06)로 Loki를 묻습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 로컬 compose에는 Loki가 없어 `.env`의 `OPS_BASE_URL`·`DEPLOYMENT_OPS_INTERNAL_TOKEN`·`LOKI_URL`을 비워 두고, 그러면 「오류 없음」이 아니라 ERR-LOG-03으로 답합니다. 실제 로그까지 확인하려면 Loki를 따로 띄워 운영 관리 `LOKI_URL`에 넣고, 로컬 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` 토큰을 발급해 두 백엔드의 `DEPLOYMENT_OPS_INTERNAL_TOKEN`에 같은 값으로, 배포 백엔드 `OPS_BASE_URL`에 `http://localhost:8081`(운영 관리 백엔드 주소)을 넣습니다. 로컬 Kubernetes에는 로그 수집기가 없으므로 Loki에는 직접 넣은 로그만 있습니다.
-- 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
+- 로그아웃한 토큰도 배포·운영 API는 만료(최대 5분)까지 통과시킵니다. 배포·운영은 서명·클레임만 검증하고, 운영에도 앞단의 세션 확인이 없어 운영과 같은 동작입니다. 알려진 위험이며 후속안은 [ADR 0008 「현재 상태」](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)에 있습니다.
 - 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
 
 ## 7. 다시 로그인해야 하는 경우와 문제 해결
