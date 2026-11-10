@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.config.ClientIpResolver
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController
 class AppDbConsoleController(
     private val consoleService: AppDbConsoleService,
     private val currentMemberProvider: CurrentMemberProvider,
+    private val clientIpResolver: ClientIpResolver,
 ) {
     /** ADB-01 앱 DB 상태 */
     @McpApi(
@@ -77,7 +79,13 @@ class AppDbConsoleController(
         httpRequest: HttpServletRequest,
     ): ApiResponse<AppSqlQueryResponse> =
         ApiResponse(
-            consoleService.execute(currentMemberProvider.currentMemberId(), projectId, parseEnv(env), request, clientIp(httpRequest)),
+            consoleService.execute(
+                currentMemberProvider.currentMemberId(),
+                projectId,
+                parseEnv(env),
+                request,
+                clientIpResolver.resolve(httpRequest),
+            ),
         )
 
     /** SQL-03 SQL 실행 기록 */
@@ -96,13 +104,3 @@ class AppDbConsoleController(
 internal fun parseEnv(value: String): AppDbEnv =
     AppDbEnv.entries.firstOrNull { it.code.equals(value, ignoreCase = true) }
         ?: throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "dev 또는 prod")))
-
-/** 감사 기록의 요청 IP입니다. 프록시(ALB)를 지나면 `X-Forwarded-For`의 첫 값(Spring `ForwardedHeaderFilter`와 같은 기준)을 씁니다. */
-internal fun clientIp(request: HttpServletRequest): String? =
-    request
-        .getHeader("X-Forwarded-For")
-        ?.split(',')
-        ?.firstOrNull()
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?: request.remoteAddr
