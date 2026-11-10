@@ -4,8 +4,11 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.appdb.AppDatabaseService
+import kr.co.gscode.deployment.approval.InlineApprovalPublishConfiguration
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
+import kr.co.gscode.deployment.argocd.ArgoApplication
+import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.datasource.domain.ObjectStorageLocation
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseDataLake
 import kr.co.gscode.deployment.manifest.ReleaseManifest
@@ -16,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
@@ -26,8 +28,11 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockHttpServletRequestDsl
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
+import java.security.MessageDigest
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -50,11 +55,14 @@ class DataLakeApprovalFlowTest(
     @Autowired private val access: RecordingDataLakeAccess,
     @Autowired private val workgroups: FakeAthenaWorkgroups,
     @Autowired private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
+    @Autowired private val argoCd: FakeArgoCdClient,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var ownerId = 0L
     private var reviewerId = 0L
     private var adminId = 0L
     private var projectId = 0L
+    private var publishRequestId = 0L
     private val release = "dep-lake-1"
     private val image = "registry.example.com/app@sha256:" + "b".repeat(64)
     private val appJob: String
@@ -87,6 +95,10 @@ class DataLakeApprovalFlowTest(
 
     @AfterEach
     fun cleanUp() {
+        argoCd.reset()
+        approvalPublisher.dispatch = InlineApprovalPublishConfiguration.INLINE
+        approvalPublisher.rolloutTimeout = ApprovalPublisher.ROLLOUT_TIMEOUT
+        approvalPublisher.pollInterval = ApprovalPublisher.POLL_INTERVAL
         runCatching { appDatabaseService.deleteApp(projectId) }
         store.reset()
         listOf("notification", "app_data_source", "publish_request_data_source", "publish_request", "app", "data_source")
@@ -129,6 +141,90 @@ class DataLakeApprovalFlowTest(
         jdbcTemplate.update("UPDATE app_data_source SET granted_at = now() WHERE app_id = ?", projectId)
         dataLakeService.reconcile()
         assertEquals(policy, access.policies[projectId])
+    }
+
+    @Test
+    fun `데이터 설정을 받은 pod가 뜰 때까지 공개 주소를 바꾸지 않고 전환 중으로 두며, 뜬 뒤에 주소를 바꾸고 승인한다`() {
+        argoCd.enabled = true
+        val worker = approveInBackground(insertPublishRequest(insertDataSource("ATHENA_TABLE", "station_sales", "{READ}", "주유소 판매")))
+        val dataCommit = awaitCommit()
+
+        // 데이터 설정만 커밋했고 새 pod는 아직입니다. 공개 주소·앱 상태는 그대로이고 요청은 전환 중입니다.
+        Thread.sleep(200)
+        assertEquals("PROMOTING", requestColumn("status::text"))
+        assertEquals("DEVELOPING", appColumn("status::text"))
+        assertEquals("dev:\n  release: $release\n", store.files["apps/$appJob/routing.yaml"])
+        assertEquals(1, store.commits.size)
+        assertNotNull(ReleaseManifest.parse(store.files[releaseFile()])?.dataLake, "심사한 release에 먼저 적습니다.")
+        assertNotNull(access.policies[projectId], "pod가 새 값으로 뜨기 전에 세션 정책을 넣습니다.")
+        assertTrue(releaseApplication() in argoCd.refreshed, "값이 바뀐 release Application을 바로 다시 읽게 합니다.")
+
+        // Argo CD가 그 커밋으로 동기화해 pod가 Healthy가 되면 공개 주소를 바꾸고 승인합니다.
+        argoCd.applications[releaseApplication()] = ArgoApplication("Synced", dataCommit, "Healthy", "Succeeded", dataCommit)
+        worker.join(WAIT_MILLIS)
+
+        assertEquals("APPROVED", requestColumn("status::text"))
+        assertNull(requestColumn("promotion_step::text"))
+        assertEquals("OPERATING", appColumn("status::text"))
+        assertEquals("dev:\n  release: $release\nprod:\n  release: $release\n", store.files["apps/$appJob/routing.yaml"])
+        assertEquals("deploy: $appJob 승격 $release", store.commits.last().message)
+        assertEquals(2, store.commits.size)
+    }
+
+    @Test
+    fun `데이터 설정을 받은 pod의 동기화가 실패하면 release와 권한을 되돌리고 새 버전 기동 실패로 끝내며 공개 주소를 바꾸지 않는다`() {
+        argoCd.enabled = true
+        val worker = approveInBackground(insertPublishRequest(insertDataSource("ATHENA_TABLE", "station_sales", "{READ}", "주유소 판매")))
+        val dataCommit = awaitCommit()
+
+        argoCd.applications[releaseApplication()] = ArgoApplication("OutOfSync", dataCommit, "Degraded", "Failed", dataCommit)
+        worker.join(WAIT_MILLIS)
+
+        assertEquals("PROMOTION_FAILED", requestColumn("status::text"))
+        assertEquals("SWITCH_ROUTE", requestColumn("promotion_step::text"))
+        assertEquals(ApprovalPublisher.MESSAGE_RESTART_FAILED, requestColumn("promotion_error"))
+        assertEquals("DEVELOPING", appColumn("status::text"))
+        assertEquals("dev:\n  release: $release\n", store.files["apps/$appJob/routing.yaml"], "공개 주소는 바꾸지 않습니다.")
+        assertNull(ReleaseManifest.parse(store.files[releaseFile()])?.dataLake, "확인용 release에서 데이터 설정을 거둡니다.")
+        assertNull(access.policies[projectId], "승인 전 상태(granted_at 없음)대로 세션 정책을 거둡니다.")
+        assertTrue(
+            checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM notification", Long::class.java)) > 0,
+            "요청자·승인자에게 실패를 알립니다.",
+        )
+    }
+
+    @Test
+    fun `데이터 설정을 받은 pod가 제한 시간 안에 뜨지 않으면 새 버전 기동 실패로 끝낸다`() {
+        argoCd.enabled = true
+        approvalPublisher.rolloutTimeout = Duration.ofMillis(300)
+        approvalPublisher.pollInterval = Duration.ofMillis(20)
+        publishRequestId = insertPublishRequest(insertDataSource("ATHENA_TABLE", "station_sales", "{READ}", "주유소 판매"))
+
+        approve(publishRequestId)
+
+        assertEquals("PROMOTION_FAILED", requestColumn("status::text"))
+        assertEquals(ApprovalPublisher.MESSAGE_RESTART_TIMEOUT, requestColumn("promotion_error"))
+        assertNull(ReleaseManifest.parse(store.files[releaseFile()])?.dataLake)
+        assertEquals("dev:\n  release: $release\n", store.files["apps/$appJob/routing.yaml"])
+    }
+
+    @Test
+    fun `반영 중에 배포 플랫폼이 다시 뜨면 심사한 release의 데이터 설정을 거두고 승인 대기로 되돌린다`() {
+        val queued = CopyOnWriteArrayList<Runnable>()
+        approvalPublisher.dispatch = { queued.add(it) }
+        publishRequestId = insertPublishRequest(insertDataSource("ATHENA_TABLE", "station_sales", "{READ}", "주유소 판매"))
+        approve(publishRequestId)
+        // 데이터 설정을 커밋하고 새 pod를 기다리던 중에 멈춘 상태입니다.
+        val dataLake = ReleaseDataLake("us-east-2", "gscode-app-$projectId", "gscode_data", "s3://$RESULTS_BUCKET/app-$projectId/")
+        store.files[releaseFile()] = checkNotNull(ReleaseManifest.parse(store.files[releaseFile()])).copy(dataLake = dataLake).render()
+
+        approvalPublisher.dispatch = InlineApprovalPublishConfiguration.INLINE
+        approvalPublisher.recover()
+
+        assertEquals("PENDING", requestColumn("status::text"))
+        assertNull(requestColumn("reviewer_id::text"))
+        assertNull(ReleaseManifest.parse(store.files[releaseFile()])?.dataLake, "확인용 release에서 데이터 설정을 거둡니다.")
+        assertEquals("deploy: $appJob release $release 공용 데이터 없음, Athena·오브젝트 스토리지 없음", store.commits.last().message)
     }
 
     @Test
@@ -221,6 +317,46 @@ class DataLakeApprovalFlowTest(
     }
 
     private fun releaseFile() = "apps/$appJob/releases/$release/values.yaml"
+
+    /** ApplicationSet이 만드는 release Application 이름(`<앱>-r<release sha256 앞 10자>`)입니다. */
+    private fun releaseApplication(): String =
+        "$appJob-r" +
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(release.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+                .take(10)
+
+    /** 승인하고 반영을 별도 스레드에서 돌립니다. 새 pod를 기다리는 동안의 상태를 보려는 것입니다. */
+    private fun approveInBackground(publishRequestId: Long): Thread {
+        this.publishRequestId = publishRequestId
+        approvalPublisher.pollInterval = Duration.ofMillis(20)
+        approvalPublisher.rolloutTimeout = Duration.ofSeconds(20)
+        val queued = CopyOnWriteArrayList<Runnable>()
+        approvalPublisher.dispatch = { queued.add(it) }
+        approve(publishRequestId)
+        return Thread(queued.single()).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** 반영 작업이 첫 커밋(데이터 설정)을 남길 때까지 기다리고 그 커밋을 돌려줍니다. */
+    private fun awaitCommit(): String {
+        val deadline = System.currentTimeMillis() + WAIT_MILLIS
+        while (store.commits.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        return checkNotNull(store.head) { "데이터 설정 커밋이 없습니다." }
+    }
+
+    private fun requestColumn(column: String): String? =
+        jdbcTemplate.queryForObject(
+            "SELECT $column FROM publish_request WHERE publish_request_id = ?",
+            String::class.java,
+            publishRequestId,
+        )
+
+    private fun appColumn(column: String): String? =
+        jdbcTemplate.queryForObject("SELECT $column FROM app WHERE app_id = ?", String::class.java, projectId)
 
     private fun insertDataSource(
         target: String,
@@ -340,17 +476,13 @@ class DataLakeApprovalFlowTest(
         @Primary
         fun testDataLakeService(
             appDatabaseService: AppDatabaseService,
-            deployManifestService: DeployManifestService,
             jdbcTemplate: JdbcTemplate,
-            eventPublisher: ApplicationEventPublisher,
             access: RecordingDataLakeAccess,
             workgroups: FakeAthenaWorkgroups,
             coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
         ) = DataLakeService(
             appDatabaseService,
-            deployManifestService,
             jdbcTemplate,
-            eventPublisher,
             DataLakeService.Runtime(
                 DataLakeProperties(roleArn = "arn:aws:iam::1:role/gscode-app-data", bucket = BUCKET, resultsBucket = RESULTS_BUCKET),
                 "us-east-2",
@@ -365,5 +497,6 @@ class DataLakeApprovalFlowTest(
     private companion object {
         const val BUCKET = "gscode-data-1"
         const val RESULTS_BUCKET = "gscode-athena-results-1"
+        const val WAIT_MILLIS = 15_000L
     }
 }

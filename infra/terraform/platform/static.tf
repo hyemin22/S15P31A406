@@ -27,6 +27,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "static" {
 }
 
 # 읽기는 VPC 엔드포인트를 거친 요청만 허용합니다. aws:SourceVpce로만 허용하는 정책은 공개 정책이 아니므로 퍼블릭 차단과 함께 쓸 수 있습니다.
+# 남은 위험(S15P31A406-552, V4-EDGE-05): 정적 게이트웨이가 서명 없이 읽으므로 Principal이 *이고, 같은 VPC의 어느 pod든
+# 경로(<앱 Job>/sha256-<digest>)를 알면 Envoy 인증 없이 읽을 수 있습니다. 정적 게이트웨이가 Pod Identity 역할로 SigV4 서명해 읽게
+# 바꾼 뒤 이 문장의 Principal을 그 역할로 좁히는 것이 후속 과제입니다. NetworkPolicy는 S3로 나가는 요청을 막지 못합니다.
 data "aws_iam_policy_document" "static_bucket" {
   statement {
     sid       = "ReadThroughVpcEndpoint"

@@ -120,6 +120,11 @@ spec:
             {{- end }}
             - name: {{ .dbPasswordEnv }}
               valueFrom: {secretKeyRef: {name: db-app, key: password}}
+            {{- if and (eq .name "auth") (eq (toString $.Values.redis.auth.enabled) "true") }}
+            # Redis 비밀번호(S15P31A406-547). Redis와 같은 Secret을 인증 서버에만 넣습니다.
+            - name: AUTH_REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $.Values.redis.auth.secretName }}, key: password}}
+            {{- end }}
             {{- if eq .name "ops-backend" }}
             {{- include "platform-apps.opsBackupEnv" $ | nindent 12 }}
             {{- end }}

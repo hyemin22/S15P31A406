@@ -8,26 +8,18 @@ import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.ReleaseSharedData
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.event.EventListener
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
-import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-
-/** 앱의 공용 데이터 권한이 바뀌었습니다. 트랜잭션이 커밋된 뒤 [SharedDataService]가 실제 DB 권한을 다시 맞춥니다. */
-data class SharedDataChanged(
-    val appId: Long,
-)
 
 /**
  * 공용 데이터 DB(회사 데이터)의 테이블을 데이터 소스로 앱에 연결합니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
@@ -44,9 +36,7 @@ data class SharedDataChanged(
 @Service
 class SharedDataService(
     private val appDatabaseService: AppDatabaseService,
-    private val deployManifestService: DeployManifestService,
     private val jdbcTemplate: JdbcTemplate,
-    private val eventPublisher: ApplicationEventPublisher,
     private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -90,28 +80,6 @@ class SharedDataService(
             appDatabaseService.prepareApp(appId)
             checkNotNull(grants).sync(appId, tables(dataSources))
         }
-    }
-
-    /**
-     * 앱 DB 전환이 없는 공개 승인(APR-03)에서 부릅니다. 호출하는 쪽이 앱 행을 잠그고, 앱의 데이터 소스를 승인한 것으로 맞춘 뒤 부릅니다.
-     * 승인된 데이터 소스에 공용 데이터가 있으면 계정·권한을 준비하고 공개 release에 `sharedData`를 커밋합니다. 없으면 권한을 거두고 값을 지웁니다.
-     * 커밋된 뒤 다시 한 번 실제 권한을 맞춥니다([SharedDataChanged]).
-     */
-    fun applyToProd(app: App) {
-        if (!isEnabled || app.type != AppType.FE_BE) return
-        val granted = app.dataSources.filter { it.grantedAt != null }.map { it.dataSource }
-        if (uses(app, granted)) {
-            prepare(app, granted)
-            deployManifestService.setProdSharedData(app, releaseValue)
-        } else {
-            deployManifestService.setProdSharedData(app, null)
-        }
-        eventPublisher.publishEvent(SharedDataChanged(checkNotNull(app.id)))
-    }
-
-    @TransactionalEventListener(fallbackExecution = true)
-    fun onChanged(event: SharedDataChanged) {
-        quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
     }
 
     /**

@@ -77,6 +77,9 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | `curl -s -o /dev/null -w '%{http_code}' https://auth.gscode.co.kr/internal/v1/app-access/check` | 404 (인증 서버로 가지 않음) |
 | `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' https://<도메인>.gscode.co.kr/` | 로그인했으면 머리말 문서(`<title>GSCode`), 아니면 SSO 이동(302) |
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
+| `kubectl -n kube-system get ds aws-node -o yaml \| grep enable-network-policy` | `--enable-network-policy=true` |
+| `kubectl get policyendpoints -A` | `gscode-gateway/static-gateway`와 `argocd`의 정책마다 하나씩 |
+| 다른 Namespace의 임시 pod에서 `curl -m 5 http://static-gateway.gscode-gateway/healthz` | 연결 시간 초과(Envoy 프록시가 아니면 막힘). 앱 주소의 정적 앱·404 안내는 그대로 열림 |
 
 ## 운영에서 아직 확인하지 못한 것
 
@@ -84,6 +87,22 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 
 - ALB 헬스체크가 Envoy 프록시의 `19003` 포트로 들어오는지(Load Balancer Controller가 보안 그룹 규칙을 함께 여는지)
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`)
-- 정적 게이트웨이의 NetworkPolicy가 동작하려면 VPC CNI의 네트워크 정책 기능을 켜야 합니다(`enableNetworkPolicy`). 켜지 않으면 정책이 무시됩니다.
+- 정적 게이트웨이의 NetworkPolicy가 동작하려면 VPC CNI의 네트워크 정책 기능을 켜야 합니다(`enableNetworkPolicy`). 켜지 않으면 정책이 무시됩니다. Terraform(`infra/terraform/platform/eks.tf`)이 켭니다(S15P31A406-552). 정책별 영향은 아래 「NetworkPolicy」에 있습니다.
 - 사용자 앱 Namespace 격리 NetworkPolicy `app-isolation`(S15P31A406-562)도 같습니다. 배포 정의 저장소의 라우팅 차트가 앱 Namespace마다 만들고, 앱 pod는 같은 Namespace·Envoy 프록시에서만 받고 DNS·같은 Namespace·앱 DB·Pod Identity 에이전트·인터넷 HTTPS로만 보냅니다. 앱 DB 대역은 `eks/bootstrap.sh`가 RDS DB 서브넷 그룹에서 읽어 루트 Application의 `env.networkPolicy.databaseCidrs`로 넣습니다(`eks/app-db-cidrs.sh`). 허용 목록과 근거는 배포 정의 저장소 README 「앱 Namespace 격리」에 있습니다.
 - 승인한 이미지는 `release-{공개요청 ID}`, 중단 이미지는 `release-stopped-{digest}` 태그로 보호합니다. 일반 개발 이미지의 최신 30개 보관 규칙과 보호 태그 규칙을 구분합니다. 승인 태그는 ReleaseImageTagService가 재시도하며, 중단은 태그 보호 확인 후 DB를 회수합니다.
+
+## NetworkPolicy
+
+운영 EKS는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`, 기본 standard 모드)으로 정책을 적용합니다(S15P31A406-552). 정책이 하나도 선택하지 않는 pod는 그대로 열려 있고, kubelet 상태 확인(노드 IP)은 정책과 상관없이 허용됩니다. 정책은 들어오는 방향(Ingress)만 있고 나가는 방향은 막지 않습니다.
+
+| 정책 | 받는 곳 | 허용 | 실제로 들어오는 트래픽 |
+| --- | --- | --- | --- |
+| `gscode-gateway/static-gateway` (`platform/static-gateway`) | 정적 게이트웨이 8080·8081·8082 | `envoy-gateway-system`의 Envoy 프록시 pod(`app.kubernetes.io/component: proxy`) | Envoy 프록시(정적 앱, 404 안내, 머리말·파비콘), kubelet 상태 확인(`/healthz`) |
+| `argocd/argocd-server` (Argo CD 차트) | Argo CD 서버 | 모든 출처 | 배포 플랫폼(`http://argocd-server.argocd`), 관리자 `port-forward` |
+| `argocd/argocd-repo-server` | repo-server 8081, metrics | 서버·컨트롤러·알림·ApplicationSet / metrics는 모든 pod | Argo CD 구성 요소, kubelet 상태 확인(metrics 포트) |
+| `argocd/argocd-redis` | Argo CD Redis | 서버·repo-server·컨트롤러 | Argo CD 구성 요소 |
+| `argocd/argocd-application-controller`, `argocd/argocd-notifications-controller` | metrics 포트만 | 모든 pod | 들어오는 요청 없음(지표 수집기는 kubelet·kube-state-metrics만 읽음) |
+
+- 사용자 앱 Namespace(`app-<번호>`)와 플랫폼 Namespace(`gscode`)의 정책은 아직 없습니다. 사용자 앱 Namespace 정책은 배포 정의 저장소(`charts/gscode-routing`)가 맡습니다.
+- `infra/kubernetes/app-access/`의 정책은 앱 접근 차트의 예시(Namespace `gscode-apps`·`gscode-platform`)로, 운영에 반영하지 않습니다.
+- 새 정책을 더할 때는 Envoy 프록시가 다른 Namespace(`envoy-gateway-system`)에 있다는 점과, 같은 pod를 고르는 정책끼리는 허용 규칙이 합쳐진다는 점을 확인합니다. 값 검사: `node --test infra/k8s/eks/tests/*.test.mjs`.
