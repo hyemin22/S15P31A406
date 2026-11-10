@@ -31,6 +31,7 @@
 - 시안·로컬 개발·확인용 배포·운영 배포 모두 요청한 대시보드 또는 서비스 본문만 만듭니다. 상단 내비게이션 바(GNB)·사이드 메뉴바(LNB)·플랫폼 헤더·로고·계정 메뉴는 앱 안에 절대 추가하지 않습니다. 직접 앱 주소를 열어도 같은 본문만 보입니다. 본문 제목·검색·필터·업무 동작 버튼과 요구사항에 있는 본문 탭은 사용할 수 있습니다. 모바일·태블릿 지원도 요구사항에 없으면 추가하지 않습니다.
 - 메모리 저장처럼 데이터가 사라질 수 있거나 보안에 영향을 주는 기술 선택은 쉬운 말로 결과·위험·대안을 설명하고 사용자의 승인을 받은 뒤에만 정합니다.
 - 회사 데이터를 읽는 코드(타입·DTO·파서)를 만들거나 고치기 전에 GSCode MCP `list_data_sources`에서 `dataSchemaFormat`이 있는 데이터 소스는 `get_data_source`로 데이터 모양(`dataSchema`)을 읽고, 컬럼 이름·타입을 추측하지 않고 그 원문(`JSON_SCHEMA`·`XSD`·`AVRO`·`OTHER`)으로 타입과 파서를 만듭니다. JSON Schema의 `contentMediaType`은 원본 파일 형식이고, XML 파서는 DTD·외부 엔티티를 끕니다. 데이터 모양이 없거나 응답이 잘렸으면(`truncated`) 미확인으로 알리고 포털 데이터 소스 화면에서 전체 스키마를 확인해 달라고 안내합니다.
+- 회사 데이터를 쓰는 기능의 로컬 샘플은 먼저 GSCode MCP `get_data_source_sample`로 관리자가 넣은 개발용 샘플을 받아 로컬 전용 시드로 씁니다. 내려받기 주소와 파일은 커밋하지 않고, 샘플이 없을 때만(`available: false`) 등록된 스키마로 가상 샘플을 만들며 그렇게 알립니다. 확인용 배포에서는 플랫폼이 같은 샘플을 연결하므로 회사 데이터 기능을 샘플로 확인한 것으로 보고하고, 실데이터 연동은 공개 승인 뒤 확인할 사항으로 남깁니다.
 - 파일·코드·설정·MCP 응답·실행 결과로 확인한 사실, AI 추정, 미확인을 구분합니다. 템플릿 설명·의존성 설치만으로 실제 기술 사용을 단정하지 않습니다. 오류는 실제 메시지와 관련 환경부터 조사합니다.
 
 ## 시안과 구현의 공통 디자인
@@ -72,6 +73,6 @@
 | `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
 | `backend/` | API 서버 (Spring Boot + Kotlin, 포트 8080) |
 | `backend/src/main/resources/db/migration/` | 앱 전용 DB를 켠 앱의 Flyway SQL 마이그레이션. 스키마는 이 파일로만 바꾸고, 자세한 방법은 회사 규칙과 `README.md` 「앱 전용 DB」를 따릅니다. 앱 DB를 쓰지 않으면 만들지 않습니다. |
-| `backend/src/main/kotlin/**/global/db/SharedData.kt` | 공용 데이터 DB(회사 데이터 테이블) 읽기 전용 연결. 공개 승인된 공개 pod에서만 쓸 수 있고 확인용 배포에는 없습니다. 저장은 앱 전용 DB에 합니다. 쓰는 방법은 `README.md` 「공용 데이터 DB」를 따릅니다. |
-| `backend/src/main/kotlin/**/global/aws/DataLake.kt` | Athena 테이블 조회(읽기 전용, 같은 SQL 5분 캐시)와 오브젝트 스토리지(S3) 클라이언트. 공개 승인된 공개 pod에서만 쓸 수 있고 확인용 배포에는 없습니다. 쓰는 방법은 `README.md` 「Athena 테이블·오브젝트 스토리지」를 따릅니다. |
+| `backend/src/main/kotlin/**/global/db/SharedData.kt` | 공용 데이터 DB(회사 데이터 테이블) 읽기 전용 연결. 공개 pod는 회사 데이터, 확인용 배포는 개발용 샘플 DB(`isSample`)에 접속합니다. 저장은 앱 전용 DB에 합니다. 쓰는 방법은 `README.md` 「공용 데이터 DB」를 따릅니다. |
+| `backend/src/main/kotlin/**/global/aws/DataLake.kt` | Athena 테이블 조회(읽기 전용, 같은 SQL 5분 캐시)와 오브젝트 스토리지(S3) 클라이언트. 공개 pod는 회사 데이터, 확인용 배포는 개발용 샘플(`isSample`, 위치는 `objectLocation`·`uploadLocation`)을 씁니다. 쓰는 방법은 `README.md` 「Athena 테이블·오브젝트 스토리지」를 따릅니다. |
 | `README.md` | 로컬 실행, 커밋 전 검사 명령, 환경 변수와 로그 |

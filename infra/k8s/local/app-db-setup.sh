@@ -4,6 +4,7 @@
 #   PUBLIC의 CONNECT·TEMP를 회수합니다. DB 변경 0010 「운영 계정 SQL」의 로컬판입니다.
 # - 공용 데이터 DB gscode_data(회사 데이터 자리, ADR 0041)와 소유 역할 gscode_data_owner, 예시 테이블 sample_station_sales를 만들고
 #   DB 제공 계정이 앱 역할에 읽기(SELECT)만 나눠 줄 수 있게 합니다(WITH GRANT OPTION, 공용 데이터 DB는 읽기 전용). 예시 데이터는 지어낸 값입니다.
+# - 개발용 샘플 DB gscode_data_sample(ADR 0056)도 같은 모양으로 만들고, 샘플 내려받기(DS-06) 파일을 둘 SeaweedFS 버킷 gscode-sample-data를 만듭니다.
 # - SeaweedFS에 이전 공개 DB 백업 버킷(운영의 운영 관리 버킷 자리)을 만듭니다.
 # - .env에 앱 DB 키를 넣고 APP_DB_ENABLED=true로 바꿉니다. 비밀값(APP_DB_PROVISIONER_PASSWORD, APP_DB_LOCAL_PASSWORD_KEY)은
 #   비어 있을 때만 무작위로 만들고 출력하지 않습니다. 이미 값이 있는 키는 그대로 둡니다.
@@ -16,6 +17,8 @@ ROOT=$(git rev-parse --show-toplevel)
 ENV_FILE="$ROOT/.env"
 PROVISIONER=gscode_app_provisioner
 SHARED_DATA_DB=gscode_data
+SAMPLE_DATA_DB_DEFAULT=gscode_data_sample
+SAMPLE_BUCKET_DEFAULT=gscode-sample-data
 BACKUP_BUCKET_DEFAULT=gscode-ops-backup
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -50,6 +53,12 @@ put_if_empty APP_DB_BACKUP_BUCKET "$BACKUP_BUCKET_DEFAULT"
 put_if_empty APP_DB_BACKUP_ENDPOINT http://localhost:18333
 put_if_empty APP_DB_BACKUP_ACCESS_KEY '${S3_ACCESS_KEY}'
 put_if_empty APP_DB_BACKUP_SECRET_KEY '${S3_SECRET_KEY}'
+# 개발용 샘플(ADR 0056): 샘플 DB와 내려받기(DS-06) 파일을 둘 SeaweedFS 버킷. Athena·오브젝트 스토리지 샘플(SAMPLE_DATA_ROLE_ARN)은 켜지 않습니다.
+put_if_empty SAMPLE_DATA_DATABASE "$SAMPLE_DATA_DB_DEFAULT"
+put_if_empty SAMPLE_DATA_BUCKET "$SAMPLE_BUCKET_DEFAULT"
+put_if_empty SAMPLE_DATA_ENDPOINT http://localhost:18333
+put_if_empty SAMPLE_DATA_ACCESS_KEY '${S3_ACCESS_KEY}'
+put_if_empty SAMPLE_DATA_SECRET_KEY '${S3_SECRET_KEY}'
 [ "$(env_value APP_DB_AUTH)" = password ] || { echo ".env의 APP_DB_AUTH가 password가 아닙니다. 로컬은 password만 씁니다." >&2; exit 1; }
 PROVISIONER_PASSWORD=$(env_value APP_DB_PROVISIONER_PASSWORD)
 case "$PROVISIONER_PASSWORD" in
@@ -93,15 +102,16 @@ else
   exit 1
 fi
 
-# --- 공용 데이터 DB -------------------------------------------------------------
-# ADR 0041 「운영 계정 SQL」의 로컬판입니다. 이미 있으면 권한만 다시 맞춥니다. 실제 회사 데이터는 넣지 않습니다.
-SHARED_DATA_DB=$(env_value APP_DB_SHARED_DATA_DATABASE)
-log "공용 데이터 DB $SHARED_DATA_DB"
-case "$SHARED_DATA_DB" in
+# --- 공용 데이터 DB·개발용 샘플 DB ----------------------------------------------------
+# ADR 0041·0056 「운영 계정 SQL」의 로컬판입니다. 이미 있으면 권한만 다시 맞춥니다. 실제 회사 데이터는 넣지 않습니다.
+# 두 DB 모두 같은 소유 역할·읽기 전용 권한이고, 예시 테이블 sample_station_sales의 값만 다릅니다(지어낸 값, $2가 지점 이름 앞말).
+ensure_data_db() {
+local DB=$1 PREFIX=$2
+case "$DB" in
   [a-z_]*) ;;
-  *) echo "APP_DB_SHARED_DATA_DATABASE는 소문자·밑줄로 시작하는 DB 이름이어야 합니다." >&2; exit 1 ;;
+  *) echo "데이터 DB 이름($DB)은 소문자·밑줄로 시작해야 합니다." >&2; exit 1 ;;
 esac
-compose exec -T postgres psql -q -X -U gscode -d gscode -v ON_ERROR_STOP=1 -At -v db="$SHARED_DATA_DB" <<'SQL'
+compose exec -T postgres psql -q -X -U gscode -d gscode -v ON_ERROR_STOP=1 -At -v db="$DB" <<'SQL'
 SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gscode_data_owner') AS missing \gset
 \if :missing
 CREATE ROLE gscode_data_owner NOLOGIN;
@@ -113,7 +123,7 @@ CREATE DATABASE :"db" OWNER gscode_data_owner;
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO gscode_app_provisioner WITH GRANT OPTION;
 SQL
-compose exec -T postgres psql -q -X -U gscode -d "$SHARED_DATA_DB" -v ON_ERROR_STOP=1 -At <<'SQL'
+compose exec -T postgres psql -q -X -U gscode -d "$DB" -v ON_ERROR_STOP=1 -At -v prefix="$PREFIX" <<'SQL'
 ALTER SCHEMA public OWNER TO gscode_data_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
@@ -132,25 +142,39 @@ CREATE TABLE IF NOT EXISTS sample_station_sales (
 INSERT INTO sample_station_sales (sales_date, station, fuel, liters)
 SELECT d::date, s, f, round((random() * 900 + 100)::numeric, 2)
   FROM generate_series(current_date - 6, current_date, interval '1 day') d,
-       unnest(ARRAY['예시 1호점', '예시 2호점']) s, unnest(ARRAY['휘발유', '경유']) f
+       unnest(ARRAY[:'prefix' || ' 1호점', :'prefix' || ' 2호점']) s, unnest(ARRAY['휘발유', '경유']) f
  WHERE NOT EXISTS (SELECT 1 FROM sample_station_sales);
 RESET ROLE;
 -- 이미 있던 테이블에도 같은 권한을 맞춥니다.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
 SELECT format('테이블 %s (%s행)', 'sample_station_sales', count(*)) FROM sample_station_sales;
 SQL
+}
+SHARED_DATA_DB=$(env_value APP_DB_SHARED_DATA_DATABASE)
+log "공용 데이터 DB $SHARED_DATA_DB"
+ensure_data_db "$SHARED_DATA_DB" 예시
+SAMPLE_DATA_DB=$(env_value SAMPLE_DATA_DATABASE)
+log "개발용 샘플 DB $SAMPLE_DATA_DB (확인용 pod가 dev-rw로 읽음, ADR 0056)"
+ensure_data_db "$SAMPLE_DATA_DB" 샘플
 
-# --- 백업 버킷 ---------------------------------------------------------------
+# --- 백업 버킷·샘플 버킷 ------------------------------------------------------------
+ensure_bucket() {
+  local BUCKET=$1
+  if compose exec -T seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' | grep -q "^  $BUCKET\b"; then
+    echo "이미 있습니다."
+  else
+    compose exec -T seaweedfs sh -c "echo 's3.bucket.create -name $BUCKET' | weed shell -master=127.0.0.1:9333 >/dev/null 2>&1"
+    compose exec -T seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' | grep -q "^  $BUCKET\b" \
+      || { echo "버킷을 만들지 못했습니다." >&2; exit 1; }
+    echo "만들었습니다."
+  fi
+}
 BACKUP_BUCKET=$(env_value APP_DB_BACKUP_BUCKET)
 log "SeaweedFS 백업 버킷 $BACKUP_BUCKET"
-if compose exec -T seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' | grep -q "^  $BACKUP_BUCKET\b"; then
-  echo "이미 있습니다."
-else
-  compose exec -T seaweedfs sh -c "echo 's3.bucket.create -name $BACKUP_BUCKET' | weed shell -master=127.0.0.1:9333 >/dev/null 2>&1"
-  compose exec -T seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' | grep -q "^  $BACKUP_BUCKET\b" \
-    || { echo "버킷을 만들지 못했습니다." >&2; exit 1; }
-  echo "만들었습니다."
-fi
+ensure_bucket "$BACKUP_BUCKET"
+SAMPLE_BUCKET=$(env_value SAMPLE_DATA_BUCKET)
+log "SeaweedFS 개발용 샘플 버킷 $SAMPLE_BUCKET (샘플 내려받기 파일, ADR 0056)"
+ensure_bucket "$SAMPLE_BUCKET"
 
 # --- PostgreSQL 16 클라이언트 도구 ------------------------------------------------
 # 복제·백업·복원은 배포 백엔드가 pg_dump·pg_restore(16.x)를 직접 실행합니다. 없어도 DB 만들기·지우기는 됩니다.
@@ -175,6 +199,7 @@ log "완료"
 cat <<EOF
 배포 백엔드를 다시 띄우면 앱 DB 기능이 켜집니다(로그: 앱 DB 기능을 켭니다. auth=PASSWORD sharedData=$SHARED_DATA_DB).
 공용 데이터를 시험하려면 운영 관리 데이터 소스에 공용 PostgreSQL · 테이블명 sample_station_sales · 읽기를 등록합니다.
+그 데이터 소스를 고른 앱은 확인용 배포에서 개발용 샘플 DB($SAMPLE_DATA_DB)를 dev-rw로 읽고, 로컬 개발은 DS-06으로 샘플을 받습니다(ADR 0056).
 앱 pod가 접속할 주소(env.databaseServer)는 bash infra/k8s/local/bootstrap.sh가 넣습니다(host.docker.internal:$POSTGRES_PORT, iam: false).
 끄려면 .env의 APP_DB_ENABLED=false로 바꾸고 배포 백엔드를 다시 띄웁니다.
 EOF

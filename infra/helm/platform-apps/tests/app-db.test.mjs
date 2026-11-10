@@ -46,7 +46,7 @@ test('공용 데이터 DB는 운영 기본값 gscode_data로 배포 플랫폼에
 })
 
 test('Athena·오브젝트 스토리지는 공용 역할을 넣었을 때만 버킷·작업 그룹과 함께 배포 플랫폼에 넘긴다', () => {
-  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: DATA_LAKE_ROLE_ARN/)
+  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: DATA_LAKE_ROLE_ARN\b/)
   const on = deployment(helmTemplate(...bootstrap,
     '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data',
     '--set-string', 'dataLake.bucket=gscode-data-123456789012',
@@ -65,7 +65,37 @@ test('Athena·오브젝트 스토리지는 공용 역할을 넣었을 때만 버
   // 앱 DB의 Pod Identity 연결을 같이 쓰므로 앱 DB를 끄면 넘기지 않습니다.
   const off = deployment(helmTemplate(...bootstrap, '--set', 'appDb.enabled=false',
     '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data'), 'deployment-backend')
-  assert.doesNotMatch(off, /name: DATA_LAKE_ROLE_ARN/)
+  assert.doesNotMatch(off, /name: DATA_LAKE_ROLE_ARN\b/)
+})
+
+test('개발용 샘플 DB는 운영 기본값 gscode_data_sample로 넘기고, 샘플 역할은 Athena·오브젝트 스토리지가 켜져 있을 때만 넘긴다', () => {
+  const base = deployment(helmTemplate(...bootstrap), 'deployment-backend')
+  assert.equal(env(base, 'SAMPLE_DATA_DATABASE'), 'gscode_data_sample')
+  for (const key of ['SAMPLE_DATA_BUCKET', 'SAMPLE_DATA_ROLE_ARN']) {
+    assert.doesNotMatch(base, new RegExp('name: ' + key + '\\b'))
+  }
+  const off = deployment(helmTemplate(...bootstrap, '--set-string', 'sampleData.database='), 'deployment-backend')
+  assert.doesNotMatch(off, /name: SAMPLE_DATA_DATABASE\b/)
+  const sample = ['--set-string', 'sampleData.database=gscode_data_sample',
+    '--set-string', 'sampleData.bucket=gscode-sample-data-123456789012',
+    '--set-string', 'sampleData.roleArn=arn:aws:iam::123456789012:role/gscode-app-sample-data']
+  const dbOnly = deployment(helmTemplate(...bootstrap, ...sample), 'deployment-backend')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_DATABASE'), 'gscode_data_sample')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_BUCKET'), 'gscode-sample-data-123456789012')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_GLUE_DATABASE'), 'gscode_data_sample')
+  assert.doesNotMatch(dbOnly, /name: SAMPLE_DATA_ROLE_ARN/)
+  assert.doesNotMatch(dbOnly, /name: SAMPLE_DATA_UPLOAD_/)
+  const on = deployment(helmTemplate(...bootstrap, ...sample,
+    '--set-string', 'sampleData.uploadBlockPolicyArn=arn:aws:iam::123456789012:policy/gscode-app-sample-data-upload-block',
+    '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data',
+    '--set-string', 'dataLake.bucket=gscode-data-123456789012',
+    '--set-string', 'dataLake.resultsBucket=gscode-athena-results-123456789012'), 'deployment-backend')
+  assert.equal(env(on, 'SAMPLE_DATA_ROLE_ARN'), 'arn:aws:iam::123456789012:role/gscode-app-sample-data')
+  // 앱별 공간 업로드 한도(ADR 0056): 앱 하나에 200MB·하루 500건·파일 2,000개
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN'), 'arn:aws:iam::123456789012:policy/gscode-app-sample-data-upload-block')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_APP_QUOTA'), '200MB')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_DAILY_LIMIT'), '500')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_MAX_FILES'), '2000')
 })
 
 test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namespace 권한을 부여한다', () => {

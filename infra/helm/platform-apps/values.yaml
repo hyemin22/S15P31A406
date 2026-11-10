@@ -180,6 +180,25 @@ dataLake:
   uploadDailyLimit: 1000
   uploadMaxFiles: 10000
 
+# 데이터 소스의 개발용 샘플 데이터셋(ADR 0056, gscode.sample-data.*). 확인용 pod(dev-rw)가 샘플에 접속하고 로컬 개발은 DS-06으로 내려받습니다.
+# 켜는 순서: 배포 정의 저장소 차트(gscode-deploy-manifests !19) → Terraform sample-data.tf → 운영 샘플 DB SQL(aws-infra-setup.md 10-15) → 아래 값.
+# 차트 변경 전에 켜면 확인용 release의 샘플 값(env: dev)을 지금 차트가 렌더링하지 못하므로 비워 둡니다.
+sampleData:
+  # 공용 PostgreSQL 샘플 DB. 운영 RDS에 10-15 SQL을 적용했고(2026-11-11, 샘플 테이블 3개) 배포 정의 저장소 차트가 env: dev를 그립니다(!19).
+  # 비우면 꺼집니다.
+  database: gscode_data_sample
+  # 샘플 버킷(bootstrap.sh, Terraform sample_data_bucket). 비우면 내려받기가 미리보기만 줍니다.
+  bucket: ""
+  glueDatabase: gscode_data_sample
+  # 확인용 pod가 맡는 샘플 공용 역할(bootstrap.sh, Terraform sample_data_app_role_arn). dataLake.roleArn이 있을 때만 넘깁니다.
+  roleArn: ""
+  # 확인용 pod 앱별 공간(apps/app-<ID>/objects/)의 업로드 차단 정책(bootstrap.sh, Terraform sample_data_upload_block_policy_arn)과
+  # 앱 하나의 한도. 용량(지난 버전 포함), 하루(한국 시간) 업로드 수, 파일 수(지난 버전 포함) 중 하나라도 넘으면 그 앱 공간의 업로드를 막습니다.
+  uploadBlockPolicyArn: ""
+  uploadAppQuota: 200MB
+  uploadDailyLimit: 500
+  uploadMaxFiles: 2000
+
 # 배포 플랫폼의 거버넌스 RAG(공개 요청 보안 검사, ADR 0044·0047·0048, gscode.rag.*). 끄면 공개 요청은 검사 없이 받고 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
 # 켜면 공개 요청 때 PLAN.md를 검사하고(FAIL 처리는 ADR 0047), 판정 LLM이 실패하면 공개 요청을 ERR-RAG-06으로 거절합니다. 켜는 순서는 운영 인프라 매뉴얼 10-14(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
 # 켜기 전에 운영 RDS에 DB 변경 0023(vector 확장, rag_chunk)을 적용하고, 판정 LLM key를 SSM에 등록해 secrets.deployment.ragLlmApiKey를 켭니다.

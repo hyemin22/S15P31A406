@@ -137,6 +137,50 @@ class SharedDataGrantsIntegrationTest(
         assertFalse(grants.tableExists("Station_Sales"), "이름은 대소문자를 그대로 봅니다.")
     }
 
+    @Test
+    fun `개발용 샘플 DB 권한은 확인용 계정에만 주고, 공개 계정 권한과 따로 세며 열·행을 읽어 내보낸다`() {
+        // 테스트에서는 같은 DB를 샘플 DB로도 씁니다. 계정(env)만 다릅니다(ADR 0056).
+        val samples = SharedDataGrants(runtime.connector, "gscode_app_provisioner", SharedDataTestDatabase.DATABASE, AppDbEnv.DEV)
+        service.prepareApp(appId)
+
+        samples.sync(appId, setOf("station_sales"))
+
+        connect(AppDbEnv.DEV).use { connection ->
+            assertEquals(1, connection.count("SELECT count(*) FROM station_sales"))
+            assertSqlState("42501") { connection.execute("INSERT INTO station_sales (station, amount) VALUES ('새 주유소', 1)") }
+            assertSqlState("42501") { connection.count("SELECT count(*) FROM fuel_price") }
+        }
+        assertSqlState("42501") { connect(AppDbEnv.PROD).close() }
+        assertTrue(appId in samples.grantedAppIds())
+        assertFalse(appId in grants.grantedAppIds(), "샘플 권한은 공개 계정 권한으로 세지 않습니다.")
+
+        assertEquals(listOf("id" to "bigint", "station" to "text", "amount" to "integer"), samples.columns("station_sales"))
+        assertEquals(null, samples.columns("missing_table"))
+        val rows = mutableListOf<List<String?>>()
+        assertTrue(samples.readRows("station_sales", 10) { rows += it })
+        assertEquals<List<List<String?>>>(listOf(listOf("1", "예시 주유소", "100")), rows)
+        assertFalse(samples.readRows("missing_table", 10) { rows += it })
+
+        // 폐기하면 deleteApp이 샘플 DB 권한도 거두고 역할을 지웁니다.
+        val withSamples =
+            AppDatabaseService(AppDatabaseRepository(jdbcTemplate), TransactionTemplate(transactionManager), runtimeWith(samples))
+        withSamples.deleteApp(appId)
+        assertFalse(appId in samples.grantedAppIds())
+        assertEquals(0, roleCount(AppDbNames.role(appId, AppDbEnv.DEV, AppDbAccount.RW)))
+    }
+
+    private fun runtimeWith(samples: SharedDataGrants) =
+        AppDatabaseService.Runtime(
+            runtime.capacity,
+            runtime.provisioner,
+            runtime.connector,
+            runtime.tools,
+            runtime.backups,
+            runtime.workloadAccess,
+            runtime.sharedData,
+            samples,
+        )
+
     private fun connect(env: AppDbEnv): Connection =
         runtime.connector
             .endpoint(SharedDataTestDatabase.DATABASE, AppDbNames.role(appId, env, AppDbAccount.RW))

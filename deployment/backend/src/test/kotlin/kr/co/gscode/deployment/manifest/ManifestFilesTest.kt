@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.manifest
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -128,5 +129,50 @@ class ManifestFilesTest {
 
         val app = AppManifest("oil-stock-3", "oil-stock", kr.co.gscode.deployment.project.domain.AppType.FE_BE, "app-3", dataLake = true)
         assertTrue(app.render().endsWith("dataLake: true\n"))
+    }
+
+    @Test
+    fun `확인용 release는 샘플 값을 env dev로 적고, 승격할 때 샘플 값만 지운다`() {
+        val image = "registry.example.com/apps/a@sha256:${"a".repeat(64)}"
+        val sampleLake =
+            ReleaseDataLake(
+                "us-east-2",
+                "gscode-app-3",
+                "gscode_data_sample",
+                "s3://gscode-athena-results-1/app-3/",
+                env = "dev",
+                sampleBucket = "gscode-sample-data-1",
+            )
+        val manifest =
+            ReleaseManifest(
+                "3-a",
+                "app-3",
+                image = image,
+                database = ReleaseDatabase("app_3_7", "dev"),
+                sharedData = ReleaseSharedData("gscode_data_sample", "dev"),
+                dataLake = sampleLake,
+            )
+
+        assertEquals(
+            "release: 3-a\nnamespace: app-3\nimage: $image\ndatabase:\n  name: app_3_7\n  env: dev\n" +
+                "sharedData:\n  database: gscode_data_sample\n  env: dev\n" +
+                "dataLake:\n  region: us-east-2\n  workgroup: gscode-app-3\n  database: gscode_data_sample\n" +
+                "  outputLocation: s3://gscode-athena-results-1/app-3/\n  env: dev\n  sampleBucket: gscode-sample-data-1\n",
+            manifest.render(),
+        )
+        val parsed = checkNotNull(ReleaseManifest.parse(manifest.render()))
+        assertEquals(manifest, parsed)
+        assertTrue(parsed.sharedData!!.isSample)
+        assertTrue(parsed.dataLake!!.isSample)
+
+        // 승격: 샘플 값만 지우고 앱 DB·이미지는 그대로 둡니다. 공개 값(env 없음)은 지우지 않습니다.
+        val promoted = manifest.withoutSample()
+        assertNull(promoted.sharedData)
+        assertNull(promoted.dataLake)
+        assertEquals(manifest.database, promoted.database)
+        val prod = manifest.copy(sharedData = ReleaseSharedData("gscode_data"), dataLake = sampleLake.copy(env = null, sampleBucket = null))
+        assertEquals(prod, prod.withoutSample())
+        assertFalse(prod.render().contains("sampleBucket"))
+        assertNull(ReleaseManifest.parse(prod.render())?.sharedData?.env)
     }
 }

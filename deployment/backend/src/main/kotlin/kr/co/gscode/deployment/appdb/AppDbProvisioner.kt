@@ -26,7 +26,7 @@ class AppDbProvisioner(
 
     /**
      * 앱의 역할 여섯 개를 만들거나 설정을 맞춥니다(로그인 넷 + 쓰기 묶음 둘).
-     * 연결 한도(제한 3·공개 제한 5, 관리 4), 문장 시간·임시 파일·느린 쿼리·pgaudit 범위(8·13·14절)를 역할에 겁니다.
+     * 연결 한도(제한 5, 관리 4), 문장 시간·임시 파일·느린 쿼리·pgaudit 범위(8·13·14절)를 역할에 겁니다.
      * 운영은 `rds_iam`을, 로컬은 HMAC 비밀번호를 줍니다.
      */
     fun ensureRoles(appId: Long) {
@@ -248,14 +248,15 @@ class AppDbProvisioner(
 
         /**
          * 역할별 연결 한도(7절)입니다. 공개 제한 계정은 공용 데이터 DB 연결(pod마다 하나 더, ADR 0041)까지 쓰므로
-         * pod 1 + 롤링 재시작 중 새 pod 1에 연결 둘씩과 SQL 콘솔 1을 더해 5입니다.
+         * pod 1 + 롤링 재시작 중 새 pod 1에 연결 둘씩과 SQL 콘솔 1을 더해 5입니다. 확인용 제한 계정도 개발용 샘플 DB 연결
+         * (ADR 0056)을 같은 방식으로 쓰므로 5입니다.
          */
         fun connectionLimit(
             env: AppDbEnv,
             account: AppDbAccount,
         ): Int =
             when (account) {
-                AppDbAccount.RW -> if (env == AppDbEnv.PROD) 5 else 3
+                AppDbAccount.RW -> 5
                 AppDbAccount.ADMIN -> 4
             }
 

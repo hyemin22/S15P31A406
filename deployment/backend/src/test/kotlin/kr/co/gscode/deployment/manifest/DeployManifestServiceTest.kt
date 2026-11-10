@@ -291,6 +291,44 @@ class DeployManifestServiceTest {
     }
 
     @Test
+    fun `개발용 샘플을 받는 확인용 배포는 release에 샘플 값을 적고 app yaml을 켜며, 승격하면 같은 커밋에서 샘플 값을 지운다`() {
+        val id = deploymentId(3, 'a')
+        val sharedData = ReleaseSharedData("gscode_data_sample", SAMPLE_ENV)
+        val dataLake =
+            ReleaseDataLake(
+                "us-east-2",
+                "gscode-app-3",
+                "gscode_data_sample",
+                "s3://gscode-athena-results-1/app-3/",
+                SAMPLE_ENV,
+                "gscode-sample-data-1",
+            )
+
+        service.deployDev(container, id, image("a"), sharedData = sharedData, dataLake = dataLake)
+
+        val releaseFile = "apps/oil-stock-3/releases/${id.value}/values.yaml"
+        val written = checkNotNull(ReleaseManifest.parse(store.files[releaseFile]))
+        assertEquals(sharedData, written.sharedData)
+        assertEquals(dataLake, written.dataLake)
+        assertEquals(
+            "name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\nsharedData: true\ndataLake: true\n",
+            store.files["apps/oil-stock-3/app.yaml"],
+        )
+
+        val commits = store.commits.size
+        service.promote(container, image("a"))
+
+        assertEquals(commits + 1, store.commits.size)
+        assertEquals("deploy: oil-stock-3 승격 ${id.value}", store.commits.last().message)
+        val promoted = checkNotNull(ReleaseManifest.parse(store.files[releaseFile]))
+        assertNull(promoted.sharedData)
+        assertNull(promoted.dataLake)
+        assertEquals(image("a"), promoted.image)
+        // ServiceAccount를 만드는 app.yaml 값은 한 번 켜면 그대로 둡니다.
+        assertTrue(store.files["apps/oil-stock-3/app.yaml"]!!.contains("sharedData: true"))
+    }
+
+    @Test
     fun `개발 주소의 release가 심사한 산출물이 아니면 ERR-DEP-09이고 커밋하지 않는다`() {
         service.deployDev(container, deploymentId(3, 'a'), image("a"))
 

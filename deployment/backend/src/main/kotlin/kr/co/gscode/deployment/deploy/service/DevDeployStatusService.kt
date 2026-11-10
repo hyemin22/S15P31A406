@@ -20,6 +20,7 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.sampledata.SampleDataService
 import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureService
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
@@ -62,6 +63,7 @@ class DevDeployStatusService(
     private val transactionTemplate: TransactionTemplate,
     private val devAppDatabaseSettings: DevAppDatabaseSettings,
     private val events: ApplicationEventPublisher,
+    private val sampleDataService: SampleDataService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val scheduler: ScheduledExecutorService =
@@ -141,9 +143,12 @@ class DevDeployStatusService(
         database: ReleaseDatabase?,
     ): Boolean {
         val id = deploymentId.value
+        // 개발용 샘플 데이터(ADR 0056): 확인용 계정의 샘플 권한을 먼저 맞추고 release에 샘플 값을 적습니다. 권한 맞추기가 실패해도 배포는 계속합니다.
+        val sample = sampleDataService.devValues(app)
+        if (sample.sharedData != null || sample.dataLake != null) sampleDataService.prepareDev(app)
         val committed =
             try {
-                deployManifestService.deployDev(app, deploymentId, imageName, database)
+                deployManifestService.deployDev(app, deploymentId, imageName, database, sample.sharedData, sample.dataLake)
             } catch (e: BusinessException) {
                 if (e.errorCode != ErrorCode.EXTERNAL_SYSTEM_ERROR) throw e
                 // 원인(어느 저장소, 오류 코드)은 저장소 구현이 ERROR로 남깁니다. 관리자가 같은 배포를 찾을 수 있게 배포 ID를 함께 남깁니다.

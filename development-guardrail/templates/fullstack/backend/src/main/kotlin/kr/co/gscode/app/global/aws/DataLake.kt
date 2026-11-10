@@ -24,9 +24,12 @@ data class AthenaResult(
 /**
  * 회사 데이터의 Athena 테이블·오브젝트 스토리지(S3) 연결입니다(ADR 0043).
  *
- * - 배포 플랫폼은 공개 요청이 승인된 공개 pod에만 `GSCODE_DATA_LAKE_REGION`·`WORKGROUP`·`DATABASE`·`OUTPUT_LOCATION`을 넣습니다.
+ * - 배포 플랫폼은 공개 요청이 승인된 공개 pod에 `GSCODE_DATA_LAKE_REGION`·`WORKGROUP`·`DATABASE`·`OUTPUT_LOCATION`을 넣습니다.
  *   AWS 자격은 pod의 Pod Identity로 받고, 데이터 소스로 받은 테이블·경로만 쓸 수 있습니다.
- *   확인용 배포와 로컬 실행에는 값이 없으므로 [isAvailable]이 false이고 [query]·[s3]는 [DataLakeUnavailableException]을 던집니다.
+ * - 확인용 배포에는 **개발용 샘플**(관리자가 넣은 지어낸 값, ADR 0056)을 넣습니다. `DATABASE`가 샘플 Glue DB라 SQL에 DB 이름을 적지 않으면
+ *   같은 테이블 이름으로 샘플을 조회합니다. 오브젝트 스토리지는 `GSCODE_DATA_LAKE_SAMPLE_BUCKET`이 있어 [isSample]이 true이고, 위치는
+ *   [objectLocation](읽기: 샘플 버킷 `objects/<경로>`)·[uploadLocation](쓰기: 앱별 공간 `apps/app-<ID>/objects/<경로>`)으로 바꿔 씁니다.
+ * - 값이 없는 실행(로컬 등)에서는 [isAvailable]이 false이고 [query]·[s3]는 [DataLakeUnavailableException]을 던집니다.
  * - Athena 테이블은 읽기만 합니다. 오브젝트 스토리지는 데이터 소스의 세부 권한(읽기·생성·수정·삭제)대로 [s3]로 씁니다.
  * - **Athena는 조회마다 요금이 듭니다**(스캔 TB당 5 USD, 조회마다 최소 10MB). 같은 SQL은 [cacheTtl] 동안 다시 조회하지 않고 기억한 결과를 줍니다.
  *   화면이 짧은 주기로 새로 고쳐도 조회가 늘지 않게 이 캐시를 지우거나 줄이지 않습니다.
@@ -49,6 +52,10 @@ class DataLake internal constructor(
         val workgroup: String,
         val database: String,
         val outputLocation: String,
+        /** 확인용 배포의 샘플 버킷입니다. 공개 pod에서는 null입니다. */
+        val sampleBucket: String? = null,
+        /** 확인용 pod가 쓰는 앱별 공간(`apps/app-<ID>/objects/`)입니다. 공개 pod에서는 null입니다. */
+        val sampleWritePrefix: String? = null,
     )
 
     @Autowired
@@ -58,10 +65,21 @@ class DataLake internal constructor(
         @Value("\${gscode.data-lake.database:}") database: String,
         @Value("\${gscode.data-lake.output-location:}") outputLocation: String,
         @Value("\${gscode.data-lake.cache-ttl:5m}") cacheTtl: Duration,
+        @Value("\${gscode.data-lake.sample-bucket:}") sampleBucket: String,
+        @Value("\${gscode.data-lake.sample-write-prefix:}") sampleWritePrefix: String,
     ) : this(
         listOf(region, workgroup, database, outputLocation)
             .takeIf { values -> values.all { it.isNotBlank() } }
-            ?.let { Settings(region, workgroup, database, outputLocation) },
+            ?.let {
+                Settings(
+                    region,
+                    workgroup,
+                    database,
+                    outputLocation,
+                    sampleBucket.ifBlank { null },
+                    sampleWritePrefix.ifBlank { null },
+                )
+            },
         {
             AthenaClient
                 .builder()
@@ -89,8 +107,37 @@ class DataLake internal constructor(
     private val s3Client: Lazy<S3Client> = lazy(s3)
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    /** 이 pod가 Athena·오브젝트 스토리지를 쓸 수 있는지입니다. 공개 승인 전(확인용 배포)과 로컬 실행에서는 false입니다. */
+    /** 이 pod가 Athena·오브젝트 스토리지를 쓸 수 있는지입니다. 값이 없는 실행(로컬 등)에서는 false입니다. */
     val isAvailable: Boolean get() = settings != null
+
+    /** 회사 데이터가 아니라 개발용 샘플(확인용 배포)을 쓰는지입니다. 화면에 「샘플 데이터」라고 표시합니다. */
+    val isSample: Boolean get() = settings?.sampleBucket != null
+
+    /**
+     * 데이터 소스의 버킷·경로([bucket], [key])를 이 pod가 **읽을** 위치로 바꿉니다. 공개 pod는 그대로이고, 확인용 pod는 샘플 버킷의
+     * `objects/<key>`입니다. 쓸 수 없는 pod면 [DataLakeUnavailableException]입니다.
+     */
+    fun objectLocation(
+        bucket: String,
+        key: String,
+    ): S3Location {
+        val settings = settings ?: throw DataLakeUnavailableException()
+        val sampleBucket = settings.sampleBucket ?: return S3Location(bucket, key)
+        return S3Location(sampleBucket, SAMPLE_OBJECTS_PREFIX + key)
+    }
+
+    /**
+     * 데이터 소스의 버킷·경로([bucket], [key])를 이 pod가 **올리거나 고치거나 지울** 위치로 바꿉니다. 공개 pod는 그대로이고, 확인용 pod는
+     * 다른 앱의 샘플을 바꾸지 않도록 앱별 공간 `apps/app-<ID>/objects/<key>`입니다(7일 뒤 지워짐). 앱이 올린 파일을 다시 읽을 때도 이 위치를 씁니다.
+     */
+    fun uploadLocation(
+        bucket: String,
+        key: String,
+    ): S3Location {
+        val settings = settings ?: throw DataLakeUnavailableException()
+        val sampleBucket = settings.sampleBucket ?: return S3Location(bucket, key)
+        return S3Location(sampleBucket, (settings.sampleWritePrefix ?: "") + key)
+    }
 
     /**
      * Athena에서 [sql]을 조회합니다. 테이블명에 DB를 적지 않으면 회사 데이터 Glue DB에서 찾습니다. 같은 SQL은 [cacheTtl] 동안 기억한 결과입니다.
@@ -185,11 +232,20 @@ class DataLake internal constructor(
     companion object {
         /** 한 번에 읽는 결과의 최대 줄 수입니다. 화면에 보여 줄 만큼만 조회합니다. */
         const val MAX_ROWS = 10_000
+
+        /** 샘플 버킷에서 오브젝트 스토리지 샘플을 두는 접두사입니다(ADR 0056). */
+        const val SAMPLE_OBJECTS_PREFIX = "objects/"
     }
 }
 
-/** Athena·오브젝트 스토리지를 쓸 수 없는 pod입니다. 화면에는 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다. */
-class DataLakeUnavailableException : IllegalStateException("Athena 테이블·오브젝트 스토리지는 공개 승인된 앱에서만 쓸 수 있습니다.")
+/** S3 버킷과 객체 키입니다. [DataLake.objectLocation]·[DataLake.uploadLocation]이 돌려줍니다. */
+data class S3Location(
+    val bucket: String,
+    val key: String,
+)
+
+/** Athena·오브젝트 스토리지를 쓸 수 없는 실행입니다. 화면에는 「확인용 배포·공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다. */
+class DataLakeUnavailableException : IllegalStateException("Athena·오브젝트 스토리지 연결 정보가 없습니다. 확인용 배포에서는 샘플을, 공개 승인 뒤에는 회사 데이터를 씁니다.")
 
 /** 이 앱의 오늘(한국 시간) Athena 조회 한도를 넘었습니다. 다음 날 0시에 다시 쓸 수 있습니다. */
 class AthenaQuotaExceededException : IllegalStateException("오늘 Athena 조회 한도를 넘었습니다. 내일 0시(한국 시간)에 다시 조회할 수 있습니다.")

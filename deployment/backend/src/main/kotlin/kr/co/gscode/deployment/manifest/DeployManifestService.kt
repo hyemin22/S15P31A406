@@ -94,12 +94,16 @@ class DeployManifestService(
      * 웹훅(HOOK-01)으로 받은 성공한 빌드를 개발 주소에 배포합니다. release를 추가하고 개발 주소가 그 release를 가리키게 합니다.
      * 배포 정의에 넣었으면(이미 같아 커밋하지 않은 경우 포함) true, 저장소 설정이 없거나 digest가 없어 넣지 않았으면 false입니다.
      * 앱 DB를 쓰는 배포는 [database]에 테스트 DB를 적습니다(`database: {name, env: dev}`, ADR 0035 3절 「커밋 순서」 4).
+     * 개발용 샘플 데이터를 받는 앱은 [sharedData]·[dataLake]에 샘플 값(`env: dev`)을 적고, `app.yaml`에도 켜서 ServiceAccount를 만들게 합니다
+     * ([ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md) 5절).
      */
     fun deployDev(
         app: App,
         deploymentId: DeploymentId,
         imageName: String,
         database: ReleaseDatabase? = null,
+        sharedData: ReleaseSharedData? = null,
+        dataLake: ReleaseDataLake? = null,
     ): Boolean {
         if (!store.isEnabled) return false
         val artifact =
@@ -119,13 +123,28 @@ class DeployManifestService(
             if (app.type.isStatic) {
                 ReleaseManifest(release, directory.namespace, artifact = artifact.reference)
             } else {
-                ReleaseManifest(release, directory.namespace, image = artifact.reference, database = database).withEnv(currentEnv(app))
+                ReleaseManifest(
+                    release,
+                    directory.namespace,
+                    image = artifact.reference,
+                    database = database,
+                    sharedData = sharedData,
+                    dataLake = dataLake,
+                ).withEnv(currentEnv(app))
             }
 
         val appText = store.read(directory.appFile)
+        val appManifest =
+            AppManifest.of(
+                app,
+                directory,
+                appText,
+                sharedData = sharedData != null && !app.type.isStatic,
+                dataLake = dataLake != null && !app.type.isStatic,
+            )
         val changes =
             listOf(
-                FileChange(directory.appFile, AppManifest.of(app, directory, appText).render(), appText),
+                FileChange(directory.appFile, appManifest.render(), appText),
                 FileChange(directory.releaseFile(release), releaseManifest.render(), store.read(directory.releaseFile(release))),
                 FileChange(directory.routingFile, routing.render(), routingText),
             ) + unreferencedReleases(directory, routing)
@@ -176,6 +195,8 @@ class DeployManifestService(
     /**
      * 공개 배포 승인(APR-03) 때 지금 개발 주소의 release를 공개 주소로 승격합니다. 다시 빌드·배포하지 않습니다([ADR 0011](docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)).
      * 개발 주소의 release가 심사한 산출물([imageName])이 아니면 ERR-DEP-09(409)입니다.
+     * 확인용 샘플 값(`env: dev`인 `sharedData`·`dataLake`, [ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md))은 같은 커밋에서 지웁니다.
+     * 공개 pod가 샘플에 접속하지 않게 하고, 회사 데이터 값은 승인 반영이 따로 적습니다.
      */
     fun promote(
         app: App,
@@ -190,13 +211,19 @@ class DeployManifestService(
         val routingText = store.read(directory.routingFile)
         val current = Routing.parse(routingText)
         val dev = current.dev ?: throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
-        val devRelease = ReleaseManifest.parse(store.read(directory.releaseFile(dev.release)))
+        val releasePath = directory.releaseFile(dev.release)
+        val releaseText = store.read(releasePath)
+        val devRelease = ReleaseManifest.parse(releaseText)
         if (devRelease?.reference != imageName) {
             log.warn("개발 주소의 release가 심사한 산출물이 아닙니다. projectId={} release={} imageName={}", app.id, dev.release, imageName)
             throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
         }
         val routing = current.copy(prod = dev)
-        val changes = listOf(FileChange(directory.routingFile, routing.render(), routingText)) + unreferencedReleases(directory, routing)
+        val changes =
+            listOf(
+                FileChange(directory.routingFile, routing.render(), routingText),
+                FileChange(releasePath, devRelease.withoutSample().render(), releaseText),
+            ) + unreferencedReleases(directory, routing)
         commitIfChanged(directory, "deploy: ${directory.name} 승격 ${dev.release}", changes)
     }
 

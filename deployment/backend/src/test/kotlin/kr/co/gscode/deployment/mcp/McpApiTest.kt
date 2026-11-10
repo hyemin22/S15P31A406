@@ -1072,6 +1072,7 @@ class McpApiTest(
                 "list_templates",
                 "list_data_sources",
                 "get_data_source",
+                "get_data_source_sample",
                 "list_departments",
                 "find_member",
                 "request_dev_deploy",

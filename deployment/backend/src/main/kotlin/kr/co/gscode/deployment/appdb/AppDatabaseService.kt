@@ -35,12 +35,17 @@ class AppDatabaseService(
         val workloadAccess: AppDbWorkloadAccess,
         /** 공용 데이터 DB 권한입니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). DB 이름을 설정하지 않으면 null입니다. */
         val sharedData: SharedDataGrants? = null,
+        /** 개발용 샘플 DB 권한(확인용 계정 `dev-rw`, [ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md))입니다. 설정하지 않으면 null입니다. */
+        val sampleData: SharedDataGrants? = null,
     )
 
     val isEnabled: Boolean get() = runtime != null
 
     /** 공용 데이터 DB 권한입니다. 앱 DB 기능이 꺼져 있거나 공용 데이터 DB를 설정하지 않으면 null입니다. */
     val sharedData: SharedDataGrants? get() = runtime?.sharedData
+
+    /** 개발용 샘플 DB 권한입니다. 앱 DB 기능이 꺼져 있거나 샘플 DB를 설정하지 않으면 null입니다. */
+    val sampleData: SharedDataGrants? get() = runtime?.sampleData
 
     private val r: Runtime get() = runtime ?: throw AppDbDisabledException()
 
@@ -216,8 +221,9 @@ class AppDatabaseService(
             runtime.provisioner.dropDatabase(database.name)
             repository.markDropped(database.id, AppDatabaseStatus.entries.toSet() - AppDatabaseStatus.DROPPED, null)
         }
-        // 다른 DB에 권한이 남은 역할은 지울 수 없으므로 공용 데이터 권한부터 거둡니다(ADR 0041).
+        // 다른 DB에 권한이 남은 역할은 지울 수 없으므로 공용 데이터·샘플 DB 권한부터 거둡니다(ADR 0041·0056).
         runtime.sharedData?.revokeAll(appId)
+        runtime.sampleData?.revokeAll(appId)
         runtime.provisioner.dropRoles(appId)
         runtime.workloadAccess.revoke(appId)
         repository.completeUnlock(appId)

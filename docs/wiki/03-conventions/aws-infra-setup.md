@@ -879,6 +879,23 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 끄려면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다. 그러면 힙과 메모리도 원래 값으로 돌아갑니다. key를 바꿀 때는 `--overwrite`로 덮어쓴 뒤 10-3의 4번처럼 Secret을 동기화하고 배포 백엔드를 다시 시작합니다.
 
+### 10-15. 개발용 샘플 데이터셋 켜기 (S15P31A406-563)
+
+> 운영 상태(2026-11-11): 1~4를 마쳤습니다. 차트 !19 병합, Terraform `-target` 적용(12개 추가·2개 변경), 마스터 계정 SQL로 `gscode_data_sample`을 만들고 샘플 테이블 `refinery_unit_daily`(98행)·`crude_import_monthly`(36행)·`station_master`(12행), Glue 샘플 테이블 `oil_price_daily`·`opinet_price_daily`·`station_sales`, 오브젝트 스토리지 샘플 5개 폴더의 파일 8개(모두 지어낸 값)를 넣었습니다. 5는 platform-apps 값 `sampleData.database: gscode_data_sample`을 켜고 bootstrap을 다시 실행해 master 릴리스로 반영합니다.
+
+데이터 소스마다 관리자가 넣은 지어낸 샘플을 확인용 pod(`dev-rw`)에 연결하고, 로컬 개발이 내려받게 합니다([ADR 0056](../02-architecture/adr/0056-dev-sample-datasets.md)). 공용 PostgreSQL 샘플은 10-10·10-11, Athena·오브젝트 스토리지 샘플은 10-13이 먼저 있어야 합니다. 순서를 지킵니다. 차트보다 먼저 켜면 확인용 release의 `env: dev` 값을 지금 차트가 렌더링하지 못해 확인용 배포가 동기화되지 않습니다.
+
+1. **배포 정의 저장소 차트**: `sharedData.env`·`dataLake.env`·`sampleBucket`을 받는 앱 차트(!19)가 `master`에 있는지 확인합니다.
+2. **Terraform**(사람이 확인 후 적용): `infra/terraform/platform`에서 `terraform plan`으로 `sample-data.tf`의 자원(샘플 버킷과 설정, Glue DB `gscode_data_sample`, 역할 `gscode-app-sample-data`와 권한 경계, 앱별 공간 업로드 차단 정책 `gscode-app-sample-data-upload-block`, 배포 플랫폼 정책 `sample-data`)과 `app-data.tf` 예산 동작의 역할 추가만 바뀌는지 본 뒤 적용합니다. `terraform output sample_data_bucket`·`sample_data_app_role_arn`·`sample_data_upload_block_policy_arn`이 나오면 됩니다.
+3. **샘플 DB**(사람이 마스터 계정으로 한 번): ADR 0056 6절 「운영 계정 SQL」을 실행합니다. 그 뒤 `SET ROLE gscode_data_owner`로 공용 데이터 DB와 같은 이름의 샘플 테이블을 만들고 지어낸 값으로 채웁니다.
+4. **샘플 넣기**: Athena 샘플 테이블은 데이터를 `s3://gscode-sample-data-<계정>/athena/<테이블>/`에 올리고 Athena에서 `CREATE EXTERNAL TABLE gscode_data_sample.<테이블> … LOCATION '…/athena/<테이블>/'`로 만듭니다. 오브젝트 스토리지 샘플은 실제 경로 그대로 `objects/<경로>`에 올립니다. GS칼텍스 제공 데이터는 넣지 않습니다.
+5. **bootstrap 다시 실행·값 켜기**: `infra/k8s/eks/bootstrap.sh`가 `sampleData.roleArn`·`bucket`·`uploadBlockPolicyArn`을 넣습니다. 배포 정의 저장소 `platform/values.yaml`(또는 platform-apps 값)에 `sampleData.database: gscode_data_sample`을 넣습니다. 배포 백엔드 로그 `개발용 샘플 데이터: 샘플 DB=gscode_data_sample Athena·오브젝트 스토리지=켬 …`이 나오면 켜진 것입니다.
+6. **확인**: 데이터 소스를 고른 개발 중인 테스트 앱을 확인용 배포한 뒤, release 값에 `env: dev`인 `sharedData`·`dataLake`가 있고 pod가 `dev-rw`로 뜨는지 봅니다. `aws eks describe-pod-identity-association`으로 그 앱 `dev-rw` 연결의 역할이 `gscode-app-sample-data`이고 `policy`가 있는지 봅니다. 포털 로그인 상태로 `GET /api/v1/data-sources/{id}/sample`이 `available: true`와 내려받기 주소를 주는지 봅니다.
+
+7. **앱별 공간 업로드가 막혔을 때**: 배포 플랫폼 로그 `업로드 한도를 넘어 개발용 샘플 앱별 공간 업로드를 막습니다. folder=…`로 앱과 이유(용량·파일 수·오늘 업로드 수)를 봅니다. 업로드 수는 다음 날 0시, 용량·파일 수는 7일 삭제나 그 앱 공간 파일을 지우면 5분 안에 풀립니다. 정책 내용은 직접 고치지 않습니다(배포 플랫폼이 5분마다 덮어씀).
+
+끄려면 `sampleData.database`·`roleArn`을 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로, 이미 준 샘플 권한은 남습니다(샘플이라 회사 데이터 노출은 없음). 새 확인용 release에는 샘플 값을 적지 않습니다.
+
 ## 11. 확인
 
 | 확인 | 기대 |

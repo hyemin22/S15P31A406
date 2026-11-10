@@ -22,6 +22,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.releasetag.ReleaseApproved
+import kr.co.gscode.deployment.sampledata.DevSampleValues
 import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.hibernate.Hibernate
 import org.slf4j.LoggerFactory
@@ -175,7 +176,7 @@ class ApprovalPublisher(
 
     /**
      * [release]의 데이터 설정을 [dataSources]로 받을 값으로 적습니다. 백엔드가 없는 앱이거나 두 기능이 모두 꺼져 있으면 아무것도 하지 않고,
-     * 꺼진 기능의 값은 지금 release 값 그대로 둡니다.
+     * 꺼진 기능의 값은 지금 release 값 그대로 둡니다. 다만 확인용 샘플 값(`env: dev`, ADR 0056)은 공개 계정 값과 섞이면 앱 차트가 그리지 못하므로 지웁니다.
      */
     private fun writeReleaseData(
         app: App,
@@ -189,13 +190,13 @@ class ApprovalPublisher(
             if (sharedDataService.isEnabled) {
                 sharedDataService.releaseValue?.takeIf { sharedDataService.uses(app, dataSources) }
             } else {
-                current.sharedData
+                current.sharedData?.takeUnless { it.isSample }
             }
         val dataLake =
             if (dataLakeService.isEnabled) {
                 dataLakeService.releaseValue(appId)?.takeIf { dataLakeService.uses(app, dataSources) }
             } else {
-                current.dataLake
+                current.dataLake?.takeUnless { it.isSample }
             }
         return deployManifestService.setReleaseData(app, release, sharedData, dataLake)
     }
@@ -293,8 +294,8 @@ class ApprovalPublisher(
 
     /**
      * 반영 중에 적은 release 데이터 설정을 승인 전 값으로 되돌립니다. 아직 반영 중인 요청만 봅니다.
-     * 공개 주소가 가리키는 release면 지금 승인된(`granted_at`) 데이터 소스대로, 아니면(심사한 개발 주소의 release) 비웁니다.
-     * 확인용 pod(심사 전 코드)는 공개 데이터를 받지 않기 때문입니다(ADR 0041·0043). 실패해도 되돌림은 이어 갑니다.
+     * 공개 주소가 가리키는 release면 지금 승인된(`granted_at`) 데이터 소스대로, 아니면(심사한 개발 주소의 release) 확인용 샘플 값으로 되돌립니다.
+     * 확인용 pod(심사 전 코드)는 공개 데이터를 받지 않고 개발용 샘플만 받기 때문입니다(ADR 0041·0043·0056). 실패해도 되돌림은 이어 갑니다.
      */
     private fun restoreReleaseData(
         appId: Long,
@@ -313,13 +314,17 @@ class ApprovalPublisher(
                                 DataSource::class.java,
                             )
                         }
-                    Triple(request.imageName, app.deployImageName, granted)
+                    // 확인용 샘플 값은 앱의 데이터 소스(지연 로딩)로 정하므로 트랜잭션 안에서 구합니다.
+                    val sample = DevSampleValues(sharedDataService.devReleaseValue(app), dataLakeService.devReleaseValue(app))
+                    RestoreState(request.imageName, app.deployImageName, granted, sample)
                 } ?: return
-            val (imageName, deployImageName, granted) = state
             val app = appRepository.findById(appId).orElse(null) ?: return
-            val release = releaseOf(app, imageName, deployImageName) ?: return
-            val restored = if (release == deployManifestService.prodRelease(app)) granted else emptyList()
-            writeReleaseData(app, release, restored)
+            val release = releaseOf(app, state.imageName, state.deployImageName) ?: return
+            if (release == deployManifestService.prodRelease(app)) {
+                writeReleaseData(app, release, state.granted)
+            } else if (app.type == AppType.FE_BE) {
+                deployManifestService.setReleaseData(app, release, state.sample.sharedData, state.sample.dataLake)
+            }
         } catch (e: Exception) {
             log.error("공개 승인 release의 데이터 설정을 되돌리지 못했습니다. publishRequestId={}", publishRequestId, e)
         }
@@ -384,6 +389,13 @@ class ApprovalPublisher(
     )
 
     private enum class Rollout { HEALTHY, FAILED, TIMEOUT, GONE }
+
+    private data class RestoreState(
+        val imageName: String,
+        val deployImageName: String?,
+        val granted: List<DataSource>,
+        val sample: DevSampleValues,
+    )
 
     companion object {
         private const val WORKERS = 2
