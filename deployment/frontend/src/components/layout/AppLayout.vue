@@ -74,6 +74,14 @@ const NAV_GROUPS: NavGroup[] = [
         routeNames: ['inquiry-list', 'inquiry-new', 'inquiry-detail'],
         roles: ALL_ROLES,
       },
+      // GUIDE-01 가이드(S15P31A406-39). 사용 매뉴얼을 할 일 단위로 나눈 가이드입니다.
+      {
+        label: '가이드',
+        to: '/guide',
+        icon: 'file-06',
+        routeNames: ['guide', 'guide-article'],
+        roles: ALL_ROLES,
+      },
     ],
   },
   {
