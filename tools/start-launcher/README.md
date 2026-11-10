@@ -20,6 +20,9 @@
 - tests/setup_clients_test.ps1: 새 PowerShell의 실제 NSIS 설정 진입점으로 두 앱의 설정·재실행·등록·기존 설정 보존을 검사합니다. nsis_test.ps1의 -RealClients는 실제 설치 EXE와 설치된 앱 탐지까지 포함하며 두 검사 모두 임시 AI 설정을 사용합니다.
 
 - windows/: Windows PowerShell 5.1 설치·실행·기획서 전달·Clone. 한국어 문자열은 PowerShell 5.1이 읽도록 UTF-8 BOM을 유지합니다.
+- 1.1.14: 기획 직후에는 `Open-Project.ps1 -PrepareOnly -WorkspaceRoot`로 Clone·PLAN 전달만 수행하여 Claude·ChatGPT의 현재 채팅을 유지합니다. `repository_test.ps1`은 두 도구의 새 대화 미실행·현재 작업 영역 내 준비·반복 실행·포털 재개·사용자 수정 보존과 작업 영역 밖 경로 거절을 실제 Git으로 검사합니다(S15P31A406-536).
+- 1.1.15: 기획 중 새 저장소는 `기획 폴더/app-<번호>` 한 단계만 사용하고 이동 후 실제 Git 접근을 확인합니다. 위치를 Clone 전에 기록해 PLAN 전달 실패 후 포털 재개·재시도에서도 같은 저장소를 재사용합니다. 기존 저장소 경로는 유지합니다. `repository_test.ps1`은 긴 설명·프로젝트명과 인계 실패 후 중복 Clone 방지도 검사합니다(S15P31A406-536).
+- 1.1.16: Claude 설정에 대소문자만 다른 프로젝트 경로가 있어도 준비·연결 변경·복구가 두 키를 보존합니다. Windows PowerShell 5.1의 JSON 변환 대신 .NET 기본 읽기와 정확한 키 접근을 사용합니다. `desktop_settings_test.ps1`·`setup_state_test.ps1`·`claude_test.ps1`은 프로젝트 기록·다른 연결·사용자 동시 변경 보존을 검사하며, ChatGPT 설정과 실행 경로는 기존 회귀 검사로 확인합니다(S15P31A406-541).
 - Install-GSCode-Claude.cmd / Install-GSCode-Codex.cmd: 설치 진입점 원본입니다. 다운로드 ZIP에는 선택한 도구의 파일 하나를 `GSCode-Claude-설치하기.cmd` 또는 `GSCode-Codex-설치하기.cmd`로 이름을 바꿔 담습니다. 포털의 도구·Docker 선택을 manifest로 받아 선택 창 없이 설치합니다.
 - tests/: 사용자 레지스트리·Codex 인증을 바꾸지 않는 자동 검증. 테스트 임시 폴더를 출력하고 보존합니다.
 - windows/Call-Mcp.ps1: 대화에 GSCode 도구가 노출되지 않을 때 ChatGPT 앱에 포함된 엔진의 app-server로 같은 OAuth·MCP를 호출합니다. 독립 CLI를 찾거나 설치하지 않습니다. `powershell -NoProfile -File tools/start-launcher/tests/mcp_tool_test.ps1`로 격리 JSON-RPC·입력 경계·서버 주소 일치·생성 승인 전 차단·오류 출력 비노출을 검증합니다.

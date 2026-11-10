@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { getSession } from '@/auth/runtime'
 import { roleLabels, type UserRole } from '@/api/roles'
@@ -10,6 +10,8 @@ import { useUnreadNotifications } from './unreadNotifications'
 import AppNavigation from './AppNavigation.vue'
 import { useLnbIconOnly } from './lnbMedia'
 import UserInfoDialog from './UserInfoDialog.vue'
+import OnboardingTour from '@/components/onboarding/OnboardingTour.vue'
+import { beginPageOnboarding, consumeOnboardingRequest } from '@/lib/onboarding'
 
 interface NavItem {
   label: string
@@ -74,6 +76,14 @@ const NAV_GROUPS: NavGroup[] = [
         routeNames: ['inquiry-list', 'inquiry-new', 'inquiry-detail'],
         roles: ALL_ROLES,
       },
+      // GUIDE-01 가이드(S15P31A406-39). 사용 매뉴얼을 할 일 단위로 나눈 가이드입니다.
+      {
+        label: '가이드',
+        to: '/guide',
+        icon: 'file-06',
+        routeNames: ['guide', 'guide-article'],
+        roles: ALL_ROLES,
+      },
     ],
   },
   {
@@ -113,6 +123,24 @@ function itemId(item: NavItem): string {
 }
 const { info, loggingOut, error } = session
 const userInfoOpen = ref(false)
+const onboardingOpen = ref(false)
+watch(
+  [() => info.value?.memberId, () => route.name],
+  async ([memberId, pageName], _, onCleanup) => {
+    onboardingOpen.value = false
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    // 이전 화면의 안내를 정리한 뒤 새 페이지의 안내를 엽니다.
+    await nextTick()
+    if (!current || !memberId || typeof pageName !== 'string') return
+    consumeOnboardingRequest(memberId)
+    const started = await beginPageOnboarding(memberId, pageName, () => current)
+    if (current && started) onboardingOpen.value = true
+  },
+  { immediate: true },
+)
 const navigation = computed(() =>
   NAV_GROUPS.map((group) => ({
     ...group,
@@ -190,6 +218,17 @@ function isActive(item: NavItem): boolean {
         <span class="app-gnb__service">GS칼텍스 개발 플랫폼</span>
       </RouterLink>
       <div class="app-gnb__end">
+        <x-button
+          id="app-gnb-help"
+          shape="borderless"
+          class="app-gnb__item"
+          aria-label="시작 안내"
+          aria-haspopup="dialog"
+          @click="onboardingOpen = true"
+        >
+          <x-icon icon="help-circle" size="sm-md" />
+        </x-button>
+        <x-tooltip target-id="app-gnb-help" content="시작 안내" direction="bottom-end" />
         <!-- 버튼 이름은 aria-label과, 마우스를 올리거나 포커스하면 아래에 뜨는 팝오버(x-tooltip)로 알립니다(S15P31A406-497).
              오른쪽 끝에 몰린 버튼이라 팝오버 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다. -->
         <template v-if="opsHome">
@@ -282,6 +321,12 @@ function isActive(item: NavItem): boolean {
       <RouterView />
     </main>
     <UserInfoDialog v-model:open="userInfoOpen" :logging-out="loggingOut" @logout="logout" />
+    <OnboardingTour
+      v-if="info"
+      :key="`${info.memberId}:${String(route.name)}`"
+      v-model:open="onboardingOpen"
+      :member-id="info.memberId"
+    />
   </div>
 </template>
 

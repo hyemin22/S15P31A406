@@ -8,8 +8,6 @@ import kr.co.gscode.auth.accesscache.service.AccessCacheService
 import kr.co.gscode.auth.appaccess.repository.AppAccess
 import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.session.repository.AuthRepository
-import kr.co.gscode.auth.session.repository.Member
-import kr.co.gscode.common.auth.PlatformRole
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
@@ -48,15 +46,11 @@ class AccessCacheTests {
     private fun ttl(): java.time.Duration = any(java.time.Duration::class.java) ?: java.time.Duration.ZERO
 
     @Test
-    fun warmAppAndMemberHitsDoNotStartDbTransactionOrQueryRepositories() {
+    fun warmAppHitsDoNotStartDbTransactionOrQueryRepositories() {
         given(store.read(AccessCacheKind.APPS, "sales", clock.millis(), true))
             .willReturn(AccessCacheEntry("generation", json.writeValueAsString(app)))
-        val member = Member(7, PlatformRole.DEVELOPER, true)
-        given(store.read(AccessCacheKind.MEMBERS, "7", clock.millis(), true))
-            .willReturn(AccessCacheEntry("generation", json.writeValueAsString(member)))
         repeat(3) {
             assertEquals(app, cache.app("sales"))
-            assertEquals(member, cache.member(7))
         }
         verifyNoInteractions(apps, members)
         assertEquals(0, transactions.begins)

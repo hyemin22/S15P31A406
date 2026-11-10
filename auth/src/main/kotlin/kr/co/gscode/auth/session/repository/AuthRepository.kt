@@ -10,6 +10,7 @@ data class Member(
     val role: PlatformRole,
     val active: Boolean,
     val department: String? = null,
+    val newlyRegistered: Boolean = false,
 )
 
 @Repository
@@ -32,22 +33,31 @@ class AuthRepository(
     ): Member {
         // 외부 IdP의 역할 속성을 신뢰하지 않고 최초 사용자는 현업자로 등록합니다.
         // 재로그인은 검증된 프로필만 갱신하고 회원 ID·역할·활성 상태는 유지합니다.
-        jdbc.update(
-            """INSERT INTO member (sso_subject, name, email, employee_no, department, role, status)
+        val inserted =
+            jdbc
+                .query(
+                    """INSERT INTO member (sso_subject, name, email, employee_no, department, role, status)
                 VALUES (?, ?, ?, ?, ?, 'DEVELOPER', 'ACTIVE')
-                ON CONFLICT (sso_subject) DO UPDATE SET
-                    name = EXCLUDED.name, email = EXCLUDED.email,
-                    employee_no = EXCLUDED.employee_no, department = EXCLUDED.department""",
-            subject,
-            name,
-            email,
-            employeeNo,
-            department,
-        )
+                ON CONFLICT (sso_subject) DO NOTHING
+                RETURNING member_id, role, status, department""",
+                    { rs, _ -> member(rs).copy(newlyRegistered = true) },
+                    subject,
+                    name,
+                    email,
+                    employeeNo,
+                    department,
+                ).singleOrNull()
+        if (inserted != null) return inserted
+        // 별도 조회로 신규 여부를 추정하지 않습니다. 고유 제약을 통과한 INSERT 한 건만 신규입니다.
         return jdbc
             .query(
-                "SELECT member_id, role, status, department FROM member WHERE sso_subject = ?",
+                """UPDATE member SET name = ?, email = ?, employee_no = ?, department = ?
+                   WHERE sso_subject = ? RETURNING member_id, role, status, department""",
                 { rs, _ -> member(rs) },
+                name,
+                email,
+                employeeNo,
+                department,
                 subject,
             ).single()
     }

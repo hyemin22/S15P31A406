@@ -90,11 +90,16 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageHeader title="배포 승인" />
+  <PageHeader title="배포 승인" data-onboarding="approvals" />
 
   <p v-if="loadError" role="alert" class="approval-list__error">{{ loadError }}</p>
 
-  <x-tab-box :current-tab="tab" label="승인 요청" @update:current-tab="selectTab">
+  <x-tab-box
+    data-onboarding="approval-tabs"
+    :current-tab="tab"
+    label="승인 요청"
+    @update:current-tab="selectTab"
+  >
     <x-tab value="pending">
       <template #label>
         대기
@@ -136,12 +141,7 @@ onMounted(async () => {
           </template>
           <template #header-action><span class="sr-only">작업</span></template>
           <template #cell-action="{ row }">
-            <x-button
-              color="primary"
-              size="small"
-              text="검토"
-              :to="reviewLink(row)"
-            />
+            <x-button color="primary" size="small" text="검토" :to="reviewLink(row)" />
           </template>
         </x-table>
       </x-page-contents>

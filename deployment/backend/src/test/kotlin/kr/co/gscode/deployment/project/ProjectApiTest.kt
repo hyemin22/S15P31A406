@@ -201,11 +201,30 @@ class ProjectApiTest(
     }
 
     @Test
-    fun `이름이나 도메인이 폐기되지 않은 앱과 겹치면 409로 응답한다`() {
+    fun `이름이 겹치면 번호를 붙이고 도메인 중복은 409로 응답한다`() {
         createProject(body()).andExpect { status { isCreated() } }
 
-        createProject(body(domain = "other-domain")).andExpect { error(409, "ERR-PROJ-02") }
+        createProject(body(domain = "other-domain")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.name") { value("유류 재고 대시보드-2") }
+            jsonPath("$.data.domain") { value("other-domain") }
+        }
+        createProject(body(domain = "third-domain")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.name") { value("유류 재고 대시보드-3") }
+        }
+        assertEquals("유류 재고 대시보드-3", gitLab.forkRequests.last().description)
         createProject(body(name = "다른 이름")).andExpect { error(409, "ERR-PROJ-04") }
+    }
+
+    @Test
+    fun `100자 이름의 중복도 접미사를 포함해 100자 안에서 생성한다`() {
+        val name = "가".repeat(100)
+        createProject(body(name = name)).andExpect { status { isCreated() } }
+        createProject(body(name = name, domain = "numbered-name")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.name") { value(name.take(98) + "-2") }
+        }
     }
 
     @Test
@@ -220,19 +239,22 @@ class ProjectApiTest(
     }
 
     @Test
-    fun `운영 관리가 비활성화해 복구할 수 있는 앱의 이름과 도메인은 최종 정리 전까지 쓸 수 없다`() {
+    fun `복구 가능한 앱의 이름은 예약하고 새 이름에 번호를 붙인다`() {
         createProject(body()).andExpect { status { isCreated() } }
         entityManager.flush()
         gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
         jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'DISPOSED' FROM app")
 
-        createProject(body(domain = "other-domain")).andExpect { error(409, "ERR-PROJ-02") }
+        createProject(body(domain = "other-domain")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.name") { value("유류 재고 대시보드-2") }
+        }
         createProject(body(name = "다른 이름")).andExpect { error(409, "ERR-PROJ-04") }
         checkDomain("oil-stock").andExpect { jsonPath("$.data.reason") { value("DUPLICATED") } }
 
         // 백업 삭제일에 실행 자원까지 지우면(최종 정리) 다시 쓸 수 있습니다.
-        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'PURGED' FROM app")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'PURGED' FROM app WHERE status = 'DISPOSED'")
         createProject(body()).andExpect { status { isCreated() } }
     }
 

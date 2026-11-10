@@ -17,8 +17,8 @@ function Assert-GSCodeAppSettingsPath([string]$Path) {
 function Read-GSCodeAppSettingsJson([string]$Path) {
   Assert-GSCodeAppSettingsPath $Path
   if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{} }
-  try { $value = [IO.File]::ReadAllText($Path) | ConvertFrom-Json } catch { throw 'GSSETUP: AI 설정 JSON을 읽지 못했습니다. 기존 파일의 형식과 접근 권한을 확인해 주세요.' }
-  if ($value -isnot [pscustomobject]) { throw 'GSSETUP: AI 설정은 JSON 객체여야 합니다. 기존 파일은 유지했습니다.' }
+  try { $value = ConvertFrom-GSCodeSetupJson ([IO.File]::ReadAllText($Path)) } catch { throw 'GSSETUP: AI 설정 JSON을 읽지 못했습니다. 기존 파일의 형식과 접근 권한을 확인해 주세요.' }
+  if ($value -isnot [Collections.IDictionary]) { throw 'GSSETUP: AI 설정은 JSON 객체여야 합니다. 기존 파일은 유지했습니다.' }
   return $value
 }
 

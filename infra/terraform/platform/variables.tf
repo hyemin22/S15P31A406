@@ -44,13 +44,31 @@ variable "kubernetes_version" {
 variable "cluster_endpoint_public_access_cidrs" {
   description = "EKS API 엔드포인트에 접근할 수 있는 CIDR. 팀원 출구 IP로 좁힙니다. (배포는 클러스터 안의 Argo CD가 하므로 Jenkins는 필요 없습니다)"
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  # 기본값을 두지 않습니다. tfvars가 빠진 채 apply해도 EKS API가 인터넷 전체에 열리지 않게 합니다(S15P31A406-560, 보안 점검 V6-TOOLS-02).
+
+  validation {
+    condition = length(var.cluster_endpoint_public_access_cidrs) > 0 && alltrue([
+      for cidr in var.cluster_endpoint_public_access_cidrs : can(cidrhost(cidr, 0)) && !endswith(cidr, "/0")
+    ])
+    error_message = "cluster_endpoint_public_access_cidrs에는 팀 출구 IP(예: 203.0.113.10/32)를 넣습니다. 비워 두거나 0.0.0.0/0처럼 전체를 여는 대역은 쓸 수 없습니다."
+  }
 }
 
 variable "cluster_admin_principal_arns" {
   description = "클러스터 관리자 권한을 줄 IAM 사용자·역할 ARN (개발자용 계정)"
   type        = list(string)
   default     = []
+}
+
+variable "node_azs" {
+  description = "워커 노드를 둘 가용 영역 (azs 중 일부). RDS·NAT가 있는 AZ에 모아 AZ 사이 전송 요금을 줄입니다"
+  type        = list(string)
+  default     = ["us-east-2a"]
+
+  validation {
+    condition     = length(var.node_azs) > 0 && alltrue([for az in var.node_azs : contains(var.azs, az)])
+    error_message = "node_azs는 비어 있지 않아야 하고 azs에 있는 가용 영역이어야 합니다."
+  }
 }
 
 variable "node_instance_type" {

@@ -223,8 +223,8 @@ async function download() {
           @click="download"
         />
         <p v-if="downloadedFile" role="status" class="hp-fs--sm">
-          <strong>{{ downloadedFile }}</strong> 다운로드를 요청했어요. 브라우저에서 다운로드가
-          완료되면 파일을 실행해 설치한 뒤 아래에서 설치 여부를 확인해 주세요.
+          다운로드가 완료되면 GSCode 설치 파일을 실행해 주세요. 설치를 마친 뒤 아래에서 설치 여부를
+          확인해 주세요.
         </p>
         <p v-else class="x-fc--secondary hp-fs--sm">
           Windows용 설치 파일을 실행하고 안내에 따라 진행해 주세요. 이미 설치했다면 아래에서 확인해

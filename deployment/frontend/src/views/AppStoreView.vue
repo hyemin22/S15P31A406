@@ -104,14 +104,19 @@ onMounted(() => load())
 
 <template>
   <div class="app-store">
-    <PageHeader title="앱 스토어">
+    <PageHeader title="앱 스토어" data-onboarding="store">
       <template #description>
         <p class="x-fc--secondary hp-fs--sm">사내에 공개된 앱을 찾아 바로 쓸 수 있습니다.</p>
       </template>
     </PageHeader>
 
     <x-page-contents gap="medium">
-      <form class="app-store__search" role="search" @submit.prevent="search">
+      <form
+        class="app-store__search"
+        data-onboarding="store-search"
+        role="search"
+        @submit.prevent="search"
+      >
         <x-search-field
           v-model="keywordInput"
           aria-label="앱 검색"
@@ -148,6 +153,7 @@ onMounted(() => load())
     <div
       v-else-if="loaded"
       class="app-store__results"
+      data-onboarding="store-results"
       :class="{ 'app-store__results--loading': loading }"
       :aria-busy="loading"
     >

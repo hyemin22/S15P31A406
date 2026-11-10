@@ -21,6 +21,7 @@ import java.time.OffsetDateTime
 /** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
 data class ProjectDetailResponse(
     val projectId: Long,
+    @field:Schema(description = "확정된 앱 이름입니다. 등록할 때 중복이면 -2, -3 같은 번호가 붙을 수 있습니다.")
     val name: String,
     val domain: String,
     val type: AppType,

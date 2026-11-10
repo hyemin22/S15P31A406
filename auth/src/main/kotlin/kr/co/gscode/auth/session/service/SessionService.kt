@@ -27,11 +27,13 @@ data class BrowserLoginGrant(
     val browserToken: String,
     val expiresAt: Instant,
     val refresh: RefreshGrant? = null,
+    val newMemberId: Long? = null,
 )
 
 data class BrowserAccessGrant(
     val accessToken: String,
     val expiresIn: Long,
+    val newMemberId: Long? = null,
 )
 
 data class TokenPair(
@@ -85,8 +87,8 @@ class SessionService(
             }
             sessions.revoke(previous.sessionId)
         }
-        val grant = createGrant(member.id)
-        return BrowserLoginGrant(requireNotNull(grant.browserToken), grant.expiresAt, grant)
+        val grant = createGrant(member.id, member.newlyRegistered)
+        return BrowserLoginGrant(requireNotNull(grant.browserToken), grant.expiresAt, grant, member.id.takeIf { member.newlyRegistered })
     }
 
     private fun provisionMember(
@@ -103,12 +105,15 @@ class SessionService(
         return member
     }
 
-    private fun createGrant(memberId: Long): RefreshGrant {
+    private fun createGrant(
+        memberId: Long,
+        newlyRegistered: Boolean = false,
+    ): RefreshGrant {
         val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
         val expiresAt = now.plus(properties.sessionTimeToLive)
         val session = LoginSession(UUID.randomUUID(), memberId, expiresAt, 1, sessions.currentEpoch(memberId, expiresAt))
         val grant = RefreshGrant(refreshTokens.issue(session, 1), session.expiresAt)
-        sessions.create(session)
+        sessions.create(session, newlyRegistered)
         return grant.copy(browserToken = browsers.create(session, appAccess.authHost))
     }
 
@@ -140,13 +145,17 @@ class SessionService(
         return TokenPair(access.tokenValue, remaining, next)
     }
 
-    fun browserAccess(rawToken: String?): BrowserAccessGrant {
+    fun browserAccess(
+        rawToken: String?,
+        includeOnboarding: Boolean = false,
+    ): BrowserAccessGrant {
         val identity = browsers.find(rawToken, appAccess.authHost) ?: invalid()
         val member = activeMember(identity.sessionId, identity.memberId) ?: invalid()
         val access = tokens.issue(member.id, setOf(member.role), identity.sessionId, identity.expiresAt)
         val remaining = requireNotNull(access.expiresAt).epochSecond - clock.instant().epochSecond
         if (remaining <= 0) invalid()
-        return BrowserAccessGrant(access.tokenValue, remaining)
+        val newMemberId = member.id.takeIf { includeOnboarding && sessions.consumeOnboarding(identity.sessionId, member.id) }
+        return BrowserAccessGrant(access.tokenValue, remaining, newMemberId)
     }
 
     fun logoutBrowser(rawToken: String?) = logoutBrowser(rawToken, appAccess.authHost)
@@ -171,6 +180,10 @@ class SessionService(
         memberId: Long,
     ): Boolean = activeMember(sessionId, memberId) != null
 
+    /**
+     * 로그인 세션이 살아 있는 회원을 DB의 현재 역할·활성 여부·부서로 돌려줍니다.
+     * 플랫폼 JWT 발급과 앱 접근 판정이 이 값을 쓰므로 Redis 권한 캐시를 거치지 않습니다(S15P31A406-548).
+     */
     fun activeMember(
         sessionId: UUID,
         memberId: Long,
@@ -178,7 +191,7 @@ class SessionService(
         val session = sessions.session(sessionId) ?: return null
         if (session.memberId != memberId || !session.expiresAt.isAfter(clock.instant())) return null
         if (!sessions.isCurrent(session)) return null
-        return cache.member(memberId)?.takeIf { it.id == memberId && it.active }
+        return repository.member(memberId)?.takeIf { it.id == memberId && it.active }
     }
 
     /** 역할 변경 같은 쓰기 작업은 캐시를 사용하지 않고 현재 DB 권한을 확인합니다. */

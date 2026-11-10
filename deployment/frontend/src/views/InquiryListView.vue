@@ -199,7 +199,7 @@ function openDetail(row: Pick<InquirySummary, 'inquiryId'>) {
 </script>
 
 <template>
-  <PageHeader title="문의">
+  <PageHeader title="문의" data-onboarding="inquiries">
     <template #description>
       <p class="inquiries__caption">
         AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다. 비슷한 문의와 답이 있는지
@@ -208,7 +208,14 @@ function openDetail(row: Pick<InquirySummary, 'inquiryId'>) {
     </template>
   </PageHeader>
 
-  <x-filter-box class="inquiries__filters" :cols="4" search-text="검색" hide-reset @search="search">
+  <x-filter-box
+    class="inquiries__filters"
+    data-onboarding="inquiry-filters"
+    :cols="4"
+    search-text="검색"
+    hide-reset
+    @search="search"
+  >
     <template #actions>
       <x-icon-button shape="border" icon="refresh-cw-01" label="초기화" @click="resetFilter" />
     </template>
@@ -247,7 +254,13 @@ function openDetail(row: Pick<InquirySummary, 'inquiryId'>) {
     <p v-if="error" role="alert" class="inquiries__error">{{ error }}</p>
 
     <x-action-bar :total="loaded ? totalCount : undefined">
-      <x-button color="primary" icon="edit-05" text="문의 쓰기" :to="{ name: 'inquiry-new' }" />
+      <x-button
+        data-onboarding="inquiry-create"
+        color="primary"
+        icon="edit-05"
+        text="문의 쓰기"
+        :to="{ name: 'inquiry-new' }"
+      />
     </x-action-bar>
     <span v-if="!loaded" role="status" class="sr-only">문의를 불러오는 중</span>
     <x-table

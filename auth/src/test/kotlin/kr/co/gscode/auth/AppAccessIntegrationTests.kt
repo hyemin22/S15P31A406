@@ -440,6 +440,33 @@ class AppAccessIntegrationTests {
         appCookie(other)
     }
 
+    /** Redis 권한 캐시의 회원 역할이 바뀌어 있어도 플랫폼 JWT와 앱 접근은 DB의 현재 역할을 따릅니다(V4-EDGE-01, S15P31A406-548). */
+    @Test
+    fun alteredMemberRoleInAccessCacheDoesNotChangeIssuedRoleOrAppAccess() {
+        val other = login("other")
+        val otherId = requireNotNull(jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'other'", Long::class.java))
+        val kind = kr.co.gscode.auth.accesscache.repository.AccessCacheKind.MEMBERS
+        val generation = cacheStore.read(kind, otherId.toString(), System.currentTimeMillis()).generation
+        redis.opsForHash<String, String>().putAll(
+            "auth:{access-cache}:members:data:v2:$otherId",
+            mapOf("generation" to generation, "value" to """{"id":$otherId,"role":"ADMIN","active":true}"""),
+        )
+
+        val token = sessions.browserAccess(other.browserToken).accessToken
+        assertEquals(
+            setOf(kr.co.gscode.common.auth.PlatformRole.DEVELOPER),
+            PlatformPrincipal.from(decoder.decode(token)).roles,
+        )
+        // 확인용 주소는 담당자·심사자·관리자만 엽니다. DB 역할이 DEVELOPER이면 캐시가 ADMIN이어도 403입니다.
+        val start = mvc.get("/_gscode/auth/start") { header("Host", host) }.andReturn().response
+        val location = URI(assertNotNull(start.redirectedUrl))
+        mvc
+            .get(location.rawPath + "?" + location.rawQuery) {
+                header("Host", "auth.gscode.co.kr")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(other.browserToken)))
+            }.andExpect { status { isForbidden() } }
+    }
+
     @Test
     fun publicAddressFollowsTheAccessScopeOfTheLatestApprovedPublishRequest() {
         val publicHost = "sales.gscode.co.kr"
@@ -788,9 +815,11 @@ class AppAccessIntegrationTests {
 
     @Autowired lateinit var transactionManager: org.springframework.transaction.PlatformTransactionManager
 
+    /** 앱 정보는 Redis 캐시를 쓰고, 권한을 만드는 회원 역할은 요청마다 DB에서 읽습니다(S15P31A406-548). */
     @Test
-    fun repeatedAuthorizedRequestsUseRedisWithoutAnyAppOrMemberSelect() {
+    fun repeatedAuthorizedRequestsUseRedisForAppAndDatabaseForMemberRole() {
         val cookie = appCookie(owner)
+        val ownerId = requireNotNull(jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'owner'", Long::class.java))
         org.mockito.Mockito.clearInvocations(appQueries, memberQueries)
         repeat(5) {
             mvc
@@ -799,7 +828,10 @@ class AppAccessIntegrationTests {
                     cookie(cookie)
                 }.andExpect { status { isOk() } }
         }
-        org.mockito.Mockito.verifyNoInteractions(appQueries, memberQueries)
+        org.mockito.Mockito.verifyNoInteractions(appQueries)
+        org.mockito.Mockito
+            .verify(memberQueries, org.mockito.Mockito.times(5))
+            .member(ownerId)
         cache.invalidateApps()
         mvc
             .get("/internal/v1/app-access/check/") {
@@ -809,7 +841,6 @@ class AppAccessIntegrationTests {
         org.mockito.Mockito
             .verify(appQueries, org.mockito.Mockito.times(1))
             .find("sales")
-        org.mockito.Mockito.verifyNoInteractions(memberQueries)
     }
 
     @Test

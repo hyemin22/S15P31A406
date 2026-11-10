@@ -106,6 +106,7 @@ class ProjectController(
         apiId = "PROJ-04",
         description =
             "새 프로젝트를 등록하고 표준 템플릿으로 GitLab 저장소를 만든 뒤 요청자를 회사 메일로 Developer 초대합니다. " +
+                "이름이 겹치면 -2, -3 순서로 사용 가능한 번호를 붙이며 응답 name이 확정 이름입니다. " +
                 "type은 템플릿이 정하므로 생략해도 됩니다(frontend → STATIC_WEBSITE, fullstack → FE_BE). " +
                 "다른 짝이나 FE_ONLY·FE_BE_DB를 보내면 거절됩니다. 사용자의 동의를 받은 뒤에만 부릅니다.",
     )

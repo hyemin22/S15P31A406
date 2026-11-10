@@ -21,6 +21,8 @@ import NotificationView from '@/views/NotificationView.vue'
 import InquiryListView from '@/views/InquiryListView.vue'
 import InquiryNewView from '@/views/InquiryNewView.vue'
 import InquiryDetailView from '@/views/InquiryDetailView.vue'
+import GuideHomeView from '@/views/GuideHomeView.vue'
+import GuideArticleView from '@/views/GuideArticleView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 import { trackPageTitle } from './title'
@@ -217,6 +219,15 @@ const router = createRouter({
           component: InquiryNewView,
           meta: { title: '문의 고치기' },
           props: (route) => ({ inquiryId: Number(route.params.inquiryId) }),
+        },
+        // GUIDE-01 가이드(S15P31A406-39). 사용 매뉴얼을 할 일 단위로 나눈 가이드입니다. 로그인한 사용자는 모두 봅니다.
+        { path: 'guide', name: 'guide', component: GuideHomeView, meta: { title: '가이드' } },
+        {
+          path: 'guide/:slug([a-z0-9-]+)',
+          name: 'guide-article',
+          component: GuideArticleView,
+          meta: { title: '가이드' },
+          props: (route) => ({ slug: String(route.params.slug) }),
         },
       ],
     },

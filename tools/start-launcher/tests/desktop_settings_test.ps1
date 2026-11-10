@@ -148,6 +148,45 @@ url = 'https://other.example.org/mcp'
     Set-GSCodeClaudeAppSettings $root $url
     Equal ([IO.File]::ReadAllText($claudeSettings)) $before
   }
+  Check 'Claude case-distinct project paths survive preparation, connection changes and rollback' {
+    $savedConfig=[IO.File]::ReadAllText($claudeConfig)
+    $savedSettings=[IO.File]::ReadAllText($claudeSettings)
+    try {
+      $original='{"projects":{"C:/Example/Work":{"trusted":true,"items":[]},"c:/Example/Work":{"trusted":false,"items":[null]}},"oauthAccount":{"fixture":"preserve"},"Count":9007199254740993,"mcpServers":{"other":{"type":"http","url":"https://other.example.org/mcp"}}}'
+      [IO.File]::WriteAllText($claudeConfig,$original,$utf8)
+      Set-GSCodeClaudeAppSettings $root $url
+      $parsed=ConvertFrom-GSCodeSetupJson ([IO.File]::ReadAllText($claudeConfig))
+      Equal $parsed['projects'].get_Count() 2
+      Equal $parsed['projects']['C:/Example/Work']['trusted'] $true
+      Equal $parsed['projects']['c:/Example/Work']['trusted'] $false
+      Equal $parsed['projects']['C:/Example/Work']['items'].Length 0
+      Equal $parsed['projects']['c:/Example/Work']['items'].Length 1
+      Equal $parsed['Count'] 9007199254740993
+      Equal $parsed['oauthAccount']['fixture'] 'preserve'
+      Write-GSCodeJson (Join-Path $root 'bundle.json') @{ version='fixture'; portalUrl='https://portal.example.org'; mcpUrl=$url; gitlabUrl='https://git.example.org' }
+      Equal (Get-GSCodeSetupConnection $root $root 'claude').changes.Count 0
+      $next='https://next.example.org/mcp'
+      Write-GSCodeJson (Join-Path $root 'bundle.json') @{ version='fixture'; portalUrl='https://portal.example.org'; mcpUrl=$next; gitlabUrl='https://git.example.org' }
+      $transaction=Join-Path $fixture 'case-sensitive-transaction'
+      Start-GSCodeSetupConnection $root $root 'claude' $transaction -AllowConnectionChange
+      Set-GSCodeSetupConnection $root 'claude' $transaction
+      Set-GSCodeClaudeAppSettings $root $next
+      Save-GSCodeSetupCheckpoint $transaction 'claude'
+      $parsed=ConvertFrom-GSCodeSetupJson ([IO.File]::ReadAllText($claudeConfig))
+      $parsed['projects']['c:/Example/Work']['userEdit']='preserve concurrent edit'
+      Write-GSCodeJson $claudeConfig $parsed
+      Restore-GSCodeSetupConnection $transaction
+      $restored=ConvertFrom-GSCodeSetupJson ([IO.File]::ReadAllText($claudeConfig))
+      Equal $restored['projects'].get_Count() 2
+      Equal $restored['projects']['C:/Example/Work']['trusted'] $true
+      Equal $restored['projects']['c:/Example/Work']['userEdit'] 'preserve concurrent edit'
+      Equal $restored['mcpServers']['gscode-start-claude']['url'] $url
+      Equal $restored['mcpServers']['other']['url'] 'https://other.example.org/mcp'
+    } finally {
+      [IO.File]::WriteAllText($claudeConfig,$savedConfig,$utf8)
+      [IO.File]::WriteAllText($claudeSettings,$savedSettings,$utf8)
+    }
+  }
   Check 'invalid Claude settings fail before modifying the MCP file' {
     $before=[IO.File]::ReadAllText($claudeConfig)
     $saved=[IO.File]::ReadAllText($claudeSettings)

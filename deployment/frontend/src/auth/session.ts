@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { clearOnboardingRequest, requestNewMemberOnboarding } from '@/lib/onboarding'
 
 const AUTH_CONFIGURATION_ERROR =
   '인증 서버 연결 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'
@@ -61,6 +62,7 @@ export function createSession(baseUrl: string) {
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('gscode-auth')
 
   function clear() {
+    clearOnboardingRequest()
     epoch += 1
     clearTimeout(timer)
     accessToken = null
@@ -197,6 +199,9 @@ export function createSession(baseUrl: string) {
       )
         throw new Error('본인 정보 응답을 확인할 수 없습니다.')
       if (disposed || startedAt !== epoch) return
+      if (String(body.data.newMemberId) === nextInfo.memberId) {
+        requestNewMemberOnboarding(nextInfo.memberId)
+      }
       accessToken = body.data.accessToken
       info.value = {
         ...nextInfo,

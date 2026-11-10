@@ -220,18 +220,24 @@ export interface ServiceMetrics {
 /** 오류 로그의 출처 */
 export type ErrorLogSource = 'FE' | 'BE'
 
-/** OPS-04 오류. 건수와 로그 중 한쪽만 실패하면 실패한 쪽을 비우고 warnings로 알립니다. */
+/** OPS-04 오류. 5xx 건수·오류 로그 건수·오류 로그 중 일부만 실패하면 실패한 쪽을 비우고 warnings로 알립니다. */
 export interface ServiceErrors {
   env: Env
   range: MetricsRange
   /** 기간 안의 5xx 건수. 백엔드가 없는 앱이거나 건수 조회가 실패하면 null */
   total5xx: number | null
-  /** 점 간격마다의 5xx 건수(오래된 순). 백엔드가 없는 앱이거나 건수 조회가 실패하면 빈 목록 */
-  points: { at: string; count: number }[]
+  /** 기간 안의 상태 코드별 5xx 건수(0건인 코드는 빠짐). total5xx가 null이면 null */
+  total5xxByStatus: Record<string, number> | null
+  /** 점 간격마다의 5xx 건수와 상태 코드별 건수(오래된 순). 백엔드가 없는 앱이거나 건수 조회가 실패하면 빈 목록 */
+  points: { at: string; count: number; byStatus: Record<string, number> }[]
+  /** 기간 안의 오류 로그(ERROR) 건수. 건수 조회가 실패하면 null */
+  totalErrorLogs: number | null
+  /** 점 간격마다의 오류 로그 건수(points와 같은 시각). 건수 조회가 실패하면 빈 목록 */
+  errorLogPoints: { at: string; count: number }[]
   /** 최근 오류 로그(최신순 최대 50건) */
   recentErrors: { at: string; source: ErrorLogSource; message: string }[]
-  /** 실패한 쪽(5xx 건수·오류 로그)과 안내 */
-  warnings: { source: 'COUNTS' | 'LOGS'; message: string }[]
+  /** 실패한 쪽(5xx 건수·오류 로그 건수·오류 로그)과 안내 */
+  warnings: { source: 'COUNTS' | 'LOG_COUNTS' | 'LOGS'; message: string }[]
 }
 
 /** 활용도 조회 범위. 오늘(KST)을 포함한 일수입니다. */
@@ -275,7 +281,7 @@ export async function getServiceMetrics(
   return body.data
 }
 
-/** OPS-04 오류(5xx 건수 추이와 최근 오류 로그) */
+/** OPS-04 오류(5xx 건수 추이, 오류 로그 건수 추이, 최근 오류 로그) */
 export async function getServiceErrors(
   projectId: number,
   env: Env,

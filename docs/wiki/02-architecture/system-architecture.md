@@ -329,6 +329,7 @@ flowchart LR
 - 반대로 운영 관리 주소(`admin.gscode.co.kr`)의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`·`/api/v1/admin/templates`(운영 관리의 앱 관리·데이터 소스·템플릿 관리 화면, PROJ-11·DS-01~05·TMPL-04·05)는 배포 플랫폼 백엔드로 보냅니다. 같은 출처라 CORS 없이 운영 관리의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 운영 관리 백엔드로 갑니다(S15P31A406-306).
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
+- EKS 워커 노드(platform·service 노드 그룹)는 RDS·NAT와 같은 us-east-2a의 사설 서브넷에만 둡니다(Terraform `node_azs`, S15P31A406-545). 노드가 다른 AZ에 있으면 요청마다 AZ 사이 전송 요금이 붙습니다. RDS·NAT가 이미 2a 하나에만 있어 2a 장애 때는 노드 위치와 상관없이 서비스가 멈춥니다. ALB와 EKS 제어 평면은 AWS 요구사항대로 두 AZ를 씁니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
 - 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.

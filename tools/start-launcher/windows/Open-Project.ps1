@@ -3,7 +3,9 @@
   [Parameter(Mandatory = $true)][string]$CloneUrl,
   [string]$PlanPath,
   [ValidateSet('codex', 'claude')][string]$Client = 'codex',
-  [string]$ProjectName
+  [string]$ProjectName,
+  [switch]$PrepareOnly,
+  [string]$WorkspaceRoot
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1') -Force
@@ -15,7 +17,12 @@ if ((-not $PlanPath -or -not $ProjectName) -and (Test-Path -LiteralPath $handoff
   if (-not $PlanPath) { $PlanPath = [string]$handoff.planPath }
   if (-not $ProjectName -and $handoff.PSObject.Properties['projectName']) { $ProjectName = [string]$handoff.projectName }
 }
-$repository = Initialize-GSCodeRepository $root $ProjectId $CloneUrl $PlanPath $ProjectName
+if ($WorkspaceRoot -and -not $PrepareOnly) { throw '현재 작업 폴더 지정은 저장소 준비 모드에서만 사용할 수 있습니다.' }
+$repository = Initialize-GSCodeRepository $root $ProjectId $CloneUrl $PlanPath $ProjectName $WorkspaceRoot
+if ($PrepareOnly) {
+  [pscustomobject]@{ path = $repository.workspace; planPath = $repository.planPath; opened = $false; prepared = $true } | ConvertTo-Json -Compress
+  return
+}
 $planInfo = if ($repository.planPath) { '기획서는 ' + [IO.Path]::GetFileName($repository.planPath) + '에 있어.' } else { '기획서가 있으면 읽고, 없으면 현재 앱과 요청 범위를 먼저 확인해줘.' }
 $session = [pscustomobject]@{
   client = $Client

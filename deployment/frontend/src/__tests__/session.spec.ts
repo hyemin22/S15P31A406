@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSession } from '@/auth/session'
+import { beginPageOnboarding, readOnboardingStatus } from '@/lib/onboarding'
 
 const sessions: ReturnType<typeof createSession>[] = []
 const fetchMock = vi.fn<typeof fetch>()
@@ -71,6 +72,55 @@ afterEach(() => {
 })
 
 describe('SSO session', () => {
+  it('앱에서 먼저 가입해 콜백 쿼리가 없어도 인증 복원의 신규 신호로 안내를 등록한다', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { accessToken: token(), newMemberId: 42 },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(profile())
+    const value = session()
+    await value.restore()
+    expect(value.info.value?.memberId).toBe('42')
+    expect(localStorage.getItem('gscode:onboarding:42:registered')).toBe('1')
+    expect(readOnboardingStatus('42')).toBe('pending')
+    expect(await beginPageOnboarding('42', 'app-store')).toBe(true)
+    expect(await beginPageOnboarding('42', 'app-store')).toBe(false)
+  })
+
+  it('본인과 다른 신규 회원 신호나 검증되지 않은 프로필로 안내를 등록하지 않는다', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { accessToken: token(), newMemberId: 99 },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(profile())
+    const value = session()
+    await value.restore()
+    expect(localStorage.length).toBe(0)
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { accessToken: token(), newMemberId: 42 },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(profile(99))
+    await value.restore()
+    expect(value.info.value).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
   it.each([
     '',
     'not-a-url',
@@ -161,7 +211,9 @@ describe('SSO session', () => {
     expect(value.info.value).toBeNull()
     expect(value.notice.value).toContain('안전하게 로그아웃')
     expect(value.loggingOut.value).toBe(false)
-    expect(String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0])).toContain('/api/v1/auth/logout')
+    expect(String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0])).toContain(
+      '/api/v1/auth/logout',
+    )
   })
 
   it('로그아웃 저장소 오류를 성공으로 표시하지 않는다', async () => {

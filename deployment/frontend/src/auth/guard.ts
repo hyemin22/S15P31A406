@@ -6,6 +6,7 @@ import {
   takeAuthorizeContinue,
 } from './authorizeContinue'
 import { opsUrl } from '@/router/movedToOps'
+import { requestNewMemberOnboarding } from '@/lib/onboarding'
 
 // 관리자 전용 화면(사용자 · 역할, 앱 관리, 데이터 소스)은 운영 관리로 옮겨 포털에는 승인 화면의 제한만 남았습니다.
 export function hasRequiredRole(roles: string[], meta: RouteMeta) {
@@ -36,6 +37,10 @@ export async function checkAccess(
     return { name: 'forbidden', replace: true }
   }
   if ((to.name === 'auth' || to.name === 'auth-callback') && session.info.value) {
+    // URL 값은 안내 전용입니다. 인증한 회원과 대조하고, 일반 로그인에서는 기록을 만들지 않습니다.
+    if (to.name === 'auth-callback' && to.query?.newMember === session.info.value.memberId) {
+      requestNewMemberOnboarding(session.info.value.memberId)
+    }
     const next = takeAuthorizeContinue(authBaseUrl, Date.now(), opsBaseUrl)
     if (next) {
       navigate(next)

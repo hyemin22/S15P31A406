@@ -6,8 +6,8 @@ cluster_admin_principal_arns = [
   # "arn:aws:iam::<account-id>:user/<name>",
 ]
 
-# EKS API 접근 허용 CIDR
-# cluster_endpoint_public_access_cidrs = ["<team-egress-ip>/32"]
+# EKS API 접근 허용 CIDR (필수, 기본값 없음). 팀 출구 IP로 바꿉니다. 0.0.0.0/0은 검증에서 막힙니다.
+cluster_endpoint_public_access_cidrs = ["<team-egress-ip>/32"]
 
 # 개발 초기에 재생성이 잦으면 꺼 둘 수 있습니다.
 # db_deletion_protection = false
