@@ -138,6 +138,11 @@ output "sample_data_app_role_arn" {
   value       = aws_iam_role.app_sample_data.arn
 }
 
+output "sample_data_upload_block_policy_arn" {
+  description = "확인용 pod 앱별 공간 업로드 차단 정책. 배포 플랫폼이 한도를 넘은 앱 공간의 업로드 거부로 내용을 바꿉니다. SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN(ADR 0054)."
+  value       = aws_iam_policy.app_sample_data_upload_block.arn
+}
+
 output "sample_data_bucket" {
   description = "개발용 샘플 버킷. athena/·objects/는 관리자가 올리고, apps/는 확인용 pod, exports/는 배포 플랫폼이 씁니다. SAMPLE_DATA_BUCKET(ADR 0054)."
   value       = aws_s3_bucket.sample_data.bucket

@@ -97,6 +97,27 @@ class UploadQuotaTest {
         assertTrue(policy.document.length <= UploadQuota.MAX_LENGTH)
     }
 
+    @Test
+    fun `샘플 앱별 공간이 너무 많아 정책이 상한을 넘으면 앱별 공간 아래 업로드만 막는다`() {
+        val folders = (1..200).map { ObjectStorageLocation(bucket, "apps/app-$it/objects/") }
+        val policy = RecordingPolicy()
+        UploadQuota(
+            { _, _, _, _ -> FolderUsage(2 * GB, 1, 1) },
+            policy,
+            bucket,
+            folderBytes = GB,
+            dailyUploads = 1000,
+            maxFiles = 10_000,
+            folders = { folders },
+            label = "개발용 샘플 앱별 공간",
+            fallbackPrefix = "apps/",
+            jsonMapper = jsonMapper,
+            clock = clock,
+        ).check()
+
+        assertEquals(listOf("arn:aws:s3:::gscode-data-1/apps/*"), resources(policy.document))
+    }
+
     private fun quota(
         measure: (ObjectStorageLocation, Instant) -> FolderUsage,
         policy: UploadBlockPolicy,

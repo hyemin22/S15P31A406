@@ -83,11 +83,22 @@ class DataLakeService(
         val meter = AthenaUsageMeter(workgroups, properties.dailyQuota.toBytes())
     }
 
-    /** 개발용 샘플 구성 요소입니다. [access]는 확인용 ServiceAccount(`dev-rw`)의 연결을 샘플 공용 역할로 고칩니다. */
+    /**
+     * 개발용 샘플 구성 요소입니다. [access]는 확인용 ServiceAccount(`dev-rw`)의 연결을 샘플 공용 역할로 고칩니다.
+     * [uploadUsage]·[uploadBlockPolicy]가 있으면 앱별 공간 업로드 한도([sampleUploads])를 셉니다. 업로드 차단 정책을 설정하지 않으면 둘 다 null입니다.
+     */
     class Sample(
         val bucket: String,
         val glueDatabase: String,
         val access: DataLakeAccess,
+        val uploadUsage: ObjectStorageUsage? = null,
+        val uploadBlockPolicy: UploadBlockPolicy? = null,
+        /** 앱별 공간 하나의 용량(지난 버전 포함) 한도입니다. */
+        val uploadAppQuota: Long = 200L * 1024 * 1024,
+        /** 앱별 공간 하나의 하루(한국 시간) 업로드 수 한도입니다. */
+        val uploadDailyLimit: Long = 500,
+        /** 앱별 공간 하나의 파일 수(지난 버전 포함) 한도입니다. */
+        val uploadMaxFiles: Long = 2_000,
     )
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -112,6 +123,27 @@ class DataLakeService(
                 r.properties.uploadDailyLimit,
                 r.properties.uploadMaxFiles,
                 ::writableFolders,
+            )
+        }
+
+    /**
+     * 개발용 샘플 앱별 공간 업로드 한도입니다(ADR 0054 2절). 쓰기 권한(생성·수정)이 있는 오브젝트 스토리지 데이터 소스를 가진
+     * 개발 중·운영 중인 앱마다 앱별 공간 전체를 셉니다. 샘플 업로드 차단 정책을 설정하지 않으면 null입니다.
+     */
+    val sampleUploads: UploadQuota? =
+        runtime?.sample?.let { sample ->
+            val usage = sample.uploadUsage ?: return@let null
+            val blockPolicy = sample.uploadBlockPolicy ?: return@let null
+            UploadQuota(
+                usage,
+                blockPolicy,
+                sample.bucket,
+                sample.uploadAppQuota,
+                sample.uploadDailyLimit,
+                sample.uploadMaxFiles,
+                { sampleWritableFolders(sample) },
+                label = "개발용 샘플 앱별 공간",
+                fallbackPrefix = SampleDataProperties.APPS_PREFIX,
             )
         }
 
@@ -329,6 +361,16 @@ class DataLakeService(
                 TimeUnit.SECONDS,
             )
         } ?: log.warn("업로드 차단 정책(DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN)이 없어 오브젝트 스토리지 업로드 한도를 세지 않습니다.")
+        if (runtime.sample != null) {
+            sampleUploads?.let { quota ->
+                scheduler.scheduleWithFixedDelay(
+                    { runCatching { quota.check() }.onFailure { log.warn("개발용 샘플 앱별 공간 업로드 한도를 세지 못했습니다.", it) } },
+                    UploadQuota.INTERVAL.toSeconds(),
+                    UploadQuota.INTERVAL.toSeconds(),
+                    TimeUnit.SECONDS,
+                )
+            } ?: log.warn("샘플 업로드 차단 정책(SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN)이 없어 앱별 공간 업로드 한도를 세지 않습니다.")
+        }
         log.info(
             "Athena·오브젝트 스토리지 권한 정리와 사용량 확인을 시작합니다. interval={} dailyQuota={}",
             RECONCILE_INTERVAL,
@@ -455,6 +497,24 @@ class DataLakeService(
         sample: Sample,
     ): AthenaTableName? =
         AthenaTableName.parse(key, runtime.properties.glueDatabase)?.let { AthenaTableName(sample.glueDatabase, it.table) }
+
+    /** 확인용 pod가 쓸 수 있는 앱별 공간입니다. 쓰기 권한(생성·수정)이 있는 오브젝트 스토리지를 가진 개발 중·운영 중인 백엔드 앱마다 하나입니다. */
+    private fun sampleWritableFolders(sample: Sample): List<ObjectStorageLocation> =
+        jdbcTemplate
+            .queryForList(
+                """
+                SELECT DISTINCT ads.app_id
+                  FROM app_data_source ads
+                  JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+                  JOIN app a ON a.app_id = ads.app_id
+                 WHERE a.type = 'FE_BE' AND a.status IN ('DEVELOPING', 'OPERATING')
+                   AND ds.target = 'OBJECT_STORAGE' AND ds.key IS NOT NULL
+                   AND ('CREATE' = ANY (ds.permission) OR 'UPDATE' = ANY (ds.permission))
+                 ORDER BY ads.app_id
+                """.trimIndent(),
+                Long::class.java,
+            ).filterNotNull()
+            .map { ObjectStorageLocation(sample.bucket, SampleDataProperties.appSpacePrefix(it)) }
 
     /** 확인용 pod가 받을 데이터 소스입니다. 개발 중·운영 중인 백엔드 앱의 데이터 소스 전부이고 승인 여부는 보지 않습니다. */
     private fun sampleSources(appId: Long): List<GrantSource> =

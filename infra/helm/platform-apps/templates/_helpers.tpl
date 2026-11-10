@@ -153,6 +153,12 @@ livenessProbe:
 - {name: SAMPLE_DATA_GLUE_DATABASE, value: {{ .glueDatabase | quote }}}
 {{- if and .roleArn $.Values.dataLake.roleArn }}
 - {name: SAMPLE_DATA_ROLE_ARN, value: {{ .roleArn | quote }}}
+{{- with .uploadBlockPolicyArn }}
+- {name: SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN, value: {{ . | quote }}}
+{{- end }}
+- {name: SAMPLE_DATA_UPLOAD_APP_QUOTA, value: {{ .uploadAppQuota | quote }}}
+- {name: SAMPLE_DATA_UPLOAD_DAILY_LIMIT, value: {{ .uploadDailyLimit | toString | quote }}}
+- {name: SAMPLE_DATA_UPLOAD_MAX_FILES, value: {{ .uploadMaxFiles | toString | quote }}}
 {{- end }}
 {{- end }}
 {{- end }}

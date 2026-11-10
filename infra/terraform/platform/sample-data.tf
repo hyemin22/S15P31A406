@@ -8,6 +8,7 @@
 #   이 역할은 회사 데이터 버킷·Glue DB와 app-*.prod-rw를 허용하지 않아, 세션 정책이 잘못돼도 회사 데이터로 넘어가지 않습니다.
 #
 # 비용(budget.md): 샘플 버킷 저장(수 MB~수십 MB)과 확인용 Athena 조회뿐입니다. Athena는 앱 작업 그룹 한도와 월 예산(app-data.tf)을 함께 씁니다.
+# 확인용 pod의 앱별 공간 업로드는 앱마다 용량 200MB·하루 업로드 500건·파일 2,000개를 넘으면 배포 플랫폼이 업로드 차단 정책으로 막고, 7일 뒤 지웁니다.
 
 locals {
   sample_data_glue_database = "gscode_data_sample"
@@ -191,6 +192,31 @@ resource "aws_iam_role_policy" "app_sample_data" {
   policy = data.aws_iam_policy_document.app_sample_data.json
 }
 
+# 앱별 공간 업로드 차단 정책(ADR 0054 2절). 배포 플랫폼이 5분마다 한도를 넘은 앱 공간의 s3:PutObject 거부로 바꿉니다.
+# 처음에는 없는 경로 하나만 거부합니다. 내용은 배포 플랫폼이 관리하므로 Terraform은 바꾸지 않습니다.
+resource "aws_iam_policy" "app_sample_data_upload_block" {
+  name        = "${local.name}-app-sample-data-upload-block"
+  description = "Deny uploads to dev pod app spaces over quota; managed by the deployment platform (ADR 0054)"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "BlockFullUploadFolders"
+      Effect   = "Deny"
+      Action   = "s3:PutObject"
+      Resource = ["${aws_s3_bucket.sample_data.arn}/.gscode-upload-block-none"]
+    }]
+  })
+
+  lifecycle {
+    ignore_changes = [policy]
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "app_sample_data_upload_block" {
+  role       = aws_iam_role.app_sample_data.name
+  policy_arn = aws_iam_policy.app_sample_data_upload_block.arn
+}
+
 # ---------------------------------------------------------------------------
 # 배포 플랫폼(가이드 버킷 역할에 더함): 샘플 역할을 확인용 연결에 넘기고, Glue 샘플 테이블을 읽고, 내려받기 파일을 만듭니다.
 # Pod Identity 연결 고치기(eks:UpdatePodIdentityAssociation)는 app-data.tf의 목적 태그 조건을 그대로 씁니다.
@@ -241,6 +267,25 @@ data "aws_iam_policy_document" "platform_sample_data" {
     sid       = "WriteExports"
     actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.sample_data.arn}/exports/*"]
+  }
+
+  # 앱별 공간 업로드 한도: 앱 공간의 파일 버전을 세고, 샘플 업로드 차단 정책 하나의 내용(버전)만 바꿉니다.
+  statement {
+    sid       = "CountSampleVersions"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.sample_data.arn]
+  }
+
+  statement {
+    sid = "ManageSampleUploadBlockPolicy"
+    actions = [
+      "iam:GetPolicy",
+      "iam:GetPolicyVersion",
+      "iam:ListPolicyVersions",
+      "iam:CreatePolicyVersion",
+      "iam:DeletePolicyVersion",
+    ]
+    resources = [aws_iam_policy.app_sample_data_upload_block.arn]
   }
 }
 

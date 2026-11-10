@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.sampledata
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.util.unit.DataSize
 import java.time.Duration
 
 /**
@@ -33,6 +34,17 @@ data class SampleDataProperties(
     val previewRows: Int = 20,
     /** 한 번에 내려받기 주소를 줄 파일 수입니다. */
     val maxFiles: Int = 20,
+    /**
+     * 샘플 공용 역할에 붙은 업로드 차단 정책 ARN(Terraform 출력 `sample_data_upload_block_policy_arn`)입니다. 비우면 앱별 공간 업로드 한도를 세지 않습니다.
+     * 확인용 pod의 앱별 공간마다 아래 세 한도 중 하나라도 넘으면 그 앱 공간의 업로드를 막습니다(ADR 0054 2절).
+     */
+    val uploadBlockPolicyArn: String = "",
+    /** 앱별 공간 하나의 용량(지난 버전 포함) 한도입니다. */
+    val uploadAppQuota: DataSize = DataSize.ofMegabytes(200),
+    /** 앱별 공간 하나의 하루(한국 시간) 업로드 수 한도입니다. */
+    val uploadDailyLimit: Long = 500,
+    /** 앱별 공간 하나의 파일 수(지난 버전 포함) 한도입니다. 세는 목록 요청을 한 번에 두 번 안쪽으로 묶습니다. */
+    val uploadMaxFiles: Long = 2_000,
 ) {
     val hasBucket: Boolean get() = bucket.isNotBlank()
 
@@ -43,7 +55,10 @@ data class SampleDataProperties(
         /** 공용 PostgreSQL 샘플을 내보낸 CSV를 두는 접두사입니다(1일 뒤 삭제). */
         const val EXPORTS_PREFIX = "exports/"
 
+        /** 앱별 공간들을 두는 접두사입니다. 업로드를 모두 막을 때 이 아래만 막습니다. */
+        const val APPS_PREFIX = "apps/"
+
         /** 확인용 pod가 쓰는 앱별 공간입니다(`apps/app-<앱 ID>/objects/`, 7일 뒤 삭제). */
-        fun appSpacePrefix(appId: Long): String = "apps/app-$appId/$OBJECTS_PREFIX"
+        fun appSpacePrefix(appId: Long): String = "${APPS_PREFIX}app-$appId/$OBJECTS_PREFIX"
     }
 }

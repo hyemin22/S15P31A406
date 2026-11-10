@@ -111,6 +111,17 @@ class DataLakeConfiguration {
                                 jsonMapper,
                                 PodIdentityDataLakeAccess.SAMPLE_SERVICE_ACCOUNT,
                             ),
+                        uploadUsage =
+                            sampleData.uploadBlockPolicyArn.takeIf { it.isNotBlank() }?.let {
+                                S3ObjectStorageUsage(S3ObjectStorageUsage.createClient(appDbProperties.region))
+                            },
+                        uploadBlockPolicy =
+                            sampleData.uploadBlockPolicyArn.takeIf { it.isNotBlank() }?.let {
+                                IamUploadBlockPolicy(IamUploadBlockPolicy.createClient(), it)
+                            },
+                        uploadAppQuota = sampleData.uploadAppQuota.toBytes(),
+                        uploadDailyLimit = sampleData.uploadDailyLimit,
+                        uploadMaxFiles = sampleData.uploadMaxFiles,
                     )
                 },
         )
