@@ -67,6 +67,15 @@ class DeploymentApplicationTests(
     }
 
     @Test
+    fun `지표 주소는 토큰 없이 열리지 않고 토큰이 있어도 노출하지 않는다`() {
+        // 플랫폼 백엔드 지표는 수집하지 않으므로 열지 않습니다. 클러스터 안의 다른 Pod가 읽지 못하게 합니다(S15P31A406-557).
+        mockMvc.get("/actuator/prometheus").andExpect { status { isUnauthorized() } }
+        mockMvc
+            .get("/actuator/prometheus") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
     fun `API 문서는 Bearer 인증을 기본으로 표시하고 웹훅만 시크릿 토큰 헤더로 표시한다`() {
         mockMvc.get("/v3/api-docs").andExpect {
             status { isOk() }

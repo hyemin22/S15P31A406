@@ -104,12 +104,11 @@ class JwtSecurityConfiguration {
         /** 관리자만 부르는 API입니다. 서비스도 DB의 현재 역할로 한 번 더 확인합니다. */
         const val ADMIN_PATH = "/api/v1/admin/**"
 
-        /** 토큰 없이 열어 두는 주소입니다. 헬스체크·메트릭 수집, API 문서, 웹훅(시크릿 토큰 헤더로 따로 인증)입니다. */
+        /** 토큰 없이 열어 두는 주소입니다. 헬스체크, API 문서(운영은 꺼짐), 웹훅(시크릿 토큰 헤더로 따로 인증)입니다. */
         val PUBLIC_PATHS =
             arrayOf(
                 "/actuator/health/**",
                 "/actuator/info",
-                "/actuator/prometheus",
                 "/swagger-ui.html",
                 "/swagger-ui/**",
                 "/v3/api-docs/**",

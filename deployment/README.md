@@ -26,7 +26,6 @@ AI 코딩 결과물을 검증·승인·배포·운영하는 배포 플랫폼입�
 
 - Swagger UI: http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health
-- Prometheus: http://localhost:8080/actuator/prometheus
 - 운영 환경에서는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 주입합니다([`.env.example`](backend/.env.example)).
 - 마이그레이션 도구(Flyway)는 쓰지 않습니다. 테이블 관리 방식은 결정 예정입니다.
 
