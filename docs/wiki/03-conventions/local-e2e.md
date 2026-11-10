@@ -154,6 +154,7 @@ docker compose up -d --build
 | Amazon S3 | SeaweedFS (루트 compose) | 호스트 `http://127.0.0.1:18333`, 컨테이너·pod는 `http://host.docker.internal:18333` |
 | ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80·443번 포트로 열림, 443은 mkcert 인증서) | `https://<도메인>.gscode.localhost`, `https://<도메인>.dev.gscode.localhost` |
 | Argo CD | Argo CD (LoadBalancer가 호스트 18085·18443번 포트로 열림, Gateway의 443과 겹치지 않게 함) | `http://localhost:18085` |
+| VPC CNI 네트워크 정책 | Docker Desktop의 kindnet(kind 방식 클러스터). NetworkPolicy를 집행합니다(2026-11-10 `kindnetd v20260528`에서 확인). kubeadm 방식 클러스터의 CNI는 집행하지 않을 수 있습니다 | |
 
 1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
 2. 3절대로 루트 compose를 띄워 SeaweedFS와 정적 앱 버킷을 만듭니다.

@@ -908,6 +908,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
 - 정적 게이트웨이와 인증 서버 Redis(`platform-apps` 차트의 `redis`, S15P31A406-547)의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다. Terraform `eks.tf`의 vpc-cni 애드온 설정이 켭니다(S15P31A406-552). 적용 뒤 확인은 [infra/k8s 확인 표](../../../infra/k8s/README.md#확인)에 있습니다.
+- 사용자 앱 Namespace 격리 NetworkPolicy `app-isolation`(S15P31A406-562)도 같은 기능이 켜져야 동작합니다. 앱끼리, 앱에서 플랫폼(인증 서버·Redis·백엔드·정적 게이트웨이·Argo CD)·인스턴스 메타데이터로 직접 연결하지 못하게 합니다. 켠 뒤 앱 공개·확인용 주소, 앱 DB를 쓰는 앱의 기동과 마이그레이션 Job, Athena를 쓰는 앱의 조회를 확인합니다. 허용 목록은 [`infra/k8s/README.md`](../../../infra/k8s/README.md)와 배포 정의 저장소 README 「앱 Namespace 격리」에 있습니다.
 - 앱 저장소의 ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445). 플랫폼 저장소(최근 10개 보관)는 운영 중인 태그가 저장소마다 가장 최근 이미지임을 2026-11-05에 확인했습니다(S15P31A406-519).
 
 ## 12. 문제 해결
