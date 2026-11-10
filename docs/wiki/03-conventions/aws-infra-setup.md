@@ -906,7 +906,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 2026-10-22 첫 설치(S15P31A406-15)에서 위 표를 모두 확인했습니다. ALB 헬스체크는 Envoy 프록시의 `19003` 포트(`/ready`)로 들어와 두 대상이 `healthy`였고, `*.gscode.co.kr`·`*.dev.gscode.co.kr`은 인증서 오류 없이 404, HTTP는 HTTPS로 301이었습니다. platform 노드 한 대가 pod 17개 한도에 닿아 노드 그룹을 2대로 늘렸습니다([13절](#13-비용-줄이기와-정리)). 아래는 아직 남은 것입니다.
 
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
-- 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
+- 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다. Terraform `eks.tf`의 vpc-cni 애드온 설정이 켭니다(S15P31A406-552). 적용 뒤 확인은 [infra/k8s 확인 표](../../../infra/k8s/README.md#확인)에 있습니다.
 - 앱 저장소의 ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445). 플랫폼 저장소(최근 10개 보관)는 운영 중인 태그가 저장소마다 가장 최근 이미지임을 2026-11-05에 확인했습니다(S15P31A406-519).
 
 ## 12. 문제 해결
