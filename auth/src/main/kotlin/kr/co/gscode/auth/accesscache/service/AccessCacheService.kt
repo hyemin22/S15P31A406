@@ -17,6 +17,11 @@ import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 
+/**
+ * 앱 정보를 Redis에 캐시합니다. 회원의 역할·활성 여부는 권한을 만드는 값이라 캐시에서 읽지 않고
+ * [kr.co.gscode.auth.session.service.SessionService.activeMember]가 DB에서 읽습니다(S15P31A406-548).
+ * 회원 캐시 무효화는 배포 중 함께 도는 이전 버전 인증 서버의 캐시를 지우려고 남겨 둡니다.
+ */
 @Service
 class AccessCacheService(
     private val store: RedisAccessCacheStore,
@@ -36,8 +41,6 @@ class AccessCacheService(
         }
 
     fun app(domain: String): AppAccess? = lookup(AccessCacheKind.APPS, domain, AppAccess::class.java, false) { apps.find(domain) }
-
-    fun member(id: Long): Member? = lookup(AccessCacheKind.MEMBERS, id.toString(), Member::class.java, false) { members.member(id) }
 
     fun invalidateApps() = store.invalidate(AccessCacheKind.APPS)
 

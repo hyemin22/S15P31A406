@@ -254,7 +254,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 #### 공개 승인 전환
 
-앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 앱 DB 전환이 없는 승인도 공개 주소·데이터 권한을 반영하는 동안 `PROMOTING`(`SWITCH_ROUTE`)이고, 끝나면 단계를 비운 `APPROVED`, 반영하지 못하면 판정을 지운 `PENDING`으로 돌아갑니다([API 명세](api-spec.md#공개-승인-비동기-반영)). 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
+앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 앱 DB 전환이 없는 승인도 데이터 권한을 받은 새 pod를 기다려 공개 주소를 바꾸는 동안 `PROMOTING`(`SWITCH_ROUTE`)이고, 끝나면 단계를 비운 `APPROVED`, 새 pod가 뜨지 못하면 `PROMOTION_FAILED`(`SWITCH_ROUTE`), 그 밖에 반영하지 못하면 판정을 지운 `PENDING`으로 돌아갑니다([API 명세](api-spec.md#공개-승인-비동기-반영)). 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
 
 | 단계 | 하는 일 | 실패 문구 |
 | --- | --- | --- |

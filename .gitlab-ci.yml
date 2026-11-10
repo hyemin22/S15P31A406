@@ -218,6 +218,35 @@ eks-inbound-cidrs:
     - changes:
         paths: [infra/k8s/eks/inbound-cidrs.sh, infra/k8s/eks/tests/inbound-cidrs_test.sh, .gitlab-ci.yml]
 
+# 운영 EKS의 NetworkPolicy 적용 설정(VPC CNI enableNetworkPolicy, Argo CD·정적 게이트웨이 정책)을 파일 값으로 검증합니다(S15P31A406-552).
+# Terraform init·plan, AWS·클러스터 접근 없이 저장소 파일만 읽습니다.
+eks-network-policy:
+  extends: .node
+  script:
+    - node --test infra/k8s/eks/tests/*.test.mjs
+  rules:
+    - changes:
+        paths:
+          - infra/terraform/platform/eks.tf
+          - infra/k8s/eks/argocd-values.yaml
+          - infra/k8s/eks/bootstrap.sh
+          - infra/k8s/eks/envoy-gateway-values.yaml
+          - infra/k8s/platform/static-gateway/static-gateway.yaml
+          - infra/k8s/eks/tests/*.test.mjs
+          - .gitlab-ci.yml
+
+# 사용자 앱 Namespace 격리 NetworkPolicy의 앱 DB 대역 조립과 bootstrap 연결을 검증합니다(S15P31A406-562). AWS·클러스터에 접근하지 않습니다.
+eks-app-db-cidrs:
+  tags: *light-runner
+  stage: verify
+  image: alpine:3.22
+  script:
+    - apk add --no-cache bash
+    - bash infra/k8s/eks/tests/app-db-cidrs_test.sh
+  rules:
+    - changes:
+        paths: [infra/k8s/eks/app-db-cidrs.sh, infra/k8s/eks/bootstrap.sh, infra/k8s/local/bootstrap.sh, infra/k8s/eks/tests/app-db-cidrs_test.sh, .gitlab-ci.yml]
+
 # 정적 게이트웨이의 서명 사이드카와 정적 버킷 정책(ADR 0054, S15P31A406-561)을 검증합니다. 운영·로컬 오버레이 렌더링,
 # Terraform 버킷 정책(익명 허용 없음), bootstrap.sh 패치와 S3 주소 고르기(static-gateway-origin.sh)를 봅니다. Docker가 필요한 사이드카·SeaweedFS 서명 검사는 여기서 건너뛰고 로컬에서 돌립니다.
 eks-static-gateway-signer:

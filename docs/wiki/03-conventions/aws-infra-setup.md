@@ -144,7 +144,7 @@ terraform init -backend-config=backend.hcl
 | --- | --- | --- |
 | `owner` | 담당자 이름 | 모든 자원의 `Owner` 태그 |
 | `cluster_admin_principal_arns` | 팀원 IAM ARN 목록 | EKS 관리자. apply한 사람은 넣지 않아도 관리자입니다(`enable_cluster_creator_admin_permissions`) |
-| `cluster_endpoint_public_access_cidrs` | 팀 출구 IP(`<IP>/32`) | **비우면 `0.0.0.0/0`**으로 EKS API가 열립니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한) |
+| `cluster_endpoint_public_access_cidrs` | 팀 출구 IP(`<IP>/32`) | **필수**입니다. 기본값이 없어 빠지면 plan이 멈추고, 빈 목록·`0.0.0.0/0`(`/0` 대역)은 검증에서 막힙니다(S15P31A406-560). 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한) |
 | `wait_for_certificate_validation` | 처음에는 넣지 않음(`false`) | 5단계에서 `true` |
 | `gateway_alb_dns_name` | 처음에는 넣지 않음 | 8단계에서 넣음 |
 
@@ -294,7 +294,7 @@ ansible-playbook jenkins.yml --ask-vault-pass                  # 팀원 확인 �
 구성은 다음과 같습니다.
 
 - 차트 [`infra/helm/platform-apps`](../../../infra/helm/platform-apps)
-  - 앱 5개, 클러스터 안 Redis(인증 세션, 저장 안 함), ExternalSecret, HTTPRoute.
+  - 앱 5개, 클러스터 안 Redis(인증 세션, 저장 안 함, 인증 서버 pod만 받는 NetworkPolicy·비밀번호), ExternalSecret, HTTPRoute.
   - 플랫폼 노드에 두고, 백엔드는 요청량 640Mi/100m입니다.
 - Argo CD Application `gscode-platform-apps`(`bootstrap.sh`가 만듦)
   - 차트는 플랫폼 저장소에서, 이미지 태그는 배포 정의 저장소의 `platform/values.yaml`에서 읽습니다.
@@ -440,6 +440,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
 | `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림), 배포 플랫폼(공개 심사 결과 Teams 알림) | `secrets.ops.teamsWebhookUrl`, `secrets.deployment.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
 | `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림), 배포 플랫폼(공개 심사 결과 메일) | `secrets.ops.outlookWebhookUrl`, `secrets.deployment.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
+| `auth/redis-password` | `AUTH_REDIS_PASSWORD`(인증 서버), `REDIS_PASSWORD`·`REDISCLI_AUTH`(Redis) | 인증 서버 Redis 비밀번호(requirepass). 별도 Secret `redis-auth-v1`로 Redis와 인증 서버에만 넣음 | `redis.auth.enabled`(기본 true, 2026-11-10 등록) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-547). 켜거나 바꾸면 Redis가 다시 떠서 전체 재로그인 |
 | `deployment/argocd-webhook-token` | `ARGOCD_WEBHOOK_TOKEN` | 배포 플랫폼(Argo CD 웹훅 HOOK-04 검증), Argo CD(`argocd-notifications-secret`의 `gscode-webhook-token`, `infra/k8s/eks/argocd-notifications-secret.yaml`) | `secrets.deployment.argocdWebhookToken`(2026-10-28 등록, 켬) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-290) |
 
 - 서비스 토큰은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 같은 경로 하나를 인증 서버와 운영 관리가 함께 읽으므로 검증하는 쪽과 부르는 쪽 값이 어긋나지 않습니다.
@@ -906,7 +907,8 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 2026-10-22 첫 설치(S15P31A406-15)에서 위 표를 모두 확인했습니다. ALB 헬스체크는 Envoy 프록시의 `19003` 포트(`/ready`)로 들어와 두 대상이 `healthy`였고, `*.gscode.co.kr`·`*.dev.gscode.co.kr`은 인증서 오류 없이 404, HTTP는 HTTPS로 301이었습니다. platform 노드 한 대가 pod 17개 한도에 닿아 노드 그룹을 2대로 늘렸습니다([13절](#13-비용-줄이기와-정리)). 아래는 아직 남은 것입니다.
 
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`). 읽기는 정적 게이트웨이 역할(서명 사이드카)만 허용합니다. 사이드카 로그(`kubectl -n gscode-gateway logs deploy/static-gateway -c s3-signer`)에 자격 증명 오류가 없는지 봅니다([ADR 0054](../02-architecture/adr/0054-static-gateway-signed-s3-read.md)).
-- 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
+- 정적 게이트웨이와 인증 서버 Redis(`platform-apps` 차트의 `redis`, S15P31A406-547)의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다. Terraform `eks.tf`의 vpc-cni 애드온 설정이 켭니다(S15P31A406-552). 적용 뒤 확인은 [infra/k8s 확인 표](../../../infra/k8s/README.md#확인)에 있습니다.
+- 사용자 앱 Namespace 격리 NetworkPolicy `app-isolation`(S15P31A406-562)도 같은 기능이 켜져야 동작합니다. 앱끼리, 앱에서 플랫폼(인증 서버·Redis·백엔드·정적 게이트웨이·Argo CD)·인스턴스 메타데이터로 직접 연결하지 못하게 합니다. 켠 뒤 앱 공개·확인용 주소, 앱 DB를 쓰는 앱의 기동과 마이그레이션 Job, Athena를 쓰는 앱의 조회를 확인합니다. 허용 목록은 [`infra/k8s/README.md`](../../../infra/k8s/README.md)와 배포 정의 저장소 README 「앱 Namespace 격리」에 있습니다.
 - 앱 저장소의 ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지의 `release-` 태그는 10-12에서 붙였습니다(S15P31A406-445). 플랫폼 저장소(최근 10개 보관)는 운영 중인 태그가 저장소마다 가장 최근 이미지임을 2026-11-05에 확인했습니다(S15P31A406-519).
 
 ## 12. 문제 해결
