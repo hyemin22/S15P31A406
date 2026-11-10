@@ -218,6 +218,23 @@ eks-inbound-cidrs:
     - changes:
         paths: [infra/k8s/eks/inbound-cidrs.sh, infra/k8s/eks/tests/inbound-cidrs_test.sh, .gitlab-ci.yml]
 
+# 운영 EKS의 NetworkPolicy 적용 설정(VPC CNI enableNetworkPolicy, Argo CD·정적 게이트웨이 정책)을 파일 값으로 검증합니다(S15P31A406-552).
+# Terraform init·plan, AWS·클러스터 접근 없이 저장소 파일만 읽습니다.
+eks-network-policy:
+  extends: .node
+  script:
+    - node --test infra/k8s/eks/tests/*.test.mjs
+  rules:
+    - changes:
+        paths:
+          - infra/terraform/platform/eks.tf
+          - infra/k8s/eks/argocd-values.yaml
+          - infra/k8s/eks/bootstrap.sh
+          - infra/k8s/eks/envoy-gateway-values.yaml
+          - infra/k8s/platform/static-gateway/static-gateway.yaml
+          - infra/k8s/eks/tests/*.test.mjs
+          - .gitlab-ci.yml
+
 # SSAFY EC2 모니터링 역할의 Grafana 대시보드와 remote_write 수신 설정을 검증합니다(S15P31A406-309).
 # Docker가 필요한 promtool·Grafana 프로비저닝·질의 검사는 여기서 건너뛰고 로컬에서 돌립니다.
 monitoring:
