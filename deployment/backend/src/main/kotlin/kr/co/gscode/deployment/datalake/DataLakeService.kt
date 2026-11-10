@@ -8,25 +8,17 @@ import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.datasource.domain.ObjectStorageLocation
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
-import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.ReleaseDataLake
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.event.EventListener
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-
-/** 앱의 Athena·오브젝트 스토리지 권한이 바뀌었습니다. 트랜잭션이 커밋된 뒤 [DataLakeService]가 실제 권한을 다시 맞춥니다. */
-data class DataLakeChanged(
-    val appId: Long,
-)
 
 /** 데이터 소스 한 행에서 권한을 정하는 데 쓰는 값입니다. */
 private data class GrantSource(
@@ -48,9 +40,7 @@ private data class GrantSource(
  */
 class DataLakeService(
     private val appDatabaseService: AppDatabaseService,
-    private val deployManifestService: DeployManifestService,
     private val jdbcTemplate: JdbcTemplate,
-    private val eventPublisher: ApplicationEventPublisher,
     private val runtime: Runtime?,
     private val coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
 ) {
@@ -172,29 +162,6 @@ class DataLakeService(
             if (grants.tables.isNotEmpty()) runtime.workgroups.ensure(appId)
             runtime.access.apply(appId, policy)
         }
-    }
-
-    /**
-     * 앱 DB 전환이 없는 공개 승인(APR-03)에서 부릅니다. 호출하는 쪽이 앱 행을 잠그고, 앱의 데이터 소스를 승인한 것으로 맞춘 뒤 부릅니다.
-     * 승인된 데이터 소스에 Athena·오브젝트 스토리지가 있으면 권한을 준비하고 공개 release에 `dataLake`를 커밋합니다. 없으면 값을 지웁니다.
-     * 커밋된 뒤 다시 한 번 실제 권한을 맞춥니다([DataLakeChanged]).
-     */
-    fun applyToProd(app: App) {
-        if (!isEnabled || app.type != AppType.FE_BE) return
-        val appId = checkNotNull(app.id)
-        val granted = app.dataSources.filter { it.grantedAt != null }.map { it.dataSource }
-        if (uses(app, granted)) {
-            prepare(app, granted)
-            deployManifestService.setProdDataLake(app, releaseValue(appId))
-        } else {
-            deployManifestService.setProdDataLake(app, null)
-        }
-        eventPublisher.publishEvent(DataLakeChanged(appId))
-    }
-
-    @TransactionalEventListener(fallbackExecution = true)
-    fun onChanged(event: DataLakeChanged) {
-        quietly(event.appId) { coordinator.independently { syncGranted(event.appId) } }
     }
 
     /**

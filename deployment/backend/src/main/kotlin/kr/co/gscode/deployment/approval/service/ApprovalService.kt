@@ -104,9 +104,9 @@ class ApprovalService(
      * Trivy가 실패 기준에 해당(`FAIL`)하면 승인하지 않고(ERR-APR-05), RAG가 `FAIL`인 것은 승인할 수 있습니다. 보완 요청은 결과와 관계없이 받습니다. 보완 요청은 바로 끝나므로 CHANGE_REQUIRED를 돌려줍니다.
      * 판정 결과는 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]). 승인은 반영을 마칠 때 알립니다.
      *
-     * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 반영합니다. 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록한 뒤,
-     * 지금 떠 있는 개발 pod(승인한 이미지)로 공개 주소를 돌리고 공용 데이터·Athena·오브젝트 스토리지 권한을 줍니다.
-     * 반영하지 못하면 승인 대기로 되돌립니다. 데이터 권한 검사(ERR-DS-05)와 개발 주소의 release 확인(ERR-DEP-09)은 여기서 먼저 해 바로 거절합니다.
+     * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 반영합니다. 공용 데이터·Athena·오브젝트 스토리지 권한을 주고 심사한 release에
+     * 데이터 설정을 적어 그 pod가 공개 계정으로 다시 뜨기를 기다린 뒤, 앱을 운영 중으로 바꾸고 공개 주소를 그 pod로 돌립니다(S15P31A406-564).
+     * 새 pod가 뜨지 못하면 PROMOTION_FAILED, 그 밖에 반영하지 못하면 승인 대기로 되돌립니다. 데이터 권한 검사(ERR-DS-05)와 개발 주소의 release 확인(ERR-DEP-09)은 여기서 먼저 해 바로 거절합니다.
      * 공개할 release가 테스트 DB를 쓰면(요청에 「앱 전용 DB」가 빠짐) 아무것도 바꾸지 않고 ERR-ADB-14(409)입니다
      * ([DeployManifestService.requireNoTestDatabase], S15P31A406-511).
      *
