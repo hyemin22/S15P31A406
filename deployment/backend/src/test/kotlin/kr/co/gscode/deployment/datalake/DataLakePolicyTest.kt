@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.datalake
 
+import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.ObjectStorageLocation
 import org.junit.jupiter.api.Test
@@ -126,8 +127,61 @@ class DataLakePolicyTest {
         assertNull(AthenaTableCatalog.parseLocation(null))
     }
 
-    private fun render(grants: DataLakeGrants): List<JsonNode> {
-        val text = policy.render(12, grants)
+    @Test
+    fun `확인용 pod 샘플 정책은 자기 확인용 계정만 앱 DB에 접속하고 샘플 경로를 읽으며 앱별 공간에만 쓴다`() {
+        val statements =
+            render(
+                DataLakeGrants(
+                    tables =
+                        listOf(
+                            AthenaTableGrant(
+                                "gscode_data_sample",
+                                "station_sales",
+                                ObjectStorageLocation("gscode-sample-data-1", "athena/station_sales/"),
+                            ),
+                        ),
+                    objects =
+                        listOf(
+                            ObjectStorageGrant(
+                                ObjectStorageLocation("gscode-sample-data-1", "objects/news/"),
+                                setOf(DataSourcePermission.READ),
+                            ),
+                            ObjectStorageGrant(
+                                ObjectStorageLocation("gscode-sample-data-1", "apps/app-12/objects/news/"),
+                                setOf(DataSourcePermission.READ, DataSourcePermission.CREATE),
+                            ),
+                        ),
+                ),
+                AppDbEnv.DEV,
+            )
+
+        assertEquals(listOf("arn:aws:rds-db:*:*:dbuser:*/app-12.dev-rw"), resources(statements, "rds-db:connect"))
+        assertTrue("arn:aws:glue:*:*:table/gscode_data_sample/station_sales" in resources(statements, "athena:*"))
+        assertEquals(
+            listOf(
+                "arn:aws:s3:::gscode-sample-data-1/athena/station_sales/*",
+                "arn:aws:s3:::gscode-sample-data-1/objects/news/*",
+                "arn:aws:s3:::gscode-sample-data-1/apps/app-12/objects/news/*",
+            ),
+            resources(statements, "s3:GetObject", only = true),
+        )
+        val puts = statements.filter { "s3:PutObject" in actions(it) }.flatMap { resourcesOf(it) }
+        assertEquals(
+            listOf("arn:aws:s3:::gscode-athena-results-1/app-12/*", "arn:aws:s3:::gscode-sample-data-1/apps/app-12/objects/news/*"),
+            puts,
+        )
+    }
+
+    private fun resourcesOf(statement: JsonNode): List<String> {
+        val resource = statement.get("Resource")
+        return if (resource.isArray) resource.toList().map(JsonNode::asString) else listOf(resource.asString())
+    }
+
+    private fun render(
+        grants: DataLakeGrants,
+        env: AppDbEnv = AppDbEnv.PROD,
+    ): List<JsonNode> {
+        val text = policy.render(12, grants, env)
         assertTrue(text.length <= DataLakePolicy.MAX_LENGTH)
         return jsonMapper.readTree(text).get("Statement").toList()
     }

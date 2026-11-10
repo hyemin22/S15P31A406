@@ -53,6 +53,8 @@ interface UploadBlockPolicy {
  *   업로드 수는 다음 날 0시에 풀립니다.
  * - IAM 정책은 요청할 때마다 평가되므로 pod가 이미 받은 자격에도 곧바로 적용됩니다. 공용 역할의 권한 경계(Terraform)가 있어
  *   이 정책에 허용 문장이 들어가도 권한이 넓어지지 않습니다.
+ * - 개발용 샘플의 앱별 공간(ADR 0056)도 같은 방식으로 셉니다. 그때는 [folders]가 앱별 공간(`apps/app-<앱 ID>/objects/`)이고,
+ *   [policy]는 샘플 공용 역할에 붙은 정책이며, 정책이 상한을 넘으면 [fallbackPrefix](`apps/`) 아래 업로드만 막습니다.
  */
 class UploadQuota(
     private val usage: ObjectStorageUsage,
@@ -62,6 +64,10 @@ class UploadQuota(
     private val dailyUploads: Long,
     private val maxFiles: Long,
     private val folders: () -> Collection<ObjectStorageLocation>,
+    /** 로그에 쓰는 이름입니다(회사 데이터 폴더, 개발용 샘플 앱별 공간). */
+    private val label: String = "회사 데이터 폴더",
+    /** 막을 폴더가 너무 많아 정책이 상한을 넘을 때 업로드를 막을 버킷 안 경로입니다. 비우면 버킷 전체입니다. */
+    private val fallbackPrefix: String = "",
     private val jsonMapper: JsonMapper = JsonMapper.builder().build(),
     private val clock: Clock = Clock.systemUTC(),
     private val zone: ZoneId = ZoneId.of("Asia/Seoul"),
@@ -81,7 +87,8 @@ class UploadQuota(
                     val over = measured.bytes >= folderBytes || measured.files >= maxFiles || measured.uploadsToday >= dailyUploads
                     if (over) {
                         log.warn(
-                            "업로드 한도를 넘어 폴더 업로드를 막습니다. folder={} mb={} files={} uploadsToday={}",
+                            "업로드 한도를 넘어 {} 업로드를 막습니다. folder={} mb={} files={} uploadsToday={}",
+                            label,
                             location,
                             measured.bytes / AthenaUsageMeter.MB,
                             measured.files,
@@ -93,7 +100,7 @@ class UploadQuota(
         val document = render(blocked)
         if (!same(policy.current(), document)) {
             policy.replace(document)
-            log.info("업로드 차단 정책을 바꿨습니다. blocked={}", blocked.size)
+            log.info("업로드 차단 정책을 바꿨습니다. target={} blocked={}", label, blocked.size)
         }
         return blocked
     }
@@ -104,8 +111,8 @@ class UploadQuota(
             blocked.map(DataLakePolicy::objectArn).sorted().ifEmpty { listOf("arn:aws:s3:::$bucket/$NONE") }
         val document = document(resources)
         if (document.length <= MAX_LENGTH) return document
-        log.warn("막을 폴더가 많아 회사 데이터 버킷 전체의 업로드를 막습니다. blocked={}", blocked.size)
-        return document(listOf("arn:aws:s3:::$bucket/*"))
+        log.warn("막을 {}가 많아 버킷 {}/{} 아래 업로드를 모두 막습니다. blocked={}", label, bucket, fallbackPrefix, blocked.size)
+        return document(listOf("arn:aws:s3:::$bucket/$fallbackPrefix*"))
     }
 
     private fun document(resources: List<String>): String {

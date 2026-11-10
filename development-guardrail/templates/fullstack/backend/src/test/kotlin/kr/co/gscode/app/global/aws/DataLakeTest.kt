@@ -82,9 +82,43 @@ class DataLakeTest {
         assertFailsWith<AthenaQuotaExceededException> { dataLake(athena, MutableClock()).query("SELECT 1") }
     }
 
+    @Test
+    fun `공개 pod는 데이터 소스 경로를 그대로 쓰고, 확인용 샘플 pod는 읽기는 샘플 경로·쓰기는 앱별 공간으로 바꾼다`() {
+        val prod = dataLake(FakeAthena(states = emptyList()), MutableClock())
+        assertFalse(prod.isSample)
+        assertEquals(S3Location("gscode-data-1", "news/a.xml"), prod.objectLocation("gscode-data-1", "news/a.xml"))
+        assertEquals(S3Location("gscode-data-1", "upload/b.pdf"), prod.uploadLocation("gscode-data-1", "upload/b.pdf"))
+
+        val sample =
+            dataLake(
+                FakeAthena(states = emptyList()),
+                MutableClock(),
+                settings.copy(
+                    database = "gscode_data_sample",
+                    sampleBucket = "gscode-sample-data-1",
+                    sampleWritePrefix = "apps/app-12/objects/",
+                ),
+            )
+        assertTrue(sample.isSample)
+        assertEquals(S3Location("gscode-sample-data-1", "objects/news/a.xml"), sample.objectLocation("gscode-data-1", "news/a.xml"))
+        assertEquals(
+            S3Location("gscode-sample-data-1", "apps/app-12/objects/upload/b.pdf"),
+            sample.uploadLocation("gscode-data-1", "upload/b.pdf"),
+        )
+    }
+
+    @Test
+    fun `값이 없으면 위치도 바꿀 수 없다고 알린다`() {
+        val none = DataLake(null, { error("쓰지 않음") }, { error("쓰지 않음") }, Duration.ofMinutes(5))
+        assertFalse(none.isSample)
+        assertFailsWith<DataLakeUnavailableException> { none.objectLocation("gscode-data-1", "news/a.xml") }
+        assertFailsWith<DataLakeUnavailableException> { none.uploadLocation("gscode-data-1", "news/a.xml") }
+    }
+
     private fun dataLake(
         athena: AthenaClient,
         clock: Clock,
+        settings: DataLake.Settings = this.settings,
     ) = DataLake(
         settings,
         { athena },

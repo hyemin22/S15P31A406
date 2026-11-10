@@ -68,6 +68,33 @@ test('Athena·오브젝트 스토리지는 공용 역할을 넣었을 때만 버
   assert.doesNotMatch(off, /name: DATA_LAKE_ROLE_ARN/)
 })
 
+test('개발용 샘플은 기본으로 꺼져 있고, 샘플 역할은 Athena·오브젝트 스토리지가 켜져 있을 때만 넘긴다', () => {
+  const off = deployment(helmTemplate(...bootstrap), 'deployment-backend')
+  for (const key of ['SAMPLE_DATA_DATABASE', 'SAMPLE_DATA_BUCKET', 'SAMPLE_DATA_ROLE_ARN']) {
+    assert.doesNotMatch(off, new RegExp('name: ' + key + '\\b'))
+  }
+  const sample = ['--set-string', 'sampleData.database=gscode_data_sample',
+    '--set-string', 'sampleData.bucket=gscode-sample-data-123456789012',
+    '--set-string', 'sampleData.roleArn=arn:aws:iam::123456789012:role/gscode-app-sample-data']
+  const dbOnly = deployment(helmTemplate(...bootstrap, ...sample), 'deployment-backend')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_DATABASE'), 'gscode_data_sample')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_BUCKET'), 'gscode-sample-data-123456789012')
+  assert.equal(env(dbOnly, 'SAMPLE_DATA_GLUE_DATABASE'), 'gscode_data_sample')
+  assert.doesNotMatch(dbOnly, /name: SAMPLE_DATA_ROLE_ARN/)
+  assert.doesNotMatch(dbOnly, /name: SAMPLE_DATA_UPLOAD_/)
+  const on = deployment(helmTemplate(...bootstrap, ...sample,
+    '--set-string', 'sampleData.uploadBlockPolicyArn=arn:aws:iam::123456789012:policy/gscode-app-sample-data-upload-block',
+    '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data',
+    '--set-string', 'dataLake.bucket=gscode-data-123456789012',
+    '--set-string', 'dataLake.resultsBucket=gscode-athena-results-123456789012'), 'deployment-backend')
+  assert.equal(env(on, 'SAMPLE_DATA_ROLE_ARN'), 'arn:aws:iam::123456789012:role/gscode-app-sample-data')
+  // 앱별 공간 업로드 한도(ADR 0056): 앱 하나에 200MB·하루 500건·파일 2,000개
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_BLOCK_POLICY_ARN'), 'arn:aws:iam::123456789012:policy/gscode-app-sample-data-upload-block')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_APP_QUOTA'), '200MB')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_DAILY_LIMIT'), '500')
+  assert.equal(env(on, 'SAMPLE_DATA_UPLOAD_MAX_FILES'), '2000')
+})
+
 test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namespace 권한을 부여한다', () => {
   const yaml = helmTemplate(...bootstrap)
   const ops = deployment(yaml, 'ops-backend')

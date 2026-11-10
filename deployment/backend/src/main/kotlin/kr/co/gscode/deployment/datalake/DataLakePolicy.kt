@@ -50,14 +50,19 @@ class DataLakePolicy(
     private val resultsBucket: String,
     private val jsonMapper: JsonMapper = JsonMapper.builder().build(),
 ) {
+    /**
+     * [env]는 정책을 넣을 연결의 계정입니다. 공개 pod는 [AppDbEnv.PROD](`prod-rw`), 개발용 샘플을 받는 확인용 pod는 [AppDbEnv.DEV](`dev-rw`,
+     * [ADR 0056](docs/wiki/02-architecture/adr/0056-dev-sample-datasets.md))입니다. 그 계정의 앱 DB 접속만 엽니다.
+     */
     fun render(
         appId: Long,
         grants: DataLakeGrants,
+        env: AppDbEnv = AppDbEnv.PROD,
     ): String {
         val root = jsonMapper.createObjectNode().put("Version", "2012-10-17")
         val statements = root.putArray("Statement")
 
-        statements.allow("rds-db:connect", listOf("arn:aws:rds-db:*:*:dbuser:*/${AppDbNames.role(appId, AppDbEnv.PROD, AppDbAccount.RW)}"))
+        statements.allow("rds-db:connect", listOf("arn:aws:rds-db:*:*:dbuser:*/${AppDbNames.role(appId, env, AppDbAccount.RW)}"))
 
         if (grants.tables.isNotEmpty()) {
             val glue =

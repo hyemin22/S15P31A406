@@ -4,6 +4,7 @@ import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDbAuth
 import kr.co.gscode.deployment.appdb.AppDbProperties
 import kr.co.gscode.deployment.appdb.PodIdentityWorkloadAccess
+import kr.co.gscode.deployment.sampledata.SampleDataProperties
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -26,6 +27,7 @@ class DataLakeConfiguration {
         jdbcTemplate: JdbcTemplate,
         coordinator: kr.co.gscode.deployment.appdb.AppGrantCoordinator,
         jsonMapper: JsonMapper,
+        sampleData: SampleDataProperties,
     ): DataLakeService {
         val runtime =
             when {
@@ -34,7 +36,7 @@ class DataLakeConfiguration {
                     log.warn("앱 DB 기능이 운영 IAM 방식으로 켜져 있지 않아 Athena·오브젝트 스토리지 연결을 끕니다.")
                     null
                 }
-                else -> runtime(properties, appDbProperties, jsonMapper)
+                else -> runtime(properties, appDbProperties, jsonMapper, sampleData)
             }
         if (runtime == null) {
             log.info("Athena·오브젝트 스토리지 연결이 꺼져 있습니다(DATA_LAKE_ROLE_ARN).")
@@ -46,6 +48,10 @@ class DataLakeConfiguration {
                 properties.bytesPerQuery,
                 properties.dailyQuota,
             )
+            log.info(
+                "Athena·오브젝트 스토리지 개발용 샘플: {}",
+                runtime.sample?.let { "켬 bucket=${it.bucket} glueDatabase=${it.glueDatabase}" } ?: "꺼짐(SAMPLE_DATA_ROLE_ARN)",
+            )
         }
         return DataLakeService(appDatabaseService, jdbcTemplate, runtime, coordinator)
     }
@@ -54,6 +60,7 @@ class DataLakeConfiguration {
         properties: DataLakeProperties,
         appDbProperties: AppDbProperties,
         jsonMapper: JsonMapper,
+        sampleData: SampleDataProperties,
     ): DataLakeService.Runtime {
         require(properties.bucket.isNotBlank()) { "DATA_LAKE_BUCKET이 필요합니다." }
         require(properties.resultsBucket.isNotBlank()) { "DATA_LAKE_RESULTS_BUCKET이 필요합니다." }
@@ -84,6 +91,34 @@ class DataLakeConfiguration {
             uploadBlockPolicy =
                 properties.uploadBlockPolicyArn.takeIf { it.isNotBlank() }?.let {
                     IamUploadBlockPolicy(IamUploadBlockPolicy.createClient(), it)
+                },
+            sample =
+                sampleData.roleArn.takeIf { it.isNotBlank() }?.let { roleArn ->
+                    require(sampleData.bucket.isNotBlank()) { "SAMPLE_DATA_ROLE_ARN을 쓰려면 SAMPLE_DATA_BUCKET이 필요합니다." }
+                    DataLakeService.Sample(
+                        bucket = sampleData.bucket,
+                        glueDatabase = sampleData.glueDatabase,
+                        access =
+                            PodIdentityDataLakeAccess(
+                                PodIdentityWorkloadAccess.createClient(appDbProperties.region),
+                                appDbProperties.eksCluster,
+                                roleArn,
+                                appDbProperties.connectRoleArn,
+                                jsonMapper,
+                                PodIdentityDataLakeAccess.SAMPLE_SERVICE_ACCOUNT,
+                            ),
+                        uploadUsage =
+                            sampleData.uploadBlockPolicyArn.takeIf { it.isNotBlank() }?.let {
+                                S3ObjectStorageUsage(S3ObjectStorageUsage.createClient(appDbProperties.region))
+                            },
+                        uploadBlockPolicy =
+                            sampleData.uploadBlockPolicyArn.takeIf { it.isNotBlank() }?.let {
+                                IamUploadBlockPolicy(IamUploadBlockPolicy.createClient(), it)
+                            },
+                        uploadAppQuota = sampleData.uploadAppQuota.toBytes(),
+                        uploadDailyLimit = sampleData.uploadDailyLimit,
+                        uploadMaxFiles = sampleData.uploadMaxFiles,
+                    )
                 },
         )
     }

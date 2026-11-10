@@ -78,7 +78,9 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 
 회사 데이터는 관리자가 공용 데이터 DB(PostgreSQL 16)에 테이블로 두고 데이터 소스(공용 PostgreSQL, 테이블명)로 등록합니다. 앱 전용 DB와는 다른 DB입니다.
 
-- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 통합 테스트는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다. 사용자 앱의 로컬 개발은 등록 스키마에 맞춘 가상 샘플 공급 경로로 기능을 시연합니다. 명시적인 로컬 설정에서만 샘플을 쓰고 확인용·운영에서 접속 정보가 없으면 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
+- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 통합 테스트는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다.
+- **확인용 배포는 개발용 샘플 DB를 씁니다.** 관리자가 데이터 소스마다 같은 테이블 이름으로 넣은 지어낸 값이고, 배포 플랫폼이 같은 환경 변수와 `GSCODE_SHARED_DATA_SAMPLE=true`를 넣습니다. 코드는 그대로 돌고, 화면에는 `isSample`로 「샘플 데이터」라고 표시합니다. 샘플이 아직 없는 테이블은 조회가 권한 오류(`42501`)이니 그 화면은 「샘플 준비 중」으로 안내합니다.
+- **로컬 개발은 GSCode MCP `get_data_source_sample`로 받은 샘플을 씁니다.** 응답의 `columns`로 로컬 PostgreSQL에 같은 이름의 테이블을 만들고 `download.url`의 CSV를 로컬 전용 시드로 넣은 뒤, 로컬 실행에서만 `GSCODE_SHARED_DATA_URL`·`USERNAME`·`PASSWORD`·`GSCODE_SHARED_DATA_SAMPLE=true`를 그 DB로 줍니다. 내려받기 주소(15분)와 내려받은 파일은 커밋하지 않습니다. 샘플이 없으면(`available: false`) 등록된 스키마로 가상 샘플을 만들고 그렇게 알립니다. 값이 없는 실행에서는 `SharedDataUnavailableException`이니 「확인용 배포·공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
 - 코드는 `global/db/SharedData`의 `jdbcClient()`로 조회합니다. 쓸 수 없는 pod에서는 `SharedDataUnavailableException`이니 `isAvailable`을 먼저 봅니다. JPA 엔티티로 매핑하지 않습니다(JPA는 앱 전용 DB용).
 - **읽기 전용입니다.** 데이터 소스로 받은 테이블을 `SELECT`만 할 수 있고, `INSERT`·`UPDATE`·`DELETE`는 권한 오류(`42501`)입니다. 앱이 저장할 데이터는 앱 전용 DB에 둡니다. 테이블 이름은 데이터 소스의 테이블명 그대로이고, 컬럼은 데이터 소스의 데이터 모양(`get_data_source`)을 따릅니다.
 - 연결은 pod마다 하나이고 처음 쓸 때 맺습니다. 늘리지 않습니다.
@@ -87,8 +89,10 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 
 회사 데이터 중 Athena 테이블(데이터 레이크 SQL 조회)과 오브젝트 스토리지(S3 파일)는 관리자가 데이터 소스로 등록합니다.
 
-- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_DATA_LAKE_REGION`·`GSCODE_DATA_LAKE_WORKGROUP`·`GSCODE_DATA_LAKE_DATABASE`·`GSCODE_DATA_LAKE_OUTPUT_LOCATION`을 넣고 AWS 자격은 pod의 Pod Identity로 받습니다. 로컬은 등록된 자료 구조의 가상 샘플로 기능을 보여 주고 회사 데이터·AWS 키를 복제하지 않습니다. 샘플 경로는 명시적인 로컬 설정에만 적용하고, 확인용·운영에서 연결 정보가 없으면 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
-- 코드는 `global/aws/DataLake`를 씁니다. Athena는 `query(sql)`(테이블명은 데이터 소스의 테이블명 그대로), 오브젝트 스토리지는 `s3()`입니다. 쓸 수 없는 pod에서는 `DataLakeUnavailableException`이니 `isAvailable`을 먼저 봅니다.
+- **공개 요청이 승인된 공개 pod만 실데이터를 씁니다.** 배포 플랫폼이 그 pod에 `GSCODE_DATA_LAKE_REGION`·`GSCODE_DATA_LAKE_WORKGROUP`·`GSCODE_DATA_LAKE_DATABASE`·`GSCODE_DATA_LAKE_OUTPUT_LOCATION`을 넣고 AWS 자격은 pod의 Pod Identity로 받습니다.
+- **확인용 배포는 개발용 샘플을 씁니다.** `GSCODE_DATA_LAKE_DATABASE`가 샘플 Glue DB이므로 SQL에 DB 이름을 적지 않으면(`FROM station_sales`) 같은 코드로 샘플을 조회합니다. 오브젝트 스토리지는 `GSCODE_DATA_LAKE_SAMPLE_BUCKET`이 있어 `isSample`이 true입니다. 읽을 때는 `objectLocation(버킷, 키)`, 올리거나 고치거나 지울 때(올린 파일을 다시 읽을 때 포함)는 `uploadLocation(버킷, 키)`가 준 버킷·키를 씁니다. 공개 pod에서는 둘 다 받은 값 그대로라 코드를 나누지 않습니다. 확인용 pod가 올린 파일은 앱별 공간에 있고 7일 뒤 지워집니다. 앱별 공간은 용량 200MB(지난 버전 포함)·하루 업로드 500건·파일 2,000개 중 하나라도 넘으면 업로드가 막혀 `PutObject`가 권한 오류(`AccessDenied`)입니다. 확인용 배포에서는 작은 파일로 시험합니다.
+- **로컬 개발은 GSCode MCP `get_data_source_sample`로 받은 샘플을 씁니다.** `download.url`의 zip(Athena 테이블 데이터 파일 또는 오브젝트 스토리지 파일)을 로컬 전용 폴더나 로컬 PostgreSQL에 넣고, 명시적인 로컬 실행에서만 그 샘플을 읽는 경로를 씁니다. 회사 데이터·AWS 키를 복제하지 않고, 내려받은 파일은 커밋하지 않습니다. 배포에서 연결이 실패했다고 로컬 샘플로 자동 대체하지 않습니다.
+- 코드는 `global/aws/DataLake`를 씁니다. Athena는 `query(sql)`(테이블명은 데이터 소스의 테이블명 그대로), 오브젝트 스토리지는 `s3()`입니다. 값이 없는 실행에서는 `DataLakeUnavailableException`이니 `isAvailable`을 먼저 봅니다.
 - **Athena 테이블은 읽기 전용**입니다. 오브젝트 스토리지는 데이터 소스의 세부 권한(읽기·생성·수정·삭제)대로, 받은 버킷·경로 안에서만 씁니다. 다른 경로는 권한 오류(`AccessDenied`)입니다.
 - **Athena는 조회할 때마다 요금이 듭니다**(조회마다 최소 10MB). `query`는 같은 SQL의 결과를 5분 동안 기억합니다. 화면을 자주 새로 고쳐도 캐시를 지우거나 짧게 바꾸지 않고, 필요한 열·조건·`LIMIT`을 넣어 조회합니다. 조회 1회는 100MB까지만 스캔하고, 결과는 1만 줄까지 읽습니다.
 - **업로드 한도가 있습니다.** 쓰기 권한을 받은 폴더 하나에 용량 1GB(지난 버전 포함)·하루 업로드 1,000건·파일 1만 개 중 하나라도 넘으면 그 폴더의 업로드가 막혀 `PutObject`가 권한 오류(`AccessDenied`)입니다. 읽기·삭제는 됩니다. 파일 하나는 10MB 이하로 올리고, 같은 파일을 반복해 올리지 않습니다.

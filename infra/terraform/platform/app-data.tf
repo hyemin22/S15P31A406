@@ -392,11 +392,11 @@ resource "aws_iam_role" "budgets_action" {
   assume_role_policy = data.aws_iam_policy_document.budgets_action_trust.json
 }
 
-# 거부 정책 하나를 공용 역할 하나에만 붙이고 뗄 수 있습니다.
+# 거부 정책 하나를 공용 역할(회사 데이터, 개발용 샘플 sample-data.tf)에만 붙이고 뗄 수 있습니다.
 data "aws_iam_policy_document" "budgets_action" {
   statement {
     actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-    resources = [aws_iam_role.app_data.arn]
+    resources = [aws_iam_role.app_data.arn, aws_iam_role.app_sample_data.arn]
     condition {
       test     = "ArnEquals"
       variable = "iam:PolicyARN"
@@ -426,7 +426,8 @@ resource "aws_budgets_budget_action" "athena_block" {
   definition {
     iam_action_definition {
       policy_arn = aws_iam_policy.app_data_block.arn
-      roles      = [aws_iam_role.app_data.name]
+      # 확인용 pod의 샘플 조회도 같은 작업 그룹·예산을 쓰므로 함께 막습니다(ADR 0056).
+      roles = [aws_iam_role.app_data.name, aws_iam_role.app_sample_data.name]
     }
   }
 
