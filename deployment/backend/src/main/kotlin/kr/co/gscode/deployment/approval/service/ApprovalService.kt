@@ -129,7 +129,8 @@ class ApprovalService(
         val request =
             publishRequestRepository.findByIdForUpdate(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
-        if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        // 자기 요청은 처리하지 못합니다. 심사 중 담당자가 바뀌면 요청자가 아닌 새 담당자도 자기 앱이므로 막습니다(S15P31A406-549).
+        if (request.requester.id == reviewer.id || app.owner.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
         if (decision == ReviewDecision.APPROVE) securityScanService.requireReviewResults(request)
         if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)

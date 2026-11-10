@@ -189,6 +189,17 @@ class ApprovalApiTest(
     }
 
     @Test
+    fun `심사 중 담당자가 승인자로 바뀌면 새 담당자는 요청자가 아니어도 처리할 수 없다`() {
+        jdbcTemplate.update("UPDATE app SET owner_id = ? WHERE app_id = ?", reviewerId, projectId)
+
+        decide("approve", reviewerId).andExpect { error(403, "ERR-COMMON-03") }
+        decide("request-changes", reviewerId, """{"reason": "보완해 주세요."}""").andExpect { error(403, "ERR-COMMON-03") }
+        assertEquals("PENDING", savedRequest()["status"])
+
+        decide("approve", adminId).andExpect { status { isAccepted() } }
+    }
+
+    @Test
     fun `이미 처리된 요청은 다시 처리할 수 없다`() {
         decide("approve", reviewerId).andExpect { status { isAccepted() } }
 
@@ -271,13 +282,14 @@ class ApprovalApiTest(
     }
 
     @Test
-    fun `판정한 승인자가 담당자여도 본인에게는 알리지 않는다`() {
+    fun `관리자도 지금 담당자인 앱의 요청은 요청자가 달라도 처리하지 못하고 알림도 남기지 않는다`() {
+        // 담당자 변경 뒤 남은 요청처럼 요청자와 담당자가 다릅니다. 예전에는 담당자 본인이 승인하고 본인 알림만 빠졌습니다(S15P31A406-549).
         val adminAppId = insertApp(adminId, "관리자의 앱", "admin-app")
         val adminAppRequestId = insertPublishRequest(adminAppId, requesterId)
 
-        decide("approve", adminId, publishRequestId = adminAppRequestId).andExpect { status { isAccepted() } }
+        decide("approve", adminId, publishRequestId = adminAppRequestId).andExpect { error(403, "ERR-COMMON-03") }
 
-        assertEquals(listOf(requesterId), savedNotifications(adminAppId).map { it.recipientId })
+        assertEquals(emptyList<Saved>(), savedNotifications(adminAppId))
     }
 
     @Test
