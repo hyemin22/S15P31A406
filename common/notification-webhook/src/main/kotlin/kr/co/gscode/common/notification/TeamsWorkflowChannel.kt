@@ -16,7 +16,11 @@ class TeamsWorkflowChannel(
 
     override fun send(message: ExternalMessage) = webhook.post(card(message))
 
-    /** 워크플로 webhook이 받는 메시지 형식입니다. 본문은 Adaptive Card 하나입니다. */
+    /**
+     * 워크플로 webhook이 받는 메시지 형식입니다. 본문은 Adaptive Card 하나입니다.
+     * 제목·내용·받는 사람 이름에는 사용자가 정한 값이 섞이므로 마크다운 링크로 해석되지 않게 [NotificationText.markdown]을 거칩니다.
+     * 제목 색은 이스케이프 전 제목의 종류로 정합니다.
+     */
     internal fun card(message: ExternalMessage): Map<String, Any?> {
         val body =
             buildList {
@@ -24,7 +28,7 @@ class TeamsWorkflowChannel(
                 add(
                     mapOf(
                         "type" to "TextBlock",
-                        "text" to message.title,
+                        "text" to NotificationText.markdown(message.title),
                         "weight" to "Bolder",
                         "size" to "Medium",
                         "color" to COLOR.getValue(NotificationTone.of(message.title)),
@@ -32,9 +36,9 @@ class TeamsWorkflowChannel(
                         "wrap" to true,
                     ),
                 )
-                add(mapOf("type" to "TextBlock", "text" to message.content, "wrap" to true))
+                add(mapOf("type" to "TextBlock", "text" to NotificationText.markdown(message.content), "wrap" to true))
                 if (message.recipientNames.isNotEmpty()) {
-                    val names = message.recipientNames.joinToString(", ")
+                    val names = NotificationText.markdown(message.recipientNames.joinToString(", "))
                     add(
                         mapOf(
                             "type" to "TextBlock",
