@@ -47,6 +47,7 @@
       "DEPLOY_REPO_BRANCH" $g.deployRepo.branch
       "ARGOCD_BASE_URL" "http://argocd-server.argocd"
       "OPS_BASE_URL" "http://ops-backend:8080"
+      "TRUSTED_PROXY_HOPS" "2"
       "AWS_REGION" $g.aws.region
       "STATIC_FILES_BUCKET" $g.aws.staticBucket
       "RULES_BUCKET" $g.aws.guidesBucket
