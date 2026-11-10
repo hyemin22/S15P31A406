@@ -14,7 +14,8 @@ import type {
  * 공개 배포 요청의 상태. PENDING·PROMOTING 말고는 끝난 상태입니다. 반려(REJECTED)는 없앤 판정이라 지난 기록에만 있습니다.
  * 승인하면 PROMOTING(승인됨 · 공개 전환 중)을 거칩니다. 앱 전용 DB를 쓰는 앱은 APPROVED나
  * PROMOTION_FAILED(승인되었으나 마이그레이션 · 기동 실패로 거부됨)로 끝나고(ADR 0035),
- * 그 밖의 앱은 APPROVED로 끝나거나 반영하지 못하면 PENDING으로 되돌아갑니다.
+ * 그 밖의 앱은 데이터 권한을 받은 새 버전이 뜬 뒤 APPROVED로 끝나고, 새 버전이 뜨지 못하면 PROMOTION_FAILED(새 버전 기동 실패),
+ * 배포 플랫폼 장애로 반영하지 못하면 PENDING으로 되돌아갑니다.
  */
 export type ApprovalStatus =
   | 'PENDING'
@@ -27,7 +28,7 @@ export type ApprovalStatus =
 
 /**
  * 공개 승인 전환의 단계. 전환 중이면 지금 단계, 실패했으면 실패한 단계입니다.
- * 앱 DB 전환이 없는 승인은 반영하는 동안 SWITCH_ROUTE입니다.
+ * 앱 DB 전환이 없는 승인은 반영하는 동안(새 버전 기동 대기 포함)과 새 버전 기동 실패에 SWITCH_ROUTE입니다.
  */
 export type PromotionStep =
   | 'RESERVE_SPACE'

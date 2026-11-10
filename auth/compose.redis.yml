@@ -1,10 +1,13 @@
 # 로컬 개발 전용. 운영은 네트워크 격리·ACL·TLS·복구 정책을 별도로 구성합니다.
+# 운영처럼 비밀번호(requirepass)를 겁니다(S15P31A406-547). 셸 환경변수나 auth/.env의 AUTH_REDIS_PASSWORD를 인증 서버와 함께 씁니다.
 services:
   redis:
     image: redis:7.4-alpine
     ports:
       - "127.0.0.1:6379:6379"
-    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    environment:
+      REDISCLI_AUTH: ${AUTH_REDIS_PASSWORD:?셸 환경변수나 auth/.env에 AUTH_REDIS_PASSWORD를 설정하세요}
+    command: ["redis-server", "--requirepass", "${AUTH_REDIS_PASSWORD:?셸 환경변수나 auth/.env에 AUTH_REDIS_PASSWORD를 설정하세요}", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
