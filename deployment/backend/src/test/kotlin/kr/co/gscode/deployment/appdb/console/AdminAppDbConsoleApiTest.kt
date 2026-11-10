@@ -272,7 +272,7 @@ class AdminAppDbConsoleApiTest(
     ): ResultActionsDsl =
         mockMvc.post("${base()}/$env/query") {
             header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember, roles))
-            header("X-Forwarded-For", "203.0.113.9")
+            header("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
             contentType = MediaType.APPLICATION_JSON
             content = body
         }
@@ -285,7 +285,7 @@ class AdminAppDbConsoleApiTest(
     ): ResultActionsDsl =
         mockMvc.post("${base()}/$env/vacuum") {
             header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember, roles))
-            header("X-Forwarded-For", "203.0.113.9")
+            header("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
             contentType = MediaType.APPLICATION_JSON
             content = body
         }

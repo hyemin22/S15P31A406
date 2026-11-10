@@ -62,9 +62,12 @@ server {
     proxy_hide_header seaweed-x-amz-owner;
 
     # 파일이 없을 때 S3의 오류 본문(XML)을 그대로 보내지 않습니다. SPA 처리(@spa)에서 index.html까지 없을 때도 같습니다.
+    # S3와 운영 서명 사이드카(ADR 0054)의 5xx도 오류 본문(내부 주소, 자격 증명 오류 문구) 대신 짧은 문구로 바꿉니다.
+    # location이 error_page를 하나라도 두면 여기 값을 물려받지 않으므로 location /와 @spa에도 5xx를 함께 둡니다.
     proxy_intercept_errors on;
     recursive_error_pages on;
     error_page 403 404 = @not_found;
+    error_page 500 502 503 504 = @unavailable;
 
     location = /healthz {
         access_log off;
@@ -104,12 +107,14 @@ server {
         if ($raw_path ~ "/$") { set $object "${raw_path}index.html"; }
         proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$object;
         error_page 403 404 = @spa;
+        error_page 500 502 503 504 = @unavailable;
         add_header Cache-Control "no-cache";
     }
 
     location @spa {
         proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root/index.html;
         error_page 403 404 = @not_found;
+        error_page 500 502 503 504 = @unavailable;
         add_header Cache-Control "no-cache";
     }
 
@@ -118,6 +123,13 @@ server {
         default_type text/plain;
         add_header Cache-Control "no-store" always;
         return 404 "Not Found\n";
+    }
+
+    location @unavailable {
+        types { }
+        default_type text/plain;
+        add_header Cache-Control "no-store" always;
+        return 502 "Bad Gateway\n";
     }
 }
 

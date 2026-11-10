@@ -13,7 +13,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 - 같은 `sso_subject`로 재로그인하면 검증된 이름·이메일·사번·부서를 갱신(S15P31A406-265). 기존 브라우저 세션을 재사용해도 반영하며 회원 ID·역할·활성 상태·생성일은 유지. 비활성 회원은 로그인을 거절하고 프로필 변경을 롤백함. 이름·이메일·사번이 같아도 다른 SSO 식별자의 회원과 합치지 않음.
 - 첫 회원 등록(S15P31A406-128)은 `INSERT ... ON CONFLICT DO NOTHING RETURNING` 결과로 구분합니다. 동시 가입에서도 실제 INSERT 한 건만 신규입니다. 기존 회원은 별도 UPDATE로 프로필을 동기화합니다. 신규 회원이 포털로 복귀할 때만 콜백에 `?newMember={memberId}`를 붙이고, 기존 회원·세션 재사용·토큰 갱신에는 붙이지 않습니다. 앱 직접 로그인은 기존 `appState` 복귀를 우선합니다. 이 값은 안내용 힌트이며 인증·권한의 근거로 쓰지 않습니다.
 - 앱에서 먼저 가입한 회원의 안내가 빠지지 않도록 Redis 로그인 세션에 미전달 가입 신호(`onboardingPending`)를 세션 수명 동안 둡니다. 포털 출처의 `browser-token` 응답에서만 원자적으로 소비해 `data.newMemberId`를 한 번 전달하며, 운영 관리 등 다른 출처에서는 소모하지 않습니다. 포털은 본인 프로필 확인 후 localStorage에 등록합니다. 페이지별 표시·완료 이력은 서버에 저장하지 않습니다.
-- 액세스 JWT: RS256, 최대 15분, iss/sub/aud/iat/exp/jti/sid/roles.
+- 액세스 JWT: RS256, 최대 5분(MCP 액세스 토큰도 5분, ADR 0006 「변경 기록」), iss/sub/aud/iat/exp/jti/sid/roles.
 - 리프레시: RS256 서명 JWT. Redis에는 세션별 memberId·version·expiresAt만 저장하며 토큰 원문은 저장하지 않음. 별도 audience와 token_use로 액세스와 구분.
 - 최초 로그인부터 8시간의 절대 세션 제한. 갱신해도 만료가 연장되지 않음.
 - Redis Lua로 세대 비교·증가를 원자 처리. 과거 세대 재사용 시 세션 삭제 후 401. TTL은 갱신해도 연장하지 않음.
@@ -38,7 +38,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 갱신 응답:
 
 ```json
-{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 900 } }
+{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 300 } }
 ```
 
 1. 로그인 버튼은 로그인 시작 URL로 브라우저를 이동시킵니다.
@@ -162,6 +162,7 @@ OIDC 전환 이후 개발용·사측 앱의 실제 로그인과 클레임은 S15
 ## Redis 실행과 저장 구조
 
 로컬에서 `docker compose -f compose.redis.yml up -d`로 실행합니다. 종료는 같은 명령의 `up -d` 대신 `down`을 사용합니다.
+Redis는 비밀번호(requirepass)를 요구합니다(S15P31A406-547). 실행 전에 셸 환경변수나 `auth/.env`에 `AUTH_REDIS_PASSWORD`를 넣고, 인증 서버도 같은 값으로 실행합니다.
 127.0.0.1:6379만 공개하며 컨테이너 256MiB, maxmemory 128MiB, noeviction을 사용합니다. 이 수치는 부하 검증 시작값이며 수용량 보장이 아닙니다.
 로컬 구성은 영속화하지 않으므로 재시작 시 재로그인이 필요합니다. 운영에 그대로 복사하지 않습니다.
 
@@ -174,6 +175,7 @@ OIDC 전환 이후 개발용·사측 앱의 실제 로그인과 클레임은 S15
 연결 설정은 AUTH_REDIS_HOST, AUTH_REDIS_PORT(기본 6379), AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다.
 local만 host가 localhost로 기본 설정됩니다. dev/prod는 반드시 호스트를 전달합니다.
 실제 환경에서는 접근 가능한 서버를 제한하고 ACL·TLS를 구성합니다. Redis는 일반 캐시와 분리하고 noeviction 정책을 유지합니다.
+운영(platform-apps 차트)은 Redis에 비밀번호(`redis.auth.enabled`, SSM `auth/redis-password`)를 걸어 인증 서버에만 `AUTH_REDIS_PASSWORD`로 넣고, NetworkPolicy로 인증 서버 pod의 수신만 받습니다(S15P31A406-547).
 블랙리스트가 임의 퇴출되면 차단 토큰이 다시 허용될 수 있습니다. 메모리 부족 시 쓰기가 실패하므로 사용량·쓰기 실패를 관찰합니다.
 스냅샷 복원이나 오래된 복제본 승격 시 삭제된 세션·과거 세대가 되살아날 수 있습니다. 그런 복구에서는 인증 데이터를 초기화하고 전체 재로그인을 요구합니다.
 리프레시 JWT의 audience는 액세스 audience 뒤에 `:refresh`를 붙이며 token_use=refresh, sid, sub, version, iat, exp를 검증합니다.
@@ -192,12 +194,12 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 
 ## 앱 URL 인증 (146번)
 
-도메인별 Redis 우선 권한 검사, 앱 직접 접속과 SSO 복귀, 탭별 일회용 코드와 로그인 세션 폐기를 구현합니다. 앱·회원 캐시가 있으면 요청당 DB 조회는 0회이며, 캐시 미스에서는 앱·회원별 한 번만 조회합니다.
+도메인별 Redis 우선 권한 검사, 앱 직접 접속과 SSO 복귀, 탭별 일회용 코드와 로그인 세션 폐기를 구현합니다. 앱 캐시가 있으면 앱 DB 조회는 0회이며, 캐시 미스에서는 한 번만 조회합니다. 회원의 역할·활성 여부·부서는 권한을 만드는 값이라 요청마다 DB에서 기본 키로 한 번 읽습니다(S15P31A406-548, [ADR 0016](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#회원-권한은-db에서-읽음-s15p31a406-548)).
 설정·경로는 [API 명세](../docs/wiki/02-architecture/api-spec.md#앱-url-인증-계약-s15p31a406-146), 배포는 [Gateway 차트](../infra/helm/app-access/README.md), 설계와 정합성 한계는 [ADR 0016](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md)를 참고합니다.
 
 전환 시 중앙 브라우저 쿠키가 없는 기존 로그인은 재로그인이 필요합니다. DB 테이블·컬럼 변경은 없습니다. 앱 인증은 AUTH_APP_ACCESS_ENABLED=true와 Gateway 정책을 함께 적용해야 동작합니다.
 
-공개 범위(S15P31A406-418): 확인용(dev) 주소는 앱 담당자·승인자·관리자만, 운영 주소는 앱 담당자·승인자·관리자와 앱의 공개 범위에 든 사용자만 엽니다. 공개 범위는 그 앱의 `APPROVED` 공개 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)에서 고른 사내 전체·부서·사용자이고, 승인된 요청이 없으면 사내 전체입니다. 부서는 회원의 `member.department`와 정확히 같아야 합니다. 앱 캐시에 공개 범위, 회원 캐시에 부서를 넣어 요청당 DB 조회는 지금처럼 0회입니다. 범위 밖이면 기존 403 안내 화면(「접근 권한이 있는 사용자만」)을 그대로 씁니다. 테이블은 [DB 변경 0017](../docs/wiki/02-architecture/db-changes/0017-2026-11-02-publish-access-scope.md)입니다.
+공개 범위(S15P31A406-418): 확인용(dev) 주소는 앱 담당자·승인자·관리자만, 운영 주소는 앱 담당자·승인자·관리자와 앱의 공개 범위에 든 사용자만 엽니다. 공개 범위는 그 앱의 `APPROVED` 공개 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)에서 고른 사내 전체·부서·사용자이고, 승인된 요청이 없으면 사내 전체입니다. 부서는 회원의 `member.department`와 정확히 같아야 합니다. 공개 범위는 앱 캐시에 넣고, 회원 부서는 DB에서 읽은 회원 정보로 비교합니다(S15P31A406-548부터). 범위 밖이면 기존 403 안내 화면(「접근 권한이 있는 사용자만」)을 그대로 씁니다. 테이블은 [DB 변경 0017](../docs/wiki/02-architecture/db-changes/0017-2026-11-02-publish-access-scope.md)입니다.
 
 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사람은 없는 앱·멈춘 앱 주소에서도 404 대신 로그인으로 가고, 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 통과해야 발급합니다. `AUTH_PUBLIC_ORIGIN`은 운영에서 `https://auth.<SERVICE_BASE_DOMAIN>`(포트 없음)이고, 로컬(기본 도메인이 `.localhost`)은 OIDC ACS가 등록된 호스트 인증 서버 `https://localhost:8082`를 그대로 씁니다. 로컬에서 켜는 순서는 [로컬 통합 테스트 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)에 있습니다.
 

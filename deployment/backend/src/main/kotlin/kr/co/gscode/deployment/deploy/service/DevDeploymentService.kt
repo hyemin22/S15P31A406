@@ -125,12 +125,18 @@ class DevDeploymentService(
      * 앱 전용 DB를 쓰는 최근 배포는 테스트 DB 단계(`database`, 단계 `App Database`)를 함께 줍니다(ADR 0035 6·14절). release를 커밋하기 전
      * (앱 DB 준비·테스트 DB 만들기)이면 반영 판정을 하지 않고 진행 중이며, 그 단계에서 실패하면 `platformFailure`입니다.
      * 마이그레이션이 30초를 넘으면 `database.migrationWarning`이 있습니다.
+     *
+     * 담당 현업자와 관리자만 봅니다(DEP-10과 같음). 그 밖은 ERR-COMMON-03입니다.
      */
-    fun pipeline(deploymentId: String): PipelineResponse {
+    fun pipeline(
+        memberId: Long,
+        deploymentId: String,
+    ): PipelineResponse {
         val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val app =
             appRepository.findByIdOrNull(id.projectId)?.takeUnless { it.isDisposed }
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        checkOwnerOrAdmin(memberId, app)
         val run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val response = PipelineResponse.of(id.value, id.projectId, run)
         if (run.status != PipelineStatus.SUCCEEDED) return response
@@ -159,8 +165,12 @@ class DevDeploymentService(
         return base.withDatabase(dbStep, deployStatus, migrationDurationMs)
     }
 
-    fun failure(deploymentId: String): kr.co.gscode.deployment.deploy.dto.FailureResponse {
-        val state = pipeline(deploymentId)
+    /** DEP-09 실패 사유. 담당 현업자와 관리자만 봅니다(DEP-06과 같은 검사). */
+    fun failure(
+        memberId: Long,
+        deploymentId: String,
+    ): kr.co.gscode.deployment.deploy.dto.FailureResponse {
+        val state = pipeline(memberId, deploymentId)
         val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val app =
             appRepository.findByIdOrNull(id.projectId)?.takeUnless { it.isDisposed }

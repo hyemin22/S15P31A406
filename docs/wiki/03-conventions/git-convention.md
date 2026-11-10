@@ -77,6 +77,19 @@ Refs: S15P31A406-12
 - CI(빌드·테스트·Lint)가 통과해야 병합합니다.
 - 병합 후 원격 기능 브랜치를 삭제합니다.
 
+## 비밀값 검사
+
+- MR 파이프라인의 `secret-scan` 잡이 MR에 새로 들어온 커밋을 [Gitleaks](https://github.com/gitleaks/gitleaks)로 검사합니다. 비밀값(토큰, 키, 비밀번호)을 찾으면 잡이 실패하고, 로그에는 값을 가려서 찍습니다(S15P31A406-559).
+- 걸렸다면 그 값을 커밋에서 빼고 **값 자체를 바꿉니다**(이미 GitLab에 올라갔으므로). 히스토리를 고쳐 쓰는 rebase·force push는 하지 않습니다.
+- 테스트용 가짜 값처럼 오탐이 확실하면 저장소 루트 `.gitleaks.toml`의 `[[allowlists]]`에 **파일 경로와 규칙 ID를 함께** 적어 예외로 둡니다. 규칙 전체를 끄지 않습니다.
+- 커밋 전에 로컬에서 같은 검사를 돌릴 수 있습니다(Docker, 저장소 루트에서 실행).
+
+  ```sh
+  docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.30.1 git . --staged --redact --no-banner
+  ```
+
+  Windows의 git worktree는 `.git` 파일이 Windows 경로를 가리켜 컨테이너에서 git 검사가 안 됩니다. 그때는 `dir .`로 바꿔 현재 파일만 검사합니다.
+
 ## 이슈
 
 - 작업은 JIRA 이슈로 관리합니다. GitLab 이슈는 버그·제안 템플릿용으로 씁니다.

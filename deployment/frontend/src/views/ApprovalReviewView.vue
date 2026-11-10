@@ -72,7 +72,7 @@ const isPending = computed(() => detail.value?.status === 'PENDING')
 const promotingMessage = computed(() =>
   isAppDatabaseStep(detail.value?.promotionStep)
     ? '공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.'
-    : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다. 끝나면 승인으로 바뀌고 요청자에게 알립니다.',
+    : '데이터 권한을 받은 새 버전을 띄우는 중입니다. 다 뜨면 공개 주소를 바꾸고 승인으로 바뀌며 요청자에게 알립니다.',
 )
 
 const breadcrumbs = computed(() => [

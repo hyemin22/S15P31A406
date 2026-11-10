@@ -35,11 +35,15 @@ services:
       retries: 10
 
   # 인증 서버의 로그인 세션·폐기 목록. 설정은 auth/compose.redis.yml과 같고 영속화하지 않으므로 재시작하면 다시 로그인합니다.
+  # 운영처럼 비밀번호(requirepass)를 겁니다(S15P31A406-547). 인증 서버는 .env의 AUTH_REDIS_PASSWORD(=${REDIS_PASSWORD})로 접속하고,
+  # 헬스체크의 redis-cli는 REDISCLI_AUTH로 같은 비밀번호를 씁니다.
   redis:
     image: redis:7.4-alpine
     ports:
       - '127.0.0.1:${REDIS_PORT:-16379}:6379'
-    command: ['redis-server', '--maxmemory', '128mb', '--maxmemory-policy', 'noeviction', '--save', '', '--appendonly', 'no']
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?.env에 REDIS_PASSWORD를 설정하세요}
+    command: ['redis-server', '--requirepass', '${REDIS_PASSWORD:?.env에 REDIS_PASSWORD를 설정하세요}', '--maxmemory', '128mb', '--maxmemory-policy', 'noeviction', '--save', '', '--appendonly', 'no']
     mem_limit: 256m
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']

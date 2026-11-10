@@ -7,7 +7,8 @@ import java.time.Duration
 data class JwtProperties(
     val issuer: String,
     val audience: String,
-    val timeToLive: Duration = Duration.ofMinutes(15),
+    /** 액세스 토큰 수명. 배포·운영은 세션을 확인하지 않아 폐기된 세션의 토큰이 이 시간까지 통과하므로 짧게 둡니다(ADR 0006). */
+    val timeToLive: Duration = Duration.ofMinutes(5),
     val publicKeyLocation: String = "",
     val privateKeyLocation: String = "",
 ) {

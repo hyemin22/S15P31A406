@@ -80,6 +80,35 @@ case "$DATA_LAKE_ROLE_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_ROLE_ARN= DATA_LAK
 case "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN= ;; esac
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
+# 정적 게이트웨이(Nginx)가 버킷을 읽을 주소(ADR 0054). 지금 Deployment에 서명 사이드카가 없으면(master 반영 전) 예전처럼 버킷을 직접 읽게 둡니다.
+# 사이드카가 반영된 뒤 다시 실행하면 사이드카 주소로 바뀝니다. 조회가 NotFound 말고 다른 이유로 실패하면 바꾸지 않고 멈춥니다.
+# shellcheck source=static-gateway-origin.sh
+. "$DIR/static-gateway-origin.sh"
+STATIC_GATEWAY_ERR=$(mktemp)
+if ! STATIC_GATEWAY_CONTAINERS=$($K -n gscode-gateway get deployment static-gateway \
+  -o jsonpath='{.spec.template.spec.containers[*].name}' 2>"$STATIC_GATEWAY_ERR"); then
+  if grep -q NotFound "$STATIC_GATEWAY_ERR"; then
+    STATIC_GATEWAY_CONTAINERS=
+  else
+    echo "정적 게이트웨이 Deployment를 읽지 못했습니다: $(cat "$STATIC_GATEWAY_ERR")" >&2
+    rm -f "$STATIC_GATEWAY_ERR"
+    exit 1
+  fi
+fi
+rm -f "$STATIC_GATEWAY_ERR"
+STATIC_S3_ORIGIN=$(static_gateway_s3_origin "$STATIC_GATEWAY_CONTAINERS" "$STATIC_BUCKET_DOMAIN")
+
+# 앱 Namespace 격리(S15P31A406-562): 앱 pod가 앱 DB로만 나가도록 RDS가 있는 DB 서브넷 대역을 NetworkPolicy에 넣습니다.
+# 대역은 Git에 적지 않고 RDS 인스턴스(주소의 첫 부분이 식별자)의 DB 서브넷 그룹에서 읽습니다. 읽지 못하면 앱 DB 연결이 막히므로 멈춥니다.
+APP_DB_SUBNETS=$(aws rds describe-db-instances --region "$REGION" --db-instance-identifier "${RDS_HOST%%.*}" \
+  --query 'DBInstances[0].DBSubnetGroup.Subnets[].SubnetIdentifier' --output text)
+[ -n "$APP_DB_SUBNETS" ] && [ "$APP_DB_SUBNETS" != None ] || { echo "RDS ${RDS_HOST%%.*}의 DB 서브넷 그룹을 읽지 못했습니다." >&2; exit 1; }
+# shellcheck source=app-db-cidrs.sh
+. "$DIR/app-db-cidrs.sh"
+# shellcheck disable=SC2086 # 서브넷 ID 여러 개를 인자로 나눠 넘깁니다.
+APP_DB_CIDRS=$(app_db_cidrs "$(aws ec2 describe-subnets --region "$REGION" --subnet-ids $APP_DB_SUBNETS \
+  --query 'Subnets[].CidrBlock' --output text)") || exit 1
+
 # ALB 접속 허용 대역(S15P31A406-389). 사내 IP 대역은 Git에 두지 않고 Parameter Store에서 읽어 Ingress의 inbound-cidrs로 넣습니다.
 # 파라미터가 없거나 비어 있으면 지금처럼 전체 공개(0.0.0.0/0)입니다. 읽기 권한 오류 같은 다른 실패는 ALB를 바꾸지 않고 멈춥니다.
 # Load Balancer Controller는 대역마다 리스너 포트(ingress.yaml listen-ports: 80, 443) 수만큼 ALB 보안 그룹 규칙을 만듭니다.
@@ -123,10 +152,11 @@ cat <<EOF
 클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
 설치              aws-load-balancer-controller $LBC_CHART_VERSION, cluster-autoscaler $CA_CHART_VERSION($CA_IMAGE_TAG), Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
-                  (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
+                  (정적 게이트웨이 → $STATIC_S3_ORIGIN → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
                   (ALB 접속: $ALB_ACCESS)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
                   (앱 전용 DB는 $RDS_HOST:5432에 RDS IAM 인증, 리전 $REGION. env.databaseServer)
+                  (앱 Namespace 격리 NetworkPolicy app-isolation: DB 대역 $APP_DB_CIDRS. VPC CNI 네트워크 정책 기능이 켜져 있어야 집행)
                   (크기 확인 이미지는 배포 정의 저장소 platform/size-guard.yaml, 배포 플랫폼과 같은 태그)
 플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
@@ -260,13 +290,18 @@ spec:
         - target:
             kind: ConfigMap
             name: static-gateway-env
+          # Nginx는 같은 pod의 서명 프록시 사이드카(S3_ORIGIN)를 부르고, 사이드카가 S3_HOST로 S3_REGION 서명해 보냅니다(ADR 0054).
+          # 사이드카가 아직 없으면 S3_ORIGIN은 예전처럼 버킷 주소입니다(static-gateway-origin.sh). S3_REGION은 키가 없는 master에서도 깨지지 않게 add입니다.
           patch: |-
             - op: replace
               path: /data/S3_ORIGIN
-              value: https://$STATIC_BUCKET_DOMAIN
+              value: $STATIC_S3_ORIGIN
             - op: replace
               path: /data/S3_HOST
               value: $STATIC_BUCKET_DOMAIN
+            - op: add
+              path: /data/S3_REGION
+              value: $REGION
         - target:
             kind: Ingress
             name: gscode-gateway
@@ -515,6 +550,11 @@ spec:
             sizeGuard:
               command: ["java", "-cp", "/app/app.jar", "-Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt", "org.springframework.boot.loader.launch.PropertiesLauncher"]
               args: []
+          # 앱 Namespace 격리(S15P31A406-562): 라우팅 차트가 앱 Namespace마다 NetworkPolicy app-isolation을 만듭니다.
+          # 앱 pod는 같은 Namespace·Envoy 프록시에서만 받고, DNS·같은 Namespace·앱 DB(아래 대역의 databaseServer.port)·
+          # Pod Identity 에이전트·인터넷 HTTPS로만 보냅니다. 나머지 기본값은 배포 정의 저장소 argocd/values.yaml에 있습니다.
+          networkPolicy:
+            databaseCidrs: [$APP_DB_CIDRS]
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

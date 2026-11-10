@@ -1,7 +1,5 @@
 package kr.co.gscode.common.notification
 
-import org.springframework.web.util.HtmlUtils
-
 /**
  * Outlook 메일을 Power Automate 워크플로 webhook으로 보냅니다. 흐름은 "Teams 웹후크 요청이 수신된 경우" 트리거에서
  * "메일 보내기(V2)"로 이어지고, 받는 사람·제목·본문 칸에 요청의 `to`·`subject`·`body`를 식(`triggerBody()?['to']` 등)으로 넣습니다.
@@ -64,7 +62,7 @@ class OutlookWorkflowChannel(
             "</table></td></tr></table>"
     }
 
-    private fun escape(value: String) = HtmlUtils.htmlEscape(value)
+    private fun escape(value: String) = NotificationText.html(value)
 
     companion object {
         /** 채널 이름([NotificationSentEvent.channels]에 씁니다) */

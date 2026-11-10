@@ -6,6 +6,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.config.ClientIpResolver
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.mcp.McpExcluded
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController
 class AdminAppDbConsoleController(
     private val consoleService: AppDbConsoleService,
     private val currentMemberProvider: CurrentMemberProvider,
+    private val clientIpResolver: ClientIpResolver,
 ) {
     /** ADB-01의 관리자 경로 */
     @GetMapping
@@ -61,7 +63,7 @@ class AdminAppDbConsoleController(
                 projectId,
                 parseEnv(env),
                 request,
-                clientIp(httpRequest),
+                clientIpResolver.resolve(httpRequest),
                 AppDbConsole.ADMIN,
             ),
         )
@@ -75,7 +77,13 @@ class AdminAppDbConsoleController(
         httpRequest: HttpServletRequest,
     ): ApiResponse<AppDbVacuumResponse> =
         ApiResponse(
-            consoleService.vacuum(currentMemberProvider.currentMemberId(), projectId, parseEnv(env), request, clientIp(httpRequest)),
+            consoleService.vacuum(
+                currentMemberProvider.currentMemberId(),
+                projectId,
+                parseEnv(env),
+                request,
+                clientIpResolver.resolve(httpRequest),
+            ),
         )
 
     /** SQL-03의 관리자 경로 */

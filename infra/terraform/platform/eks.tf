@@ -88,9 +88,13 @@ module "eks" {
     kube-proxy = {}
     # prefix delegation: 노드 ENI에 IP 하나가 아니라 /28 묶음을 붙여, t4g.medium 한 대가 받는 pod 수를 17개에서 110개로 늘립니다(ADR 0022).
     # 노드의 max pods는 관리형 노드 그룹이 노드를 만들 때 정하므로, 켠 뒤에 생긴 노드부터 적용됩니다.
+    # enableNetworkPolicy: 노드의 네트워크 정책 에이전트(aws-node의 aws-eks-nodeagent)를 켜야 NetworkPolicy가 실제로 적용됩니다
+    # (S15P31A406-552). 끄면 정적 게이트웨이·Argo CD 정책이 모두 무시됩니다. 기본(standard) 모드라 정책이 없는 pod는 그대로 열려 있고,
+    # kubelet 상태 확인(노드 IP)은 정책과 상관없이 허용됩니다. 켜기 전에 확인한 정책별 영향은 infra/k8s/README.md에 있습니다.
     vpc-cni = {
       before_compute = true
       configuration_values = jsonencode({
+        enableNetworkPolicy = "true"
         env = {
           ENABLE_PREFIX_DELEGATION = "true"
           WARM_PREFIX_TARGET       = "1"
