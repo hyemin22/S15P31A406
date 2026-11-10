@@ -105,4 +105,4 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 
 - 사용자 앱 Namespace(`app-<번호>`)와 플랫폼 Namespace(`gscode`)의 정책은 아직 없습니다. 사용자 앱 Namespace 정책은 배포 정의 저장소(`charts/gscode-routing`)가 맡습니다.
 - `infra/kubernetes/app-access/`의 정책은 앱 접근 차트의 예시(Namespace `gscode-apps`·`gscode-platform`)로, 운영에 반영하지 않습니다.
-- 새 정책을 더할 때는 Envoy 프록시가 다른 Namespace(`envoy-gateway-system`)에 있다는 점과, 같은 pod를 고르는 정책끼리는 허용 규칙이 합쳐진다는 점을 확인합니다. 값 검사: `node --test infra/k8s/eks/tests/*.test.mjs`.
+- 새 정책을 더할 때는 Envoy 프록시가 다른 Namespace(`envoy-gateway-system`)에 있다는 점과, 같은 pod를 고르는 정책끼리는 허용 규칙이 합쳐진다는 점을 확인합니다. 값 검사: `node --test infra/k8s/eks/tests/network-policy.test.mjs`.

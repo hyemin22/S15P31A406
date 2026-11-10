@@ -223,7 +223,7 @@ eks-inbound-cidrs:
 eks-network-policy:
   extends: .node
   script:
-    - node --test infra/k8s/eks/tests/*.test.mjs
+    - node --test infra/k8s/eks/tests/network-policy.test.mjs
   rules:
     - changes:
         paths:
@@ -232,7 +232,7 @@ eks-network-policy:
           - infra/k8s/eks/bootstrap.sh
           - infra/k8s/eks/envoy-gateway-values.yaml
           - infra/k8s/platform/static-gateway/static-gateway.yaml
-          - infra/k8s/eks/tests/*.test.mjs
+          - infra/k8s/eks/tests/network-policy.test.mjs
           - .gitlab-ci.yml
 
 # 사용자 앱 Namespace 격리 NetworkPolicy의 앱 DB 대역 조립과 bootstrap 연결을 검증합니다(S15P31A406-562). AWS·클러스터에 접근하지 않습니다.
