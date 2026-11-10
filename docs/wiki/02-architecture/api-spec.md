@@ -1140,7 +1140,7 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
 | 머리말 세션 조회 | GET | `/_gscode/auth/session` | 앱 호스트 전용, 플랫폼 머리말이 같은 출처로 부름([ADR 0024](adr/0024-app-shell-iframe.md)). 앱 요청과 같은 판정 후 200 `{ "appName", "memberName", "role", "homeUrl", "environment" }`(`environment`: 확인용 주소 `DEV`, 공개 주소 `PROD`), no-store. 토큰·회원 ID 없음. 미로그인 401, 권한 없음·다른 출처 Origin 403, 사용할 수 없는 앱 404. MCP 제외(브라우저 머리말 전용) |
 | 머리말 로그아웃 | POST | `/_gscode/auth/logout` | 앱 호스트 전용. Origin이 그 앱 주소일 때만(아니면 403). 앱 쿠키가 가리키는 로그인 세션을 폐기하고 앱 쿠키를 지움, 204. MCP 제외(브라우저 머리말 전용) |
-| 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
+| 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱 캐시(미스 시 DB 조회)와 DB의 현재 회원 역할로 판정. X-Forwarded-Host는 신뢰하지 않음 |
 
 - OIDC 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
 - 플랫폼 프론트는 브라우저 액세스 발급 API를 사용합니다. 기존 Refresh API의 회전·재사용 탐지는 이전 클라이언트를 위해 유지합니다. SSO가 기존 로그인 세션을 재사용할 때는 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.

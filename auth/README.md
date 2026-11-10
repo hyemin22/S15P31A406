@@ -192,12 +192,12 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 
 ## 앱 URL 인증 (146번)
 
-도메인별 Redis 우선 권한 검사, 앱 직접 접속과 SSO 복귀, 탭별 일회용 코드와 로그인 세션 폐기를 구현합니다. 앱·회원 캐시가 있으면 요청당 DB 조회는 0회이며, 캐시 미스에서는 앱·회원별 한 번만 조회합니다.
+도메인별 Redis 우선 권한 검사, 앱 직접 접속과 SSO 복귀, 탭별 일회용 코드와 로그인 세션 폐기를 구현합니다. 앱 캐시가 있으면 앱 DB 조회는 0회이며, 캐시 미스에서는 한 번만 조회합니다. 회원의 역할·활성 여부·부서는 권한을 만드는 값이라 요청마다 DB에서 기본 키로 한 번 읽습니다(S15P31A406-548, [ADR 0016](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#회원-권한은-db에서-읽음-s15p31a406-548)).
 설정·경로는 [API 명세](../docs/wiki/02-architecture/api-spec.md#앱-url-인증-계약-s15p31a406-146), 배포는 [Gateway 차트](../infra/helm/app-access/README.md), 설계와 정합성 한계는 [ADR 0016](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md)를 참고합니다.
 
 전환 시 중앙 브라우저 쿠키가 없는 기존 로그인은 재로그인이 필요합니다. DB 테이블·컬럼 변경은 없습니다. 앱 인증은 AUTH_APP_ACCESS_ENABLED=true와 Gateway 정책을 함께 적용해야 동작합니다.
 
-공개 범위(S15P31A406-418): 확인용(dev) 주소는 앱 담당자·승인자·관리자만, 운영 주소는 앱 담당자·승인자·관리자와 앱의 공개 범위에 든 사용자만 엽니다. 공개 범위는 그 앱의 `APPROVED` 공개 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)에서 고른 사내 전체·부서·사용자이고, 승인된 요청이 없으면 사내 전체입니다. 부서는 회원의 `member.department`와 정확히 같아야 합니다. 앱 캐시에 공개 범위, 회원 캐시에 부서를 넣어 요청당 DB 조회는 지금처럼 0회입니다. 범위 밖이면 기존 403 안내 화면(「접근 권한이 있는 사용자만」)을 그대로 씁니다. 테이블은 [DB 변경 0017](../docs/wiki/02-architecture/db-changes/0017-2026-11-02-publish-access-scope.md)입니다.
+공개 범위(S15P31A406-418): 확인용(dev) 주소는 앱 담당자·승인자·관리자만, 운영 주소는 앱 담당자·승인자·관리자와 앱의 공개 범위에 든 사용자만 엽니다. 공개 범위는 그 앱의 `APPROVED` 공개 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)에서 고른 사내 전체·부서·사용자이고, 승인된 요청이 없으면 사내 전체입니다. 부서는 회원의 `member.department`와 정확히 같아야 합니다. 공개 범위는 앱 캐시에 넣고, 회원 부서는 DB에서 읽은 회원 정보로 비교합니다(S15P31A406-548부터). 범위 밖이면 기존 403 안내 화면(「접근 권한이 있는 사용자만」)을 그대로 씁니다. 테이블은 [DB 변경 0017](../docs/wiki/02-architecture/db-changes/0017-2026-11-02-publish-access-scope.md)입니다.
 
 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사람은 없는 앱·멈춘 앱 주소에서도 404 대신 로그인으로 가고, 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 통과해야 발급합니다. `AUTH_PUBLIC_ORIGIN`은 운영에서 `https://auth.<SERVICE_BASE_DOMAIN>`(포트 없음)이고, 로컬(기본 도메인이 `.localhost`)은 OIDC ACS가 등록된 호스트 인증 서버 `https://localhost:8082`를 그대로 씁니다. 로컬에서 켜는 순서는 [로컬 통합 테스트 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)에 있습니다.
 
