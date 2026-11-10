@@ -1,0 +1,364 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// 정적 앱 버킷을 정적 게이트웨이 역할로만 읽게 한 변경(ADR 0054, S15P31A406-561, 보안 점검 V4-EDGE-05)을 검증합니다.
+// 공유 클러스터·AWS에는 접근하지 않습니다.
+// - 운영 EKS 오버레이를 렌더링해 서명 사이드카·서비스 계정·Nginx의 S3 주소를 보고, 로컬 오버레이는 그대로 SeaweedFS를 읽는지 봅니다.
+// - Terraform(static.tf)의 버킷 정책에 익명(Principal *) 허용이 없고, 정적 게이트웨이 역할만 읽는지 봅니다.
+// - Docker가 있으면 렌더링한 사이드카·Nginx 설정을 한 네트워크 네임스페이스(pod처럼)에 띄웁니다. 서명을 확인하는 SeaweedFS(익명 읽기 없음)와
+//   EKS Pod Identity 에이전트 흉내(토큰을 확인하고 자격 증명을 주는 서버)를 써서, 서명 요청만 읽히고 실패 때 내부 오류 문구가 새지 않는지 봅니다.
+const root = fileURLToPath(new URL('../../../../', import.meta.url))
+const kubectl = process.env.KUBECTL_BINARY || 'kubectl'
+const docker = process.env.DOCKER_BINARY || 'docker'
+const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
+// compose.yml의 로컬 SeaweedFS와 같은 이미지입니다.
+const seaweedImage = 'chrislusf/seaweedfs:4.48'
+const run = (binary, args) =>
+  execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    .replaceAll('\r\n', '\n')
+
+const documents = (yaml) => yaml.split(/^---\s*$/m)
+const find = (yaml, kind, name) => {
+  const result = documents(yaml).find(
+    (part) => part.includes('\nkind: ' + kind + '\n') && new RegExp('^  name: ' + name + '$', 'm').test(part),
+  )
+  assert.ok(result, kind + ' ' + name + ' 리소스가 필요합니다')
+  return result
+}
+// kustomize가 쓰는 ConfigMap data의 블록 문자열(key: |)과 한 줄 값만 읽습니다. 임의 YAML 파서를 구현하지 않습니다.
+const block = (document, key) => {
+  const lines = document.split('\n')
+  const start = lines.findIndex((line) => line === '  ' + key + ': |' || line === '  ' + key + ': |-')
+  assert.ok(start >= 0, key + ' 값이 필요합니다')
+  const body = []
+  for (const line of lines.slice(start + 1)) {
+    if (line !== '' && !line.startsWith('    ')) break
+    body.push(line.slice(4))
+  }
+  while (body.at(-1) === '') body.pop()
+  return body.join('\n') + (lines[start].endsWith('|') ? '\n' : '')
+}
+const scalar = (document, key) => {
+  const match = document.match(new RegExp('^  ' + key + ': (.*)$', 'm'))
+  assert.ok(match, key + ' 값이 필요합니다')
+  return match[1].replace(/^(['"])(.*)\1$/, '$2')
+}
+// 렌더링한 Deployment에서 컨테이너 하나(- name: 앞뒤)를 잘라 냅니다. kustomize 출력은 키 순서가 정해져 있습니다.
+const containers = (deployment) => {
+  const section = deployment.split('\n      containers:\n')[1].split(/\n {6}[a-zA-Z]/)[0]
+  return section.split(/^ {6}- /m).slice(1).map((part) => ({ name: part.match(/^ {8}name: (.+)$/m)?.[1], text: part }))
+}
+const listUnder = (text, key) => {
+  const match = text.match(new RegExp('^( *)' + key + ':\\n((?:\\1 *- .*\\n?)+)', 'm'))
+  assert.ok(match, key + ' 목록이 필요합니다')
+  return match[2].split('\n').filter(Boolean).map((line) => line.trim().slice(2))
+}
+
+// HCL에서 머리(예: data "aws_iam_policy_document" "static_bucket")로 시작하는 블록의 본문을 괄호 짝으로 잘라 냅니다.
+const hclBlock = (text, header, from = 0) => {
+  const start = text.indexOf(header, from)
+  if (start < 0) return null
+  const open = text.indexOf('{', start + header.length)
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '{') depth++
+    else if (text[i] === '}' && --depth === 0) return { body: text.slice(open + 1, i), end: i + 1 }
+  }
+  throw new Error(header + ' 블록이 닫히지 않았습니다')
+}
+const hclBlocks = (text, header) => {
+  const result = []
+  for (let found = hclBlock(text, header); found; found = hclBlock(text, header, found.end)) result.push(found.body)
+  return result
+}
+const withoutComments = (text) => text.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n')
+
+const eks = run(kubectl, ['kustomize', path.join(root, 'infra/k8s/eks')])
+const local = run(kubectl, ['kustomize', path.join(root, 'infra/k8s/local')])
+const deployment = find(eks, 'Deployment', 'static-gateway')
+const signer = containers(deployment).find((container) => container.name === 's3-signer')
+const eksEnv = find(eks, 'ConfigMap', 'static-gateway-env')
+const template = block(find(eks, 'ConfigMap', 'static-gateway-templates-[a-z0-9]+'), 'default.conf.template')
+
+test('운영 EKS 정적 게이트웨이는 루프백의 서명 사이드카로 S3를 읽는다', () => {
+  assert.ok(signer, '서명 사이드카(s3-signer)가 필요합니다')
+  // 공식 이미지, 버전과 멀티 아키텍처 인덱스 다이제스트 고정(ADR 0054)
+  assert.match(signer.text, /image: public\.ecr\.aws\/aws-observability\/aws-sigv4-proxy:1\.13\.1@sha256:[0-9a-f]{64}\n/)
+  assert.deepEqual(listUnder(signer.text, 'args'), [
+    '--port=127.0.0.1:8090', '--name=s3', '--region=$(S3_REGION)', '--host=$(S3_HOST)', '--strip=Connection',
+  ])
+  // pod 밖에서 서명을 빌려 쓰지 못하게 포트를 열지 않고, 인증서 확인을 끄거나 HTTP로 S3를 부르지 않습니다.
+  assert.ok(!/containerPort|no-verify-ssl|upstream-url-scheme|role-arn/.test(signer.text))
+  assert.match(signer.text, /runAsUser: 65532/)
+  assert.match(signer.text, /readOnlyRootFilesystem: true/)
+  assert.match(signer.text, /allowPrivilegeEscalation: false/)
+  assert.match(signer.text, /memory: 256Mi/)
+  // 사이드카의 S3 주소·리전은 Nginx와 같은 ConfigMap에서 받습니다.
+  for (const key of ['S3_HOST', 'S3_REGION']) {
+    assert.match(signer.text, new RegExp('- name: ' + key + '\\n\\s+valueFrom:\\n\\s+configMapKeyRef:\\n\\s+key: ' + key + '\\n\\s+name: static-gateway-env'))
+  }
+  assert.equal(scalar(eksEnv, 'S3_ORIGIN'), 'http://127.0.0.1:8090')
+  assert.match(scalar(eksEnv, 'S3_REGION'), /^[a-z]{2}-[a-z]+-\d$/)
+  // Pod Identity 자격 증명은 사이드카에만 넣고, kubectl 기본 컨테이너는 Nginx로 둡니다.
+  assert.match(deployment, /eks\.amazonaws\.com\/skip-containers: nginx\n/)
+  assert.match(deployment, /kubectl\.kubernetes\.io\/default-container: nginx\n/)
+  assert.match(deployment, /^ {6}serviceAccountName: static-gateway$/m)
+  assert.match(deployment, /^ {6}automountServiceAccountToken: false$/m)
+  const account = find(eks, 'ServiceAccount', 'static-gateway')
+  assert.match(account, /^automountServiceAccountToken: false$/m)
+  assert.match(account, /namespace: gscode-gateway/)
+  // Nginx는 Service·NetworkPolicy의 세 포트 그대로입니다.
+  const nginx = containers(deployment).find((container) => container.name === 'nginx')
+  assert.deepEqual([...nginx.text.matchAll(/containerPort: (\d+)/g)].map((match) => match[1]), ['8080', '8081', '8082'])
+})
+
+test('로컬 오버레이는 사이드카 없이 SeaweedFS를 읽는다', () => {
+  const localDeployment = find(local, 'Deployment', 'static-gateway')
+  assert.deepEqual(containers(localDeployment).map((container) => container.name), ['nginx'])
+  assert.ok(!/serviceAccountName|skip-containers/.test(localDeployment))
+  assert.equal(scalar(find(local, 'ConfigMap', 'static-gateway-env-[a-z0-9]+'), 'S3_ORIGIN'), 'http://host.docker.internal:18333')
+})
+
+test('bootstrap.sh는 사이드카가 반영된 정적 게이트웨이에만 사이드카 주소를 넣는다', async (t) => {
+  const script = await readFile(path.join(root, 'infra/k8s/eks/bootstrap.sh'), 'utf8')
+  const patch = script.split('name: static-gateway-env')[1].split('- target:')[0]
+  assert.match(patch, /- op: replace\n\s+path: \/data\/S3_ORIGIN\n\s+value: \$STATIC_S3_ORIGIN\n/)
+  assert.match(patch, /- op: replace\n\s+path: \/data\/S3_HOST\n\s+value: \$STATIC_BUCKET_DOMAIN\n/)
+  // master에 아직 S3_REGION 키가 없어도 동기화가 깨지지 않게 add입니다.
+  assert.match(patch, /- op: add\n\s+path: \/data\/S3_REGION\n\s+value: \$REGION\n/)
+  assert.match(script, /\. "\$DIR\/static-gateway-origin\.sh"/)
+  assert.match(script, /STATIC_S3_ORIGIN=\$\(static_gateway_s3_origin "\$STATIC_GATEWAY_CONTAINERS" "\$STATIC_BUCKET_DOMAIN"\)/)
+
+  const bash = spawnSync('bash', ['--version'], { stdio: 'ignore', windowsHide: true }).status === 0
+  if (!bash) return t.skip('bash가 없어 주소 고르기 함수는 건너뜁니다')
+  const helper = path.join(root, 'infra/k8s/eks/static-gateway-origin.sh').replaceAll('\\', '/')
+  const origin = (containers) => run('bash', ['-c', '. "$1"; static_gateway_s3_origin "$2" "$3"', 'origin', helper, containers, 'bucket.s3.us-east-2.amazonaws.com']).trim()
+  assert.equal(origin('s3-signer nginx'), scalar(eksEnv, 'S3_ORIGIN'), '사이드카가 있으면 사이드카로 읽습니다')
+  assert.equal(origin(''), scalar(eksEnv, 'S3_ORIGIN'), '새 클러스터(Deployment 없음)는 처음부터 사이드카로 읽습니다')
+  // master 반영 전에 다시 실행해도 정적 앱이 멈추지 않게 예전처럼 버킷을 직접 읽습니다.
+  assert.equal(origin('nginx'), 'https://bucket.s3.us-east-2.amazonaws.com')
+  assert.equal(origin('nginx s3-signer-old'), 'https://bucket.s3.us-east-2.amazonaws.com')
+})
+
+test('정적 버킷 정책은 익명 읽기 없이 정적 게이트웨이 역할만 허용한다', async () => {
+  const tf = withoutComments(await readFile(path.join(root, 'infra/terraform/platform/static.tf'), 'utf8'))
+  const policy = hclBlock(tf, 'data "aws_iam_policy_document" "static_bucket"').body
+  const statements = hclBlocks(policy, 'statement')
+  assert.ok(statements.length >= 2)
+  for (const statement of statements) {
+    const effect = statement.match(/effect\s*=\s*"(\w+)"/)?.[1] ?? 'Allow'
+    const principals = hclBlocks(statement, 'principals').map((body) => body.match(/type\s*=\s*"([^"]+)"/)?.[1])
+    if (effect === 'Allow') assert.ok(!principals.includes('*'), 'Allow 문장에 Principal *가 있으면 안 됩니다:\n' + statement)
+  }
+  const read = statements.find((statement) => /sid\s*=\s*"ReadByStaticGateway"/.test(statement))
+  assert.ok(read, 'ReadByStaticGateway 문장이 필요합니다')
+  assert.match(read, /actions\s*=\s*\["s3:GetObject"\]/)
+  assert.match(hclBlock(read, 'principals').body, /type\s*=\s*"AWS"\s+identifiers\s*=\s*\[module\.static_gateway_pod_identity\.iam_role_arn\]/)
+  assert.match(hclBlock(read, 'condition').body, /variable\s*=\s*"aws:SourceVpce"\s+values\s*=\s*\[aws_vpc_endpoint\.s3\.id\]/)
+  // 퍼블릭 차단은 그대로 켜 둡니다.
+  const block = hclBlock(tf, 'resource "aws_s3_bucket_public_access_block" "static"').body
+  for (const key of ['block_public_acls', 'block_public_policy', 'ignore_public_acls', 'restrict_public_buckets']) {
+    assert.match(block, new RegExp(key + '\\s*=\\s*true'))
+  }
+
+  // 역할은 정적 버킷 파일 읽기만 하고, 운영 오버레이의 서비스 계정에 연결됩니다.
+  const role = hclBlock(tf, 'module "static_gateway_pod_identity"').body
+  assert.match(role, /source\s*=\s*"terraform-aws-modules\/eks-pod-identity\/aws"/)
+  assert.deepEqual([...role.matchAll(/actions\s*=\s*\[([^\]]*)\]/g)].map((match) => match[1].trim()), ['"s3:GetObject"'])
+  assert.match(role, /resources\s*=\s*\["\$\{aws_s3_bucket\.static\.arn\}\/\*"\]/)
+  assert.match(role, /variable\s*=\s*"aws:SourceVpce"/)
+  assert.match(role, /namespace\s*=\s*"gscode-gateway"/)
+  assert.match(role, /service_account\s*=\s*"static-gateway"/)
+  assert.ok(!/attach_\w+_policy\s*=\s*true/.test(role.replace(/attach_custom_policy\s*=\s*true/, '')), '다른 관리형 정책을 붙이지 않습니다')
+})
+
+const dockerReady = spawnSync(docker, ['info'], { stdio: 'ignore', windowsHide: true }).status === 0
+
+const request = (port, pathname, { method = 'GET', headers = {}, body } = {}) =>
+  new Promise((resolve, reject) => {
+    const outgoing = http.request({ host: '127.0.0.1', port, path: pathname, method, headers }, (response) => {
+      const chunks = []
+      response.on('data', (chunk) => chunks.push(chunk))
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    outgoing.on('error', reject)
+    outgoing.end(body)
+  })
+
+test('서명 사이드카와 Nginx를 한 pod처럼 띄우면 서명 요청만 읽히고 실패 문구가 새지 않는다',
+  { skip: !dockerReady && 'Docker가 없어 건너뜁니다', timeout: 180_000 }, async (t) => {
+    const id = randomUUID().slice(0, 8)
+    const name = (part) => 'gscode-static-signer-' + part + '-' + id
+    const network = name('net')
+    const bucket = 'gscode-static'
+    const appRoot = '/fuel-price-3/sha256-' + 'a'.repeat(64)
+    const token = 'pod-identity-token-' + id
+    const work = await mkdtemp(path.join(os.tmpdir(), 'gscode-static-signer-'))
+    const created = []
+    t.after(async () => {
+      for (const args of created) spawnSync(docker, args, { stdio: 'ignore', windowsHide: true })
+      await rm(work, { recursive: true, force: true })
+    })
+    for (const dir of ['seaweed', 'templates', 'agent', 'token']) await mkdir(path.join(work, dir))
+    // 정적 게이트웨이 역할 자리의 계정은 이 버킷 읽기만, 파일을 올릴 관리 계정은 따로 둡니다. 익명 읽기는 두지 않습니다(운영 버킷 정책과 같음).
+    await writeFile(path.join(work, 'seaweed/s3.json'), JSON.stringify({ identities: [
+      { name: 'uploader', credentials: [{ accessKey: 'UPLOADER' + id, secretKey: 'uploader-secret' }], actions: ['Admin', 'Read', 'Write', 'List'] },
+      { name: 'static-gateway', credentials: [{ accessKey: 'GATEWAY' + id, secretKey: 'gateway-secret' }], actions: ['Read:' + bucket] },
+    ] }))
+    await writeFile(path.join(work, 'templates/default.conf.template'), template)
+    // EKS Pod Identity 에이전트처럼 토큰(Authorization)을 확인하고 임시 자격 증명을 줍니다. pod 루프백에서만 받습니다.
+    await writeFile(path.join(work, 'agent/default.conf'), [
+      'server {',
+      '    listen 127.0.0.1:8091;',
+      '    location = /v1/credentials {',
+      '        if ($http_authorization != "' + token + '") { return 401; }',
+      '        default_type application/json;',
+      "        return 200 '" + JSON.stringify({ AccessKeyId: 'GATEWAY' + id, SecretAccessKey: 'gateway-secret', Expiration: '2099-01-01T00:00:00Z' }) + "';",
+      '    }',
+      '}',
+      '',
+    ].join('\n'))
+    await writeFile(path.join(work, 'token/eks-pod-identity-token'), token)
+    await writeFile(path.join(work, 'token/wrong-token'), 'wrong')
+
+    const seaweed = name('s3')
+    const pod = name('nginx')
+    const s3Host = seaweed + ':8333'
+    run(docker, ['network', 'create', network])
+    created.unshift(['network', 'rm', network])
+    run(docker, ['run', '-d', '--name', seaweed, '--network', network,
+      '--mount', 'type=bind,source=' + path.join(work, 'seaweed') + ',target=/config,readonly',
+      seaweedImage, 'server', '-dir=/data', '-ip.bind=0.0.0.0', '-s3', '-s3.port=8333', '-s3.config=/config/s3.json'])
+    created.unshift(['rm', '-f', seaweed])
+    // pod의 네트워크를 Nginx 컨테이너가 갖고, 사이드카·에이전트 흉내가 그 네트워크 네임스페이스에 들어갑니다(같은 127.0.0.1).
+    run(docker, ['run', '-d', '--name', pod, '--network', network, '-p', '127.0.0.1::8080',
+      '-e', 'S3_ORIGIN=' + scalar(eksEnv, 'S3_ORIGIN'), '-e', 'S3_HOST=' + s3Host, '-e', 'S3_PATH_PREFIX=/' + bucket,
+      '-e', 'RESOLVER=127.0.0.11', '-e', 'GSCODE_HOME_URL=https://gscode.localhost/', '-e', 'APP_SHELL_ORIGIN=http://127.0.0.1:9',
+      '--mount', 'type=bind,source=' + path.join(work, 'templates') + ',target=/etc/nginx/templates,readonly',
+      nginxImage])
+    created.unshift(['rm', '-f', pod])
+    run(docker, ['run', '-d', '--name', name('agent'), '--network', 'container:' + pod,
+      '--mount', 'type=bind,source=' + path.join(work, 'agent') + ',target=/etc/nginx/conf.d,readonly', nginxImage])
+    created.unshift(['rm', '-f', name('agent')])
+    const image = signer.text.match(/image: (.+)/)[1]
+    // 렌더링한 인자에 시험 값만 넣습니다. 시험용 SeaweedFS가 HTTP라서 업스트림 방식만 http로 바꿉니다(운영은 HTTPS·인증서 확인).
+    const signerArgs = listUnder(signer.text, 'args')
+      .map((arg) => arg.replace('$(S3_HOST)', s3Host).replace('$(S3_REGION)', scalar(eksEnv, 'S3_REGION')))
+    const startSigner = (tokenFile) => {
+      const container = name('signer')
+      spawnSync(docker, ['rm', '-f', container], { stdio: 'ignore', windowsHide: true })
+      run(docker, ['run', '-d', '--name', container, '--network', 'container:' + pod,
+        '--user', '65532:65532', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+        '-e', 'AWS_CONTAINER_CREDENTIALS_FULL_URI=http://127.0.0.1:8091/v1/credentials',
+        '-e', 'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE=/var/run/secrets/pods.eks.amazonaws.com/serviceaccount/' + tokenFile,
+        '--mount', 'type=bind,source=' + path.join(work, 'token') + ',target=/var/run/secrets/pods.eks.amazonaws.com/serviceaccount,readonly',
+        image, ...signerArgs, '--upstream-url-scheme=http'])
+      return container
+    }
+    created.unshift(['rm', '-f', name('signer')])
+    // 시험 파일은 같은 이미지의 프록시를 관리 계정으로 띄워 S3 API로 올립니다.
+    const uploader = name('uploader')
+    run(docker, ['run', '-d', '--name', uploader, '--network', network, '-p', '127.0.0.1::8080',
+      '-e', 'AWS_ACCESS_KEY_ID=UPLOADER' + id, '-e', 'AWS_SECRET_ACCESS_KEY=uploader-secret',
+      image, '--name=s3', '--region=' + scalar(eksEnv, 'S3_REGION'), '--host=' + s3Host, '--upstream-url-scheme=http'])
+    created.unshift(['rm', '-f', uploader])
+    const port = (container) => Number(run(docker, ['port', container, '8080/tcp']).trim().split('\n')[0].split(':').pop())
+
+    let ready = false
+    for (let attempt = 0; attempt < 60 && !ready; attempt++) {
+      const list = spawnSync(docker, ['exec', seaweed, 'sh', '-c',
+        'echo "s3.bucket.create -name ' + bucket + '" | weed shell -master=127.0.0.1:9333 >/dev/null 2>&1; echo s3.bucket.list | weed shell -master=127.0.0.1:9333'],
+      { encoding: 'utf8', windowsHide: true })
+      ready = list.status === 0 && list.stdout.includes(bucket)
+      if (!ready) await delay(1000)
+    }
+    assert.ok(ready, 'SeaweedFS 시작 실패: ' + spawnSync(docker, ['logs', seaweed], { encoding: 'utf8' }).stderr)
+    const files = {
+      '/index.html': ['text/html', '<!doctype html><title>app</title>'],
+      // 한글·공백 파일 이름은 인코딩된 경로 그대로 서명돼야 합니다(ADR 0015).
+      '/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js': ['text/javascript', 'console.log("한글")'],
+      '/logo.svg': ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    }
+    const uploadPort = port(uploader)
+    for (const [file, [type, body]] of Object.entries(files)) {
+      let response
+      for (let attempt = 0; attempt < 20 && response?.status !== 200; attempt++) {
+        response = await request(uploadPort, '/' + bucket + appRoot + file, { method: 'PUT', headers: { 'Content-Type': type }, body }).catch(() => null)
+        if (response?.status !== 200) await delay(500)
+      }
+      assert.equal(response?.status, 200, file + ' 올리기 실패: ' + response?.body)
+    }
+
+    // 서명 없는 요청(지금까지 VPC 엔드포인트로 허용되던 익명 읽기)은 막힙니다.
+    const anonymous = spawnSync(docker, ['exec', seaweed, 'wget', '-q', '-O', '-', 'http://127.0.0.1:8333/' + bucket + appRoot + '/index.html'],
+      { encoding: 'utf8', windowsHide: true })
+    assert.notEqual(anonymous.status, 0)
+    assert.match(anonymous.stderr, /403/)
+
+    startSigner('eks-pod-identity-token')
+    const gateway = port(pod)
+    const get = (pathname, headers = {}) => request(gateway, pathname, { headers: { 'X-GSCode-Static-Root': appRoot, ...headers } })
+    ready = false
+    for (let attempt = 0; attempt < 100 && !ready; attempt++) {
+      ready = (await get('/').catch(() => null))?.status === 200
+      if (!ready) await delay(200)
+    }
+    assert.ok(ready, '정적 게이트웨이 시작 실패: ' + run(docker, ['logs', name('signer')]) + run(docker, ['logs', pod]))
+
+    await t.test('서명해 읽은 파일·SPA 경로·한글 파일 이름·HEAD·조건부 요청이 그대로 동작한다', async () => {
+      for (const [pathname, file] of [['/', '/index.html'], ['/reports/2026', '/index.html'], ['/logo.svg', '/logo.svg'],
+        ['/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js', '/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js']]) {
+        const response = await get(pathname)
+        assert.equal(response.status, 200, pathname)
+        assert.equal(response.body, files[file][1], pathname)
+        assert.equal(response.headers['content-type'], files[file][0], pathname)
+        assert.ok(!Object.keys(response.headers).some((key) => key.startsWith('x-amz-')), 'S3 내부 헤더는 지웁니다')
+      }
+      assert.equal((await get('/assets/missing-1a2b.js')).status, 404)
+      const head = await request(gateway, '/', { method: 'HEAD', headers: { 'X-GSCode-Static-Root': appRoot } })
+      assert.equal(head.status, 200)
+      const etag = (await get('/index.html')).headers.etag
+      assert.ok(etag)
+      assert.equal((await get('/index.html', { 'If-None-Match': etag })).status, 304)
+      assert.equal((await get('/index.html', { Range: 'bytes=0-8' })).body, '<!doctype')
+    })
+
+    await t.test('사이드카는 pod 밖에서 닿지 않는다(서명을 빌려 쓸 수 없음)', () => {
+      const outside = spawnSync(docker, ['exec', seaweed, 'wget', '-T', '3', '-q', '-O', '-', 'http://' + pod + ':8090/' + bucket + appRoot + '/index.html'],
+        { encoding: 'utf8', windowsHide: true })
+      assert.notEqual(outside.status, 0)
+      assert.match(outside.stderr, /refused|timed out/i)
+    })
+
+    await t.test('자격 증명을 받지 못하면 내부 오류 문구 대신 502를 준다', async () => {
+      startSigner('wrong-token')
+      let response
+      for (let attempt = 0; attempt < 50 && response?.status !== 502; attempt++) {
+        response = await get('/').catch(() => null)
+        if (response?.status !== 502) await delay(200)
+      }
+      for (const pathname of ['/', '/reports/2026', '/logo.svg', '/assets/app-1a2b.js']) {
+        const failed = await get(pathname)
+        assert.equal(failed.status, 502, pathname)
+        assert.equal(failed.body, 'Bad Gateway\n', pathname)
+        assert.equal(failed.headers['cache-control'], 'no-store', pathname)
+      }
+      const logs = spawnSync(docker, ['logs', name('signer')], { encoding: 'utf8', windowsHide: true })
+      assert.match(logs.stdout + logs.stderr, /NoCredentialProviders/, '사이드카 로그에는 원인이 남아야 합니다')
+    })
+
+    await t.test('사이드카가 멈추면 502를 준다', async () => {
+      run(docker, ['rm', '-f', name('signer')])
+      const failed = await get('/')
+      assert.equal(failed.status, 502)
+      assert.equal(failed.body, 'Bad Gateway\n')
+    })
+  })
