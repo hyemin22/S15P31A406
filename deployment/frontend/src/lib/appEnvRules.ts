@@ -14,10 +14,21 @@ export const RESERVED_ENV_KEY_PREFIXES = [
   'LOGGING_',
   'SERVER_',
   'MANAGEMENT_',
+  'LD_',
 ] as const
 
-/** SERVER_PORT 같은 이름은 접두사(SERVER_)로 막습니다. */
-export const RESERVED_ENV_KEYS = ['PATH', 'HOME', 'HOSTNAME', 'PORT', 'DB_HOST', 'DB_USER'] as const
+/** SERVER_PORT 같은 이름은 접두사(SERVER_)로 막고, 런타임이 실행 옵션으로 읽는 이름(JDK_JAVA_OPTIONS 등)은 이름으로 막습니다. */
+export const RESERVED_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'HOSTNAME',
+  'PORT',
+  'DB_HOST',
+  'DB_USER',
+  'JDK_JAVA_OPTIONS',
+  'CATALINA_OPTS',
+  'NODE_OPTIONS',
+] as const
 
 /** 이름에 문제가 있으면 화면에 보여 줄 이유(서버와 같은 문구)를, 없으면 null을 돌려줍니다. */
 export function envKeyProblem(key: string): string | null {

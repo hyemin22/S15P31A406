@@ -38,7 +38,6 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 | 주소 | 내용 |
 | --- | --- |
 | `/actuator/health` | 헬스체크 (liveness, readiness 그룹 포함) |
-| `/actuator/prometheus` | Prometheus 메트릭 |
 | `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 | `/v3/api-docs` | OpenAPI 문서 |
 

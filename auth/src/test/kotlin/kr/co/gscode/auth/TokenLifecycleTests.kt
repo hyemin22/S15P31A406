@@ -2,6 +2,7 @@ package kr.co.gscode.auth
 
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
+import kr.co.gscode.auth.mcp.McpOAuthProperties
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.repository.AuthRepository
 import kr.co.gscode.auth.session.repository.LoginSession
@@ -31,6 +32,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TokenLifecycleTests {
+    @Test
+    fun `액세스 토큰 기본 수명은 플랫폼·MCP 모두 5분이다`() {
+        // 배포·운영은 세션을 확인하지 않으므로 폐기된 세션의 토큰이 통과하는 시간을 5분으로 줄였다(S15P31A406-551, ADR 0006).
+        assertEquals(Duration.ofMinutes(5), JwtProperties("https://issuer.example.invalid", "test").timeToLive)
+        assertEquals(Duration.ofMinutes(5), McpOAuthProperties().accessTokenTimeToLive)
+    }
+
     @Test
     fun `발급 처리에 걸린 시간을 제외한 실제 액세스 만료 시간을 반환한다`() {
         val clock = MutableClock(Instant.parse("2026-10-19T00:00:00Z"))

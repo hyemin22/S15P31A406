@@ -30,10 +30,10 @@ function deferredResponse() {
   })
   return { promise, resolve }
 }
-const token = () =>
-  `header.${btoa(JSON.stringify({ sub: '42', roles: ['DEVELOPER'], exp: Math.floor(Date.now() / 1000) + 900 }))}.signature`
-const success = () =>
-  new Response(JSON.stringify({ data: { accessToken: token() } }), { status: 200 })
+const token = (lifetimeSeconds = 900) =>
+  `header.${btoa(JSON.stringify({ sub: '42', roles: ['DEVELOPER'], exp: Math.floor(Date.now() / 1000) + lifetimeSeconds }))}.signature`
+const success = (lifetimeSeconds?: number) =>
+  new Response(JSON.stringify({ data: { accessToken: token(lifetimeSeconds) } }), { status: 200 })
 const profile = (memberId = 42) =>
   new Response(
     JSON.stringify({
@@ -190,6 +190,24 @@ describe('SSO session', () => {
     expect(value.getAccessToken()).toBeNull()
     await vi.advanceTimersByTimeAsync(900000)
     expect(fetchMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('인증 서버의 5분 토큰도 만료 30초 전에만 갱신한다', async () => {
+    fetchMock.mockImplementation((url) =>
+      Promise.resolve(String(url).endsWith('/me') ? profile() : success(300)),
+    )
+    const value = session()
+    await value.restore()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // 4분 29초까지는 다시 부르지 않고, 4분 30초에 토큰과 프로필을 한 번씩 다시 받는다
+    await vi.advanceTimersByTimeAsync(269000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    // 이어서 받은 토큰도 같은 간격으로 갱신한다(9분 동안 2번)
+    await vi.advanceTimersByTimeAsync(270000)
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(value.getAccessToken()).toBeTruthy()
   })
 
   it('창 포커스로 시작된 재확인 중에 눌러도 한 번에 로그아웃한다', async () => {

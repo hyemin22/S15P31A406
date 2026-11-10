@@ -121,7 +121,8 @@ class McpAuthorizationServerTests {
         assertEquals(listOf("DEVELOPER"), claims.getStringListClaim("roles"))
         val connectionId = claims.getStringClaim("sid")
         assertNotNull(UUID.fromString(claims.jwtid))
-        assertTrue(claims.expirationTime.time - claims.issueTime.time <= 15 * 60 * 1000)
+        // MCP 액세스 토큰 수명은 5분이다(S15P31A406-551).
+        assertEquals(5 * 60 * 1000L, claims.expirationTime.time - claims.issueTime.time)
 
         // 연결은 DB에 한 행, 토큰 버전은 Redis에 있습니다. 인가 요청·코드는 남지 않습니다.
         val row =
