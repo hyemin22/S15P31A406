@@ -46,6 +46,23 @@ variables:
   CACHE_COMPRESSION_LEVEL: fastest
   ARTIFACT_COMPRESSION_LEVEL: fast
 
+# --- 비밀값 검사: MR에 새로 들어온 커밋만 Gitleaks로 봅니다(S15P31A406-559, 보안 점검 V6-TOOLS-01) --------
+# 찾으면 잡이 실패해 MR을 막습니다. 값은 로그에 가려서(--redact) 찍습니다. 오탐 예외는 저장소 루트 .gitleaks.toml에 둡니다.
+# 이미 히스토리에 있는 커밋은 다시 보지 않습니다(히스토리 재작성은 하지 않음). 비교 기준 커밋이 필요해 전체 히스토리를 받습니다.
+secret-scan:
+  tags: *light-runner
+  stage: verify
+  image:
+    name: zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - gitleaks git . --config .gitleaks.toml --log-opts="$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD" --redact --exit-code 1 --no-banner --verbose
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
 # --- 백엔드: 컴파일, ktlint, 테스트(./gradlew :<모듈>:build) ------------------------------
 .gradle:
   stage: verify
