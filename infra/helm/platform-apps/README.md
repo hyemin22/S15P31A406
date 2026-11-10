@@ -82,7 +82,7 @@ deploymentOpsInternal:
 인증 서버 Redis에는 로그인 세션과 앱·회원 권한 캐시가 있어, 다른 pod가 읽거나 바꾸면 권한을 올릴 수 있습니다(S15P31A406-547, 보안 점검 V4-EDGE-01). 차트는 두 겹으로 막습니다.
 
 - **NetworkPolicy `redis`(항상 그림)**: Redis pod의 수신을 같은 Namespace의 `app.kubernetes.io/name: auth` pod에서 오는 TCP 6379로만 제한합니다. 다른 플랫폼 pod와 사용자 앱 Namespace는 닿지 않습니다. EKS에서는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)이 켜져야 실제로 동작합니다. 플랫폼 Namespace 전체 default-deny는 아직 두지 않았습니다.
-- **비밀번호 `redis.auth.enabled`(기본 false)**: 켜면 ExternalSecret이 `<global.ssmPrefix>/auth/redis-password`를 읽어 `redis.auth.secretName`(기본 `redis-auth-v1`)의 `password` 키를 만듭니다. Redis는 `--requirepass $(REDIS_PASSWORD)`로 받고 준비 상태 검사의 `redis-cli`는 `REDISCLI_AUTH`로 같은 값을 쓰며, 인증 서버에만 `AUTH_REDIS_PASSWORD`로 넣습니다. 다른 백엔드와 `auth-env`에는 넣지 않습니다.
+- **비밀번호 `redis.auth.enabled`(기본 true, 운영 SSM 값을 2026-11-10에 등록하고 켬)**: 켜면 ExternalSecret이 `<global.ssmPrefix>/auth/redis-password`를 읽어 `redis.auth.secretName`(기본 `redis-auth-v1`)의 `password` 키를 만듭니다. Redis는 `--requirepass $(REDIS_PASSWORD)`로 받고 준비 상태 검사의 `redis-cli`는 `REDISCLI_AUTH`로 같은 값을 쓰며, 인증 서버에만 `AUTH_REDIS_PASSWORD`로 넣습니다. 다른 백엔드와 `auth-env`에는 넣지 않습니다.
 
 ```yaml
 redis:

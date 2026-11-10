@@ -62,8 +62,15 @@ test('Secret 버전과 SSM prefix를 바꾸면 Redis와 인증 서버가 같은 
   assert.ok(secretEnv(required(yaml, 'Deployment', 'auth')).some(([name, secret]) => name === 'AUTH_REDIS_PASSWORD' && secret === 'redis-auth-v2'))
 })
 
-test('운영 기본값은 SSM 등록 전이라 비밀번호를 켜지 않아 ExternalSecret과 비밀번호 인자를 만들지 않는다', () => {
+test('운영 기본값은 비밀번호를 켜서 ExternalSecret과 비밀번호 인자를 만든다', () => {
   const yaml = render()
+  required(yaml, 'ExternalSecret', 'redis-auth-v1')
+  assert.ok(args(required(yaml, 'Deployment', 'redis')).includes('--requirepass'))
+  assert.ok(secretEnv(required(yaml, 'Deployment', 'auth')).some(([name]) => name === 'AUTH_REDIS_PASSWORD'))
+})
+
+test('끄면 ExternalSecret과 비밀번호 인자를 만들지 않는다', () => {
+  const yaml = render('--set', 'redis.auth.enabled=false')
   assert.equal(resource(yaml, 'ExternalSecret', 'redis-auth-v1'), undefined)
   assert.ok(!yaml.includes('redis-password'))
   assert.ok(!yaml.includes('AUTH_REDIS_PASSWORD'))
@@ -71,7 +78,7 @@ test('운영 기본값은 SSM 등록 전이라 비밀번호를 켜지 않아 Ext
 })
 
 test('NetworkPolicy는 비밀번호 설정과 관계없이 Redis 수신을 같은 Namespace의 인증 서버 pod 6379로만 제한한다', () => {
-  for (const options of [[], on]) {
+  for (const options of [['--set', 'redis.auth.enabled=false'], on]) {
     const policy = required(render(...options), 'NetworkPolicy', 'redis')
     assert.match(policy, /\nspec:\n  podSelector:\n    matchLabels: \{app\.kubernetes\.io\/name: redis\}\n  policyTypes: \[Ingress\]\n/)
     const ingress = policy.slice(policy.indexOf('  ingress:'))
