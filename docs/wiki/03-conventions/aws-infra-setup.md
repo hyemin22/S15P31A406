@@ -440,7 +440,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
 | `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림), 배포 플랫폼(공개 심사 결과 Teams 알림) | `secrets.ops.teamsWebhookUrl`, `secrets.deployment.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
 | `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림), 배포 플랫폼(공개 심사 결과 메일) | `secrets.ops.outlookWebhookUrl`, `secrets.deployment.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
-| `auth/redis-password` | `AUTH_REDIS_PASSWORD`(인증 서버), `REDIS_PASSWORD`·`REDISCLI_AUTH`(Redis) | 인증 서버 Redis 비밀번호(requirepass). 별도 Secret `redis-auth-v1`로 Redis와 인증 서버에만 넣음 | `redis.auth.enabled`(기본 false, 아직 등록 전) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-547). 켜거나 바꾸면 Redis가 다시 떠서 전체 재로그인 |
+| `auth/redis-password` | `AUTH_REDIS_PASSWORD`(인증 서버), `REDIS_PASSWORD`·`REDISCLI_AUTH`(Redis) | 인증 서버 Redis 비밀번호(requirepass). 별도 Secret `redis-auth-v1`로 Redis와 인증 서버에만 넣음 | `redis.auth.enabled`(기본 true, 2026-11-10 등록) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-547). 켜거나 바꾸면 Redis가 다시 떠서 전체 재로그인 |
 | `deployment/argocd-webhook-token` | `ARGOCD_WEBHOOK_TOKEN` | 배포 플랫폼(Argo CD 웹훅 HOOK-04 검증), Argo CD(`argocd-notifications-secret`의 `gscode-webhook-token`, `infra/k8s/eks/argocd-notifications-secret.yaml`) | `secrets.deployment.argocdWebhookToken`(2026-10-28 등록, 켬) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-290) |
 
 - 서비스 토큰은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 같은 경로 하나를 인증 서버와 운영 관리가 함께 읽으므로 검증하는 쪽과 부르는 쪽 값이 어긋나지 않습니다.
