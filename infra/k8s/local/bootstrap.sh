@@ -258,6 +258,15 @@ DEPLOY_REPO_READ_USERNAME=$(env_value DEPLOY_REPO_READ_USERNAME)
 DEPLOY_REPO_READ_TOKEN=$(env_value DEPLOY_REPO_READ_TOKEN)
 if [ -n "$DEPLOY_REPO_URL" ] && [ -n "$DEPLOY_REPO_BRANCH" ] && [ -n "$DEPLOY_REPO_READ_TOKEN" ]; then
   log "배포 정의 저장소 연결 ($DEPLOY_REPO_BRANCH)"
+  # 앱 Namespace 격리 NetworkPolicy의 DB 대역(S15P31A406-562). 정적 게이트웨이 pod에서 host.docker.internal을 찾습니다.
+  # 찾지 못하면 비워 두고(DB 규칙 없음), 정책을 집행하는 클러스터에서는 앱 pod가 앱 DB에 연결하지 못합니다.
+  APP_DB_IP=$($K -n gscode-gateway exec deploy/static-gateway -- getent hosts host.docker.internal 2>/dev/null | awk 'NR == 1 { print $1 }' || true)
+  APP_DB_CIDRS=
+  if [[ $APP_DB_IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    APP_DB_CIDRS="$APP_DB_IP/32"
+  else
+    echo "(경고) host.docker.internal 주소를 찾지 못해 앱 NetworkPolicy에 DB 대역을 넣지 않습니다." >&2
+  fi
   cat <<EOF | $K apply -f - >/dev/null
 apiVersion: v1
 kind: Secret
@@ -307,6 +316,9 @@ spec:
             port: $POSTGRES_PORT
             iam: false
             region: ""
+          # 앱 Namespace 격리(S15P31A406-562). 앱 pod가 호스트의 PostgreSQL로 나가도록 클러스터 안에서 본 host.docker.internal 주소를 넣습니다.
+          networkPolicy:
+            databaseCidrs: [$APP_DB_CIDRS]
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

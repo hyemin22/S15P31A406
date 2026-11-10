@@ -85,4 +85,5 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 - ALB 헬스체크가 Envoy 프록시의 `19003` 포트로 들어오는지(Load Balancer Controller가 보안 그룹 규칙을 함께 여는지)
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`)
 - 정적 게이트웨이의 NetworkPolicy가 동작하려면 VPC CNI의 네트워크 정책 기능을 켜야 합니다(`enableNetworkPolicy`). 켜지 않으면 정책이 무시됩니다.
+- 사용자 앱 Namespace 격리 NetworkPolicy `app-isolation`(S15P31A406-562)도 같습니다. 배포 정의 저장소의 라우팅 차트가 앱 Namespace마다 만들고, 앱 pod는 같은 Namespace·Envoy 프록시에서만 받고 DNS·같은 Namespace·앱 DB·Pod Identity 에이전트·인터넷 HTTPS로만 보냅니다. 앱 DB 대역은 `eks/bootstrap.sh`가 RDS DB 서브넷 그룹에서 읽어 루트 Application의 `env.networkPolicy.databaseCidrs`로 넣습니다(`eks/app-db-cidrs.sh`). 허용 목록과 근거는 배포 정의 저장소 README 「앱 Namespace 격리」에 있습니다.
 - 승인한 이미지는 `release-{공개요청 ID}`, 중단 이미지는 `release-stopped-{digest}` 태그로 보호합니다. 일반 개발 이미지의 최신 30개 보관 규칙과 보호 태그 규칙을 구분합니다. 승인 태그는 ReleaseImageTagService가 재시도하며, 중단은 태그 보호 확인 후 DB를 회수합니다.
