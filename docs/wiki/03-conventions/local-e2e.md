@@ -625,7 +625,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 
 - 앱 로그(13-3, LOG-01)는 배포 백엔드가 운영 관리 내부 API(INT-06)로 Loki를 묻습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 로컬 compose에는 Loki가 없어 `.env`의 `OPS_BASE_URL`·`DEPLOYMENT_OPS_INTERNAL_TOKEN`·`LOKI_URL`을 비워 두고, 그러면 「오류 없음」이 아니라 ERR-LOG-03으로 답합니다. 실제 로그까지 확인하려면 Loki를 따로 띄워 운영 관리 `LOKI_URL`에 넣고, 로컬 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` 토큰을 발급해 두 백엔드의 `DEPLOYMENT_OPS_INTERNAL_TOKEN`에 같은 값으로, 배포 백엔드 `OPS_BASE_URL`에 `http://localhost:8081`(운영 관리 백엔드 주소)을 넣습니다. 로컬 Kubernetes에는 로그 수집기가 없으므로 Loki에는 직접 넣은 로그만 있습니다.
-- 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
+- 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명·클레임만 검증하고, 운영에도 앞단의 세션 확인이 없어 운영과 같은 동작입니다. 알려진 위험이며 후속안은 [ADR 0008 「현재 상태」](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)에 있습니다.
 - 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
 
 ## 7. 다시 로그인해야 하는 경우와 문제 해결
