@@ -22,11 +22,17 @@ object AppEnvRules {
      * - `SPRING_`, `JAVA_`: 실행 설정(프로필·데이터 소스·JVM 옵션)을 바꿔 플랫폼 기본값을 우회함
      * - `LOGGING_`: 차트가 넣는 구조화 로그 설정(`LOGGING_STRUCTURED_FORMAT_CONSOLE`, 가드레일 G-11)
      * - `SERVER_`, `MANAGEMENT_`: 템플릿이 고정한 포트 8080과 상태 확인·지표 주소(가드레일 G-06)
+     * - `LD_`: 동적 링커 설정(`LD_PRELOAD`·`LD_LIBRARY_PATH` 등). 실행 파일에 다른 라이브러리를 끼워 넣음
      */
-    val RESERVED_PREFIXES = listOf("GSCODE_", "AWS_", "KUBERNETES_", "SPRING_", "JAVA_", "LOGGING_", "SERVER_", "MANAGEMENT_")
+    val RESERVED_PREFIXES = listOf("GSCODE_", "AWS_", "KUBERNETES_", "SPRING_", "JAVA_", "LOGGING_", "SERVER_", "MANAGEMENT_", "LD_")
 
-    /** 운영체제·클러스터가 정하는 이름과, 앱 전용 DB(S15P31A406-288)에서 플랫폼이 넣을 수 있는 이름입니다. */
-    val RESERVED_NAMES = setOf("PATH", "HOME", "HOSTNAME", "PORT", "DB_HOST", "DB_USER")
+    /**
+     * 운영체제·클러스터가 정하는 이름, 앱 전용 DB(S15P31A406-288)에서 플랫폼이 넣을 수 있는 이름,
+     * 그리고 접두어로는 막히지 않지만 런타임이 실행 옵션으로 읽는 이름(JVM `JDK_JAVA_OPTIONS`, Tomcat `CATALINA_OPTS`, Node.js `NODE_OPTIONS`)입니다.
+     * `_JAVA_OPTIONS`는 이름 형식(대문자로 시작)에서 막힙니다.
+     */
+    val RESERVED_NAMES =
+        setOf("PATH", "HOME", "HOSTNAME", "PORT", "DB_HOST", "DB_USER", "JDK_JAVA_OPTIONS", "CATALINA_OPTS", "NODE_OPTIONS")
 
     /**
      * 이름에 이 낱말이 들어가면 비밀정보로 봅니다. AI 도구(MCP)로 일반 값을 넣을 때만 씁니다(ERR-ENV-03).
