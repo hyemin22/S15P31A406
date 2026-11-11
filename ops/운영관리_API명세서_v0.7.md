@@ -19,7 +19,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 기본 경로 | `/api/v1`. 팀 백엔드 API 규칙대로 앱 단위 API는 `/api/v1/services/{projectId}/...`, 관리 화면 전용 조회와 관리 작업은 `/api/v1/admin/services/...`. 같은 경로라도 메서드마다 권한이 다르므로 권한은 아래 목록의 권한 칸을 따름 |
 | 인증 | SSO 후 발급된 플랫폼 JWT(ADR 0008) 또는 개인 액세스 토큰을 `Authorization: Bearer`로 전달. MCP 도구는 개인 액세스 토큰 |
 | 권한 표기 | 관리자(`ADMIN`) · 승인자(`REVIEWER`) · 담당자(그 앱의 `owner_id`. 팀 명세의 `소유자`) |
-| 관리자 전용 | 운영 관리 화면과 `/api/v1/admin` 아래 API는 관리자만 씀(S15P31A406-262). 보안 설정이 토큰 역할 `ADMIN`이 아니면 서비스보다 먼저 403 `ERR-COMMON-03`(토큰이 없으면 401 `ERR-COMMON-02`)으로 막고, 서비스가 DB의 현재 역할을 한 번 더 확인함. 현업자도 부르는 `/api/v1/services/...`(헬스·오류·연장 등), `/api/v1/notifications/...`, `/internal/...`은 아래 권한 칸대로 서비스가 확인함 |
+| 관리자 전용 | 운영 관리 화면과 `/api/v1/admin` 아래 API는 관리자만 씀(S15P31A406-262). 보안 설정이 토큰 역할 `ADMIN`이 아니면 서비스보다 먼저 403 `ERR-COMMON-03`(토큰이 없으면 401 `ERR-COMMON-02`)으로 막고, 서비스가 DB의 현재 역할을 한 번 더 확인함. 현업자도 부르는 `/api/v1/services/...`(헬스·오류·연장 등), `/api/v1/notifications/...`, `/internal/...`은 아래 권한 칸대로 서비스가 확인함. 다만 `/api` 아래 모든 API는 보안 설정이 토큰부터 확인해, 토큰이 없거나 검증되지 않으면 요청 파라미터를 읽기 전에 401 `ERR-COMMON-02`로 거절함(잘못된 파라미터도 400이 아니라 401, S15P31A406-576). 공개키가 없는 로컬 모드(`OPS_LOCAL_AUTH`, `X-Member-Id` 헤더)는 예외 |
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
