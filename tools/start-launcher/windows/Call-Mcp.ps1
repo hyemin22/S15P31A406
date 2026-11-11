@@ -27,9 +27,9 @@ try {
   Update-GSCodeToolPath
   Set-GSCodeLocalCa $root
   # 앱에 포함된 엔진만 보완 호출에 사용한다. 독립 CLI를 탐지하거나 설치하지 않는다.
-  $cli = Get-GSCodeChatGptEngine
   $phase = 'CONFIG'
-  if ((Get-GSCodeMcpServerUrl $cli).TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw 'Server mismatch' }
+  try { $cli = Get-GSCodeChatGptEngine } catch { throw (New-GSCodeConnectionError 'engine-missing') }
+  if ((Get-GSCodeMcpServerUrl $cli).TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw (New-GSCodeConnectionError 'config') }
   $phase = 'CALL'
   $result = Invoke-GSCodeMcpTool $cli $Tool $toolArguments -CreationApproved:$CreationApproved
   if (-not $result.PSObject.Properties['isError'] -and -not $result.PSObject.Properties['content']) { throw 'Invalid MCP result' }
@@ -42,6 +42,13 @@ try {
     CONFIG = '설치한 GSCode 서버와 현재 연결 설정을 확인해 주세요.'
     CALL = 'GSCode 호출을 완료하지 못했어요. 연결과 서버 상태를 확인해 주세요.'
   }
-  [Console]::Out.WriteLine((@{ isError = $true; error = @{ code = ('ERR-LAUNCHER-MCP-' + $phase); message = $messages[$phase] } } | ConvertTo-Json -Depth 5 -Compress))
+  $failure = if ($phase -in @('CONFIG', 'CALL') -and (Get-Command Get-GSCodeConnectionErrorCode -ErrorAction SilentlyContinue)) { Get-GSCodeConnectionErrorCode $_ } else { $null }
+  $errorInfo = @{ code = ('ERR-LAUNCHER-MCP-' + $phase); message = $messages[$phase] }
+  if ($failure) {
+    # 분류된 연결 오류는 분류별 고정 안내만 돌려준다. 인증 오류와 네트워크·인증서·시간 초과를 구분할 수 있게 한다.
+    $errorInfo.reason = $failure
+    $errorInfo.message = $_.Exception.Message
+  }
+  [Console]::Out.WriteLine((@{ isError = $true; error = $errorInfo } | ConvertTo-Json -Depth 5 -Compress))
   exit 1
 }
