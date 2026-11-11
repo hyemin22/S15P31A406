@@ -104,6 +104,7 @@ deploymentOpsInternal:
 # 값을 등록하기 전에 켜면 ExternalSecret이 실패해 pod가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다.
 # 경로·만드는 방법은 운영 인프라 매뉴얼 10-5(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
 # 운영 SSM 등록 완료(2026-10-27, deployment.ragLlmApiKey는 2026-11-04). 아래 키를 모두 켭니다.
+# deployment.ragLlmBaseUrl·ragLlmModel(S15P31A406-572)은 2026-11-11 등록(OpenAI gpt-4o-mini, 2027-01-14 종료 전에 교체).
 secrets:
   # 인증 서버 auth-env에 더합니다. 앱 주소의 /actuator/health·/actuator/prometheus 서비스 토큰 검증(ADR 0021).
   auth:
@@ -120,6 +121,10 @@ secrets:
     thumbnailCaptureKey: true   # THUMBNAIL_CAPTURE_KEY ← service-tokens/thumbnail-capture-key (인증 서버와 같은 값)
     # 거버넌스 RAG 판정 LLM(OpenAI 호환 API)의 Bearer key(ADR 0048). SSM에 등록한 뒤 켭니다(운영 인프라 매뉴얼 10-14).
     ragLlmApiKey: true          # RAG_LLM_API_KEY ← deployment/rag-llm-api-key
+    # 판정 LLM 주소·모델 이름(S15P31A406-572). 켜면 rag.llm.baseUrl·model 대신 SSM 값을 써서, 공급자를 바꿀 때 릴리스 없이
+    # SSM 값을 고치고 Secret 동기화·배포 백엔드 재시작만 합니다(운영 인프라 매뉴얼 10-14).
+    ragLlmBaseUrl: true         # RAG_LLM_BASE_URL ← deployment/rag-llm-base-url
+    ragLlmModel: true           # RAG_LLM_MODEL ← deployment/rag-llm-model
   # 운영 관리 ops-env에 넣습니다. 하나라도 켜면 ops-env를 만들고 ops-backend가 envFrom으로 읽습니다.
   ops:
     healthCheckToken: true      # HEALTH_CHECK_TOKEN ← service-tokens/health-check (인증 서버와 같은 값)
@@ -205,6 +210,7 @@ sampleData:
 # 운영에서 켬(2026-11-04, S15P31A406-447): 0023 적용, key 등록, 판정 LLM은 Ollama 클라우드 gemma4:31b.
 rag:
   enabled: true
+  # secrets.deployment.ragLlmBaseUrl·ragLlmModel을 켜면 아래 두 값은 쓰지 않고 SSM 값을 씁니다(운영 기본값).
   llm:
     # OpenAI 호환 Chat Completions API의 /chat/completions 앞 주소입니다. 기본값은 Ollama 클라우드입니다.
     baseUrl: https://ollama.com/v1

@@ -102,16 +102,19 @@ redis:
 secrets:
   deployment:
     ragLlmApiKey: true   # deployment-env에 RAG_LLM_API_KEY ← <global.ssmPrefix>/deployment/rag-llm-api-key
+    ragLlmBaseUrl: true  # deployment-env에 RAG_LLM_BASE_URL ← <global.ssmPrefix>/deployment/rag-llm-base-url
+    ragLlmModel: true    # deployment-env에 RAG_LLM_MODEL ← <global.ssmPrefix>/deployment/rag-llm-model
 rag:
   enabled: true          # RAG_ENABLED
   llm:
-    baseUrl: https://ollama.com/v1   # RAG_LLM_BASE_URL
-    model: gemma4:31b                # RAG_LLM_MODEL. 비우면 넣지 않아 RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됨
+    baseUrl: https://ollama.com/v1   # RAG_LLM_BASE_URL. secrets.deployment.ragLlmBaseUrl을 끌 때만 씀
+    model: gemma4:31b                # RAG_LLM_MODEL. secrets.deployment.ragLlmModel을 끌 때만 씀. 비우면 넣지 않아 RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됨
 ```
 
-- 판정 LLM 주소·모델 이름은 비밀이 아니라 Deployment 환경 변수로, key는 Secret `deployment-env`로 넣습니다. 둘은 따로 켜므로 key 없이 주소만 바꿔 클러스터 안 LLM을 쓸 수도 있습니다.
+- 판정 LLM key는 Secret `deployment-env`로 넣습니다. 주소·모델 이름도 `secrets.deployment.ragLlmBaseUrl`·`ragLlmModel`을 켜면 같은 Secret에서 읽어(운영 기본값, S15P31A406-572), 공급자를 바꿀 때 릴리스 없이 SSM 값을 고치고 Secret 동기화·배포 백엔드 재시작만 합니다. 이때 차트는 Deployment `env`에 그 값을 넣지 않습니다. `env`가 `envFrom`보다 앞서므로 넣으면 차트 값이 SSM 값을 가리기 때문입니다.
+- 끄면 주소·모델 이름은 차트 값 `rag.llm.*`로 Deployment 환경 변수에 들어갑니다. key·주소·모델은 따로 켜므로 key 없이 주소만 바꿔 클러스터 안 LLM을 쓸 수도 있습니다.
 - `rag.enabled`를 켜면 배포 백엔드에만 `JAVA_TOOL_OPTIONS=-Xmx<rag.heap>`(기본 768m)과 `rag.resources`(요청 1200Mi, 한도 1600Mi)를 씁니다. 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 쓰기 때문입니다(ADR 0044 결정 9). 다른 백엔드는 그대로 `-XX:MaxRAMPercentage=75`와 `resources.backend`를 씁니다.
-- 켠 채 `rag.llm.baseUrl`이나 `rag.heap`을 비우면 렌더링을 멈춥니다.
+- 켠 채 `rag.heap`을 비우거나, 주소를 차트 값으로 넣으면서(`ragLlmBaseUrl` 끔) `rag.llm.baseUrl`을 비우면 렌더링을 멈춥니다.
 
 ## 검증
 

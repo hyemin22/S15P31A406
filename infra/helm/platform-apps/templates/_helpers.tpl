@@ -33,7 +33,9 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
     (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
     (list "argocdWebhookToken" "ARGOCD_WEBHOOK_TOKEN" "deployment/argocd-webhook-token")
     (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key")
-    (list "ragLlmApiKey" "RAG_LLM_API_KEY" "deployment/rag-llm-api-key"))
+    (list "ragLlmApiKey" "RAG_LLM_API_KEY" "deployment/rag-llm-api-key")
+    (list "ragLlmBaseUrl" "RAG_LLM_BASE_URL" "deployment/rag-llm-base-url")
+    (list "ragLlmModel" "RAG_LLM_MODEL" "deployment/rag-llm-model"))
   "ops" (list
     (list "healthCheckToken" "HEALTH_CHECK_TOKEN" "service-tokens/health-check")
     (list "metricsTargetsToken" "METRICS_TARGETS_TOKEN" "service-tokens/metrics-targets")
@@ -166,14 +168,21 @@ livenessProbe:
 
 {{/* 배포 플랫폼의 거버넌스 RAG(gscode.rag.*, ADR 0044·0047·0048). rag.enabled가 기능 플래그이고, 켜면 판정 LLM 주소와 모델 이름을 넣습니다.
      모델 이름이 비어 있으면 넣지 않아, RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됩니다. 판정 LLM key는 비밀값이라 여기 넣지 않고
-     Secret deployment-env(secrets.deployment.ragLlmApiKey)로 넣습니다. */}}
+     Secret deployment-env(secrets.deployment.ragLlmApiKey)로 넣습니다.
+     주소·모델도 SSM에서 읽게 켜면(secrets.deployment.ragLlmBaseUrl·ragLlmModel, S15P31A406-572) 여기서는 빼고 deployment-env 값을 씁니다.
+     Deployment env가 envFrom보다 앞서므로, 둘 다 넣으면 차트 값이 SSM 값을 가립니다. */}}
 {{- define "platform-apps.ragEnv" -}}
 {{- $r := .Values.rag -}}
+{{- $fromSsm := .Values.secrets.deployment | default dict -}}
 - {name: RAG_ENABLED, value: {{ ternary "true" "false" (eq (toString $r.enabled) "true") | quote }}}
 {{- if eq (toString $r.enabled) "true" }}
+{{- if not $fromSsm.ragLlmBaseUrl }}
 - {name: RAG_LLM_BASE_URL, value: {{ required "rag.llm.baseUrl이 필요합니다" $r.llm.baseUrl | quote }}}
+{{- end }}
+{{- if not $fromSsm.ragLlmModel }}
 {{- with $r.llm.model }}
 - {name: RAG_LLM_MODEL, value: {{ . | quote }}}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end -}}
