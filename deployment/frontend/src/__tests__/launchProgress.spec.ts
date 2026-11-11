@@ -18,7 +18,7 @@ it.each(['busy', 'startFailed'])('%s이면 안내 후 조회를 종료한다', a
   vi.stubGlobal('fetch', fetcher)
   const state = vi.fn<Parameters<typeof listenForLaunchProgress>[3]>()
   const timeout = vi.fn<() => void>()
-  listenForLaunchProgress(id, 'claude', 55001, state, timeout)
+  listenForLaunchProgress(id, 'claude', 48731, state, timeout)
   await vi.advanceTimersByTimeAsync(600000)
   expect(state).toHaveBeenCalledExactlyOnceWith(terminal)
   expect(fetcher).toHaveBeenCalledOnce()
@@ -89,11 +89,15 @@ it('화면 종료 시 미완료 요청을 취소한다', async () => {
   expect(fetcher.mock.calls[0]![1].signal.aborted).toBe(true)
   expect(timeout).not.toHaveBeenCalled()
 })
-it('진행 포트는 제한된 범위만 기획 URI에 담는다', () => {
+it('고정 포트와 이전 동적 포트만 기획 URI에 담는다', () => {
+  expect(
+    new URL(planLaunchUrl('앱', id, false, 'codex', 48731)).searchParams.get('progressPort'),
+  ).toBe('48731')
   expect(
     new URL(planLaunchUrl('앱', id, false, 'claude', 55001)).searchParams.get('progressPort'),
   ).toBe('55001')
-  expect(() => planLaunchUrl('앱', id, false, 'codex', 80)).toThrow(
-    '진행 상태 연결 포트가 올바르지 않습니다.',
-  )
+  for (const port of [80, 48730, 48732, 49151, 65536, 48731.5, NaN])
+    expect(() => planLaunchUrl('앱', id, false, 'codex', port)).toThrow(
+      '진행 상태 연결 포트가 올바르지 않습니다.',
+    )
 })

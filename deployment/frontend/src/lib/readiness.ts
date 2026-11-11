@@ -1,4 +1,5 @@
 import type { LauncherClient } from './launcher'
+import { LAUNCHER_STATUS_PORT } from './launcher'
 
 export const readinessTools = {
   codexDesktop: 'ChatGPT 앱 (Codex)',
@@ -55,7 +56,7 @@ export function parseReadinessReport(text: string): ReadinessReport {
 }
 
 export function readinessPort(): number {
-  return 49152 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 16384)
+  return LAUNCHER_STATUS_PORT
 }
 
 export function readinessLaunchUrl(
@@ -67,8 +68,7 @@ export function readinessLaunchUrl(
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId) ||
     !['codex', 'claude'].includes(client) ||
     !Number.isInteger(port) ||
-    port < 49152 ||
-    port > 65535
+    (port !== LAUNCHER_STATUS_PORT && (port < 49152 || port > 65535))
   )
     throw new Error('설치 확인 요청이 올바르지 않습니다.')
   return (

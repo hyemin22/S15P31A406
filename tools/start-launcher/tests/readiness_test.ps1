@@ -22,6 +22,8 @@ Reject { Invoke-GSCodeCheckServer '' ([pscustomobject]@{}) @{} -InstallationChec
 $id = [Guid]::NewGuid().ToString('D')
 $uri = 'gscode://check?requestId=' + $id + '&client=claude&port=55001'
 Equal 55001 (Read-GSCodeRequest $uri).port
+Equal 48731 (Read-GSCodeRequest ($uri.Replace('55001','48731'))).port
+foreach ($badPort in @('48730','48732','49151')) { Reject { Read-GSCodeRequest ($uri.Replace('55001',$badPort)) } }
 foreach ($bad in @(($uri + '&command=calc'), ($uri + '&returnUrl=https%3A%2F%2Fevil.example'), ($uri + '&port=55002'), ($uri.Replace('55001','80')), ($uri.Replace('55001','65536')), ($uri.Replace($id,'bad')), ($uri.Replace('claude','other')))) { Reject { Read-GSCodeRequest $bad } }
 $fixture = Join-Path $env:TEMP ('gscode-readiness-http-' + [Guid]::NewGuid().ToString('N'))
 $windows = Join-Path $fixture 'windows'
@@ -142,6 +144,8 @@ Write-Host 'PASS 공통 운영·localhost 정책, 실제 CORS 응답과 설치 �
 
 $worker=Join-Path $fixture 'timeout.ps1'
 Equal 55001 (Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=55001')).progressPort
+Equal 48731 (Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=48731')).progressPort
+foreach ($badPort in @('48730','48732','49151','65536')) { Reject { Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort='+$badPort) } }
 Reject { Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=80') }
 $progressWorker=Join-Path $fixture 'progress.ps1'
 @'
@@ -172,7 +176,7 @@ try {
     $response=Http-Request $port $request
     Equal $state (($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json).state
   }
-  Equal $true $process.WaitForExit(35000)
+  Equal $true $process.WaitForExit(4000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 
@@ -200,7 +204,7 @@ Write-GSCodeJson $status @{state='connecting';updatedAt=[DateTime]::UtcNow.ToStr
 Start-Sleep -Milliseconds 1500
 Write-GSCodeJson $status @{state='requested';updatedAt=[DateTime]::UtcNow.ToString('o')}
 '@ | Set-Content -LiteralPath (Join-Path $windows 'Run-Codex.ps1') -Encoding UTF8
-$port=Free-Port
+$port=48731
 $planUri='gscode://plan?requestId='+$id+'&idea=test&progressPort='+$port
 $process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$entry+'"'),$planUri)
 $null=$process.Handle
@@ -218,9 +222,13 @@ try {
   }
   Equal $true ($states -contains 'connecting')
   Equal 'requested' $states[-1]
-  Equal $true $process.WaitForExit(35000)
+  Equal $true $process.WaitForExit(4000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+$reusedListener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
+$reusedListener.Server.ExclusiveAddressUse = $true
+try { $reusedListener.Start() } finally { $reusedListener.Stop() }
+Write-Host 'PASS 고정 포트로 기획을 실행하고 완료 응답 직후 같은 포트를 재사용'
 Write-Host 'Plan URI -> session worker -> browser progress passed (app launch stubbed).'
 
 @'
