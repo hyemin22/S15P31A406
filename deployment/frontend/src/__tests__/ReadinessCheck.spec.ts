@@ -67,6 +67,7 @@ describe('도우미 설치 확인', () => {
     ])
     const link = wrapper.get('a[href^="gscode://check"]')
     expect(new URL(link.attributes('href')!).searchParams.get('client')).toBe('codex')
+    expect(new URL(link.attributes('href')!).searchParams.get('port')).toBe('48731')
     await link.trigger('click.prevent')
     expect(wrapper.text()).toContain('설치 확인 중')
     vi.mocked(listenForReadiness).mock.calls[0]![2](result)

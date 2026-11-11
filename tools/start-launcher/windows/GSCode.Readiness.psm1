@@ -123,7 +123,7 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
   if ($InstallationCheck) {
     if ($StatusPath -or $OnStart) { throw 'Installation check must be read-only' }
   } elseif (-not [Uri]::TryCreate($PortalUrl, [UriKind]::Absolute, [ref]$portal) -or $portal.UserInfo -or $portal.Query -or $portal.Fragment -or ($portal.Scheme -ne 'https' -and -not ($portal.Scheme -eq 'http' -and $portal.Host -in @('localhost', '127.0.0.1')))) { throw 'Invalid portal URL' }
-  if ($Request.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or $Request.client -notin @('codex', 'claude') -or $Request.port -lt 49152 -or $Request.port -gt 65535) { throw 'Invalid check request' }
+  if ($Request.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or $Request.client -notin @('codex', 'claude') -or ($Request.port -ne 48731 -and $Request.port -lt 49152) -or $Request.port -gt 65535) { throw 'Invalid check request' }
   $origin = if ($InstallationCheck) { '' } else { $portal.GetLeftPart([UriPartial]::Authority) }
   $path = '/check/' + $Request.requestId
   $hostHeader = '127.0.0.1:' + $Request.port
@@ -137,7 +137,7 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
       $cause = $_.Exception
       while ($cause.InnerException) { $cause = $cause.InnerException }
       if ($cause -is [Net.Sockets.SocketException] -and $cause.SocketErrorCode -eq [Net.Sockets.SocketError]::AddressAlreadyInUse) {
-        throw '이전 확인 작업이 실행 중이거나 연결 포트를 사용 중이에요. 열린 로그인·안내 창을 먼저 확인해 주세요. 포털 안내창을 닫았다가 다시 열면 새 연결로 시도할 수 있어요.'
+        throw '이전 확인 작업이 실행 중이거나 연결 포트를 사용 중이에요. 열린 로그인·안내 창을 확인하고 작업이 끝난 뒤 다시 시도해 주세요.'
       }
       throw '로컬 상태 확인 연결을 열지 못했어요. 잠시 후 다시 시도해 주세요. 계속되면 담당자에게 문의해 주세요.'
     }
@@ -198,7 +198,7 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
           $body = @{ requestId = $Request.requestId; client = $Request.client; state = $status.state; updatedAt = $status.updatedAt } | ConvertTo-Json -Compress
         }
         Send-GSCodeCheckResponse $stream 200 $body $requestOrigin
-        if (-not $StatusPath -or $alreadyRunning) { return }
+        if (-not $StatusPath -or $alreadyRunning -or $status.state -in @('requested', 'failed', 'startFailed', 'cancelled')) { return }
       } catch { continue } finally { $connection.Dispose() }
     }
   } finally {

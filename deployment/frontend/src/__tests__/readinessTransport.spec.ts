@@ -116,14 +116,20 @@ describe('같은 모달에서 설치 상태 받기', () => {
     await vi.advanceTimersByTimeAsync(90000)
     expect(timeout).toHaveBeenCalledOnce()
   })
-  it('허용 범위의 포트만 전달하고 명령 주입을 거절한다', () => {
+  it('고정 포트를 재사용하고 이전 동적 포트와 요청 검증을 지원한다', () => {
     const port = readinessPort()
-    expect(port).toBeGreaterThanOrEqual(49152)
-    expect(port).toBeLessThanOrEqual(65535)
+    expect(port).toBe(48731)
+    expect(readinessPort()).toBe(port)
+    expect(
+      new URL(readinessLaunchUrl(crypto.randomUUID(), 'codex', port)).searchParams.get('port'),
+    ).toBe('48731')
+    expect(
+      new URL(readinessLaunchUrl(crypto.randomUUID(), 'claude', 55001)).searchParams.get('port'),
+    ).toBe('55001')
     expect(() => readinessLaunchUrl('x&command=calc', 'codex', port)).toThrow(
       '설치 확인 요청이 올바르지 않습니다.',
     )
-    for (const bad of [80, 49151, 65536, 55000.5, NaN])
+    for (const bad of [80, 48730, 48732, 49151, 65536, 55000.5, NaN])
       expect(() => readinessLaunchUrl(crypto.randomUUID(), 'codex', bad)).toThrow(
         '설치 확인 요청이 올바르지 않습니다.',
       )

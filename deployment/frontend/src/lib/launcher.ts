@@ -1,6 +1,9 @@
 /** 실행 주소에는 작업 ID와 사용자 입력만 담습니다. 토큰·실행 명령·저장소 URL을 넣지 않습니다. */
 export type LauncherClient = 'codex' | 'claude'
 
+// Windows 기본 동적 포트 범위 밖에서 설치 확인과 기획 상태 전달에 사용합니다.
+export const LAUNCHER_STATUS_PORT = 48731
+
 export function clientName(client: LauncherClient): string {
   return client === 'claude' ? 'Claude Code' : 'Codex'
 }
@@ -24,7 +27,10 @@ export function planLaunchUrl(
   const query = new URLSearchParams({ requestId, idea: idea.trim(), saveOnly: String(saveOnly) })
   if (client === 'claude') query.set('client', client)
   if (progressPort !== undefined) {
-    if (!Number.isInteger(progressPort) || progressPort < 49152 || progressPort > 65535)
+    if (
+      !Number.isInteger(progressPort) ||
+      (progressPort !== LAUNCHER_STATUS_PORT && (progressPort < 49152 || progressPort > 65535))
+    )
       throw new Error('진행 상태 연결 포트가 올바르지 않습니다.')
     query.set('progressPort', String(progressPort))
   }
