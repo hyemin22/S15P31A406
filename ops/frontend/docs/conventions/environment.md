@@ -10,7 +10,7 @@
 | `VITE_` | 앱 코드 (`import.meta.env`) | **예** | 브라우저에서 꼭 알아야 하는 공개 값 |
 
 - **`VITE_` 값은 빌드 결과물에 그대로 들어가서 누구나 볼 수 있습니다.** 비밀값(토큰, 키, 비밀번호)과 사내 시스템 주소를 넣지 않습니다.
-- 브라우저 코드에 필요한 값이 아니면 `VITE_`를 쓰지 않습니다. 현재 `VITE_` 변수는 로그인 확인용 `VITE_AUTH_BASE_URL`(인증 서버, 사용자 · 역할 화면의 USER API도 이 주소로 부름), `VITE_PORTAL_URL`(로그인 화면이 있는 배포 포털) 두 개입니다. 운영 이미지는 `Dockerfile`의 기본값(`https://auth.gscode.co.kr`, `https://gscode.co.kr`)으로 빌드하고, `VITE_AUTH_BASE_URL`을 비우면(로컬 `npm run dev`) 로그인을 확인하지 않습니다.
+- 브라우저 코드에 필요한 값이 아니면 `VITE_`를 쓰지 않습니다. 현재 `VITE_` 변수는 로그인 확인용 `VITE_AUTH_BASE_URL`(인증 서버, 사용자 · 역할 화면의 USER API도 이 주소로 부름), `VITE_PORTAL_URL`(로그인 화면이 있는 배포 포털) 두 개입니다. 운영 이미지는 `Dockerfile`의 기본값(`https://auth.gscode.co.kr`, `https://gscode.co.kr`)으로 빌드하고, 두 값의 출처는 Nginx 보안 헤더의 CSP(`connect-src`, `frame-src`)에도 들어갑니다(S15P31A406-575). 이미지 빌드에서는 두 값이 올바른 주소여야 합니다. `VITE_AUTH_BASE_URL`을 비우면(로컬 `npm run dev`) 로그인을 확인하지 않습니다.
 - `VITE_` 변수를 추가하면 `env.d.ts`에 `ImportMetaEnv` 타입을 함께 선언합니다.
 
 ---

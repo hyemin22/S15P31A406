@@ -12,9 +12,15 @@ ARG VITE_AUTH_BASE_URL=https://auth.gscode.co.kr
 ARG VITE_PORTAL_URL=https://gscode.co.kr
 ENV VITE_AUTH_BASE_URL=$VITE_AUTH_BASE_URL VITE_PORTAL_URL=$VITE_PORTAL_URL
 RUN npm run build
+# 보안 헤더 CSP의 인증 서버 출처(__AUTH_ORIGIN__)와 포털 출처(__PORTAL_ORIGIN__)를 nginx.conf에 넣습니다(S15P31A406-575).
+# 주소가 비었거나 올바르지 않으면 빌드를 멈춥니다.
+RUN AUTH_ORIGIN="$(node -p 'new URL(process.env.VITE_AUTH_BASE_URL).origin')" \
+    && PORTAL_ORIGIN="$(node -p 'new URL(process.env.VITE_PORTAL_URL).origin')" \
+    && sed -e "s|__AUTH_ORIGIN__|${AUTH_ORIGIN}|g" -e "s|__PORTAL_ORIGIN__|${PORTAL_ORIGIN}|g" \
+        nginx.conf > /app/nginx.rendered.conf
 
 # 비루트 Nginx(UID 101, 8080 포트)입니다. API(/api)는 Gateway가 백엔드로 보내므로 Nginx는 정적 파일만 줍니다.
 FROM nginxinc/nginx-unprivileged:1.30-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/nginx.rendered.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
