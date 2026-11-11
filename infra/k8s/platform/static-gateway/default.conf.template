@@ -183,6 +183,10 @@ server {
     proxy_hide_header Cache-Control;
     proxy_hide_header Content-Security-Policy;
     proxy_hide_header X-Frame-Options;
+    # 배포 포털 Nginx가 모든 응답에 붙이는 보안 헤더(S15P31A406-575)도 버려 앱 주소에는 아래 값 하나씩만 갑니다.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header Referrer-Policy;
 
     if ($request_method !~ ^(GET|HEAD)$) {
         return 405;

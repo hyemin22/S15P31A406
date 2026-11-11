@@ -166,6 +166,10 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
   const portalRequests = []
   const portal = http.createServer((incoming, response) => {
     portalRequests.push({ url: incoming.url, headers: incoming.headers })
+    // 실제 배포 포털 Nginx처럼 모든 응답에 보안 헤더를 붙입니다(S15P31A406-575). 앱 주소에는 정적 게이트웨이 값만 가야 합니다.
+    response.setHeader('Strict-Transport-Security', 'max-age=31536000')
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
     if (incoming.url === '/_gscode/shell/' || incoming.url === '/_gscode/shell/index.html') {
       response.setHeader('Content-Type', 'text/html')
       response.setHeader('Cache-Control', 'no-cache')
@@ -291,6 +295,8 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       assert.equal(response.headers.vary, 'Sec-Fetch-Dest, Sec-Fetch-Mode')
       assert.equal(response.headers['x-frame-options'], 'DENY')
       assert.equal(response.headers['x-content-type-options'], 'nosniff')
+      assert.equal(response.headers['referrer-policy'], 'same-origin')
+      assert.equal(response.headers['strict-transport-security'], undefined, '배포 포털의 보안 헤더는 앱 주소로 넘기지 않습니다')
       assert.equal(response.headers['set-cookie'], undefined, '배포 포털의 쿠키를 앱 주소에 두지 않습니다')
       const policy = response.headers['content-security-policy']
       assert.match(policy, /frame-ancestors 'none'/)
@@ -324,6 +330,8 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       assert.equal(response.status, 200)
       assert.equal(response.body, 'console.log("shell")')
       assert.equal(response.headers['x-content-type-options'], 'nosniff')
+      assert.equal(response.headers['referrer-policy'], undefined)
+      assert.equal(response.headers['strict-transport-security'], undefined)
       assert.equal(portalRequests[0].url, '/_gscode/shell/assets/app.js?v=1')
       assert.equal(portalRequests[0].headers.cookie, undefined)
       // 경로를 그대로 넘기므로 배포 포털의 다른 경로로 나갈 수 있는 모양은 막습니다(Nginx가 정리한 경로는 머리말 문서가 됨).
