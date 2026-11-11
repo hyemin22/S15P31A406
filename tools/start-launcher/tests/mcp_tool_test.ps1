@@ -39,6 +39,8 @@ public class FakeCodex {
       else if (line.Contains("mcpServer/tool/call")) {
         File.AppendAllText(Environment.GetEnvironmentVariable("GSCODE_MCP_TEST_RECORD"), line + "\n", new UTF8Encoding(false));
         Console.WriteLine("{\"method\":\"notification\",\"params\":{}}");
+        if (mode == "rpc-auth-error") { Console.WriteLine("{\"id\":2,\"error\":{\"message\":\"invalid_client PRIVATE_FIXTURE_MUST_NOT_ESCAPE\"}}"); continue; }
+        if (mode == "rpc-network-error") { Console.WriteLine("{\"id\":2,\"error\":{\"message\":\"error sending request: connection refused PRIVATE_FIXTURE_MUST_NOT_ESCAPE\"}}"); continue; }
         if (mode == "rpc-error") { Console.WriteLine("{\"id\":2,\"error\":{\"message\":\"PRIVATE_FIXTURE_MUST_NOT_ESCAPE\"}}"); continue; }
         if (mode == "platform-error") { Console.WriteLine("{\"id\":2,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"ERR-RULE-03\"}]}}"); continue; }
         Console.WriteLine("{\"id\":2,\"result\":{\"isError\":false,\"content\":[],\"structuredContent\":{\"data\":{\"policySetVersion\":\"fixture-v1\",\"projectId\":42}}}}");
@@ -143,14 +145,17 @@ try {
     Equal $run.Result.isError $true
     Equal (Calls) $before
   }
-  foreach ($mode in @('wrong-server','config-error','rpc-error')) {
-    Check ('실제 진입점 ' + $mode + ' 실패와 CLI 비밀 출력 차단') {
+  # 호출 실패를 일반 문구 하나로 덮지 않고 안전한 분류(reason)로 구분한다.
+  $expectedReasons = @{ 'wrong-server' = 'config'; 'config-error' = 'config'; 'rpc-error' = 'protocol'; 'rpc-auth-error' = 'client-rejected'; 'rpc-network-error' = 'network' }
+  foreach ($mode in @('wrong-server','config-error','rpc-error','rpc-auth-error','rpc-network-error')) {
+    Check ('실제 진입점 ' + $mode + ' 실패를 ' + $expectedReasons[$mode] + '로 분류하고 CLI 비밀 출력 차단') {
       $env:GSCODE_MCP_TEST_MODE = $mode
       $before = Calls
       $run = Invoke-Wrapper
       Equal $run.Result.isError $true
-      if ($mode -ne 'rpc-error') { Equal (Calls) $before }
-      else { Equal (Calls) ($before + 1) }
+      Equal $run.Result.error.reason $expectedReasons[$mode]
+      if ($mode -in @('wrong-server','config-error')) { Equal $run.Result.error.code 'ERR-LAUNCHER-MCP-CONFIG'; Equal (Calls) $before }
+      else { Equal $run.Result.error.code 'ERR-LAUNCHER-MCP-CALL'; Equal (Calls) ($before + 1) }
     }
   }
 } finally {
