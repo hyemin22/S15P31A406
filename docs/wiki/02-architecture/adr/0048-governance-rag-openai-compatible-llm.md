@@ -49,6 +49,7 @@
 | `RAG_LLM_BASE_URL` | `https://ollama.com/v1` | 로컬 Ollama는 `http://localhost:11434/v1` |
 
 - 모델 이름이 비어 있으면 LLM을 연결하지 않으므로, RAG를 켜면 공개 요청이 모두 ERR-RAG-06으로 거절된다. 판정 LLM을 붙이기 전에는 RAG를 켜지 않는다.
+- 운영은 세 값을 모두 SSM `<ssmPrefix>/deployment/rag-llm-api-key`·`rag-llm-base-url`·`rag-llm-model`에서 Secret `deployment-env`로 넣는다(S15P31A406-572). 공급자·모델을 바꿀 때 릴리스 없이 SSM 값을 고치고 Secret 동기화·배포 백엔드 재시작만 한다. 2026-11-11에 Ollama 클라우드 토큰이 바닥나 공급자를 바꾸면서 정했다.
 - 검사는 공개 요청 응답 안에서 끝나므로 전체 제한 시간은 50초, LLM 호출 한 번은 45초로 둔다(기존 60초). 로드 밸런서(ALB)의 유휴 제한 시간(기본 60초)보다 짧게 두어, 요청이 저장됐는데 응답이 끊기는 일을 막는다.
 
 ### 4. 실제 LLM 실측은 key가 있을 때만 도는 테스트로 남긴다

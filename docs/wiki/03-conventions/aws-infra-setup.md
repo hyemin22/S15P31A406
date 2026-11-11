@@ -97,7 +97,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
 | 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
-| 거버넌스 RAG 판정 LLM API key | ✔ | 거버넌스 RAG를 켤 때 | Parameter Store `/gscode/prod/deployment/rag-llm-api-key`(10-14) |
+| 거버넌스 RAG 판정 LLM API key·주소·모델 이름 | ✔(key) | 거버넌스 RAG를 켤 때 | Parameter Store `/gscode/prod/deployment/rag-llm-api-key`·`rag-llm-base-url`·`rag-llm-model`(10-14) |
 | 로그 수집기의 Loki 전송 비밀번호(`gscode-log-collector`) | ✔ | 로그 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/loki-push-password`(10-7). Ansible vault의 `vault_monitoring_push_password`와 같은 값 |
 | 지표 수집기의 Prometheus 전송 비밀번호(`gscode-metrics-collector`) | ✔ | 지표 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/metrics-push-password`(10-8). Ansible vault의 `vault_monitoring_metrics_push_password`와 같은 값 |
 
@@ -849,7 +849,7 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 - **메모리**: 켜면 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 더 씁니다. 그래서 차트는 배포 백엔드에만 힙을 768MB(`-Xmx`, 끌 때와 같은 크기)로 고정하고, 메모리 요청량을 640Mi에서 1200Mi로, 한도를 1Gi에서 1600Mi로 늘립니다(값 `rag.heap`·`rag.resources`, ADR 0044 결정 9). platform 노드에 자리가 없으면 Cluster Autoscaler가 노드를 늘리므로 비용이 늘 수 있습니다.
 
 1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-review-results.md)(`publish_request.trivy_result`·`rag_result`, S15P31A406-76)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
-2. **key 등록**: 판정 LLM의 API key를 10-5 「2) 나머지 값 등록」처럼 화면·셸 기록에 남지 않게 넣습니다. 값이 없는 채로 켜면 ExternalSecret `deployment-env`가 실패해 배포 백엔드가 뜨지 못합니다.
+2. **key 등록**: 판정 LLM의 API key를 10-5 「2) 나머지 값 등록」처럼 화면·셸 기록에 남지 않게 넣습니다. 주소·모델 이름(`rag-llm-base-url`·`rag-llm-model`)도 아래 「판정 LLM 공급자·모델·key 바꾸기」의 2번처럼 등록합니다. 값이 없는 채로 켜면 ExternalSecret `deployment-env`가 실패해 배포 백엔드가 뜨지 못합니다.
 
    ```sh
    read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode \
@@ -863,10 +863,10 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
    secrets:
      deployment:
        ragLlmApiKey: true   # RAG_LLM_API_KEY ← deployment/rag-llm-api-key
+       ragLlmBaseUrl: true  # RAG_LLM_BASE_URL ← deployment/rag-llm-base-url
+       ragLlmModel: true    # RAG_LLM_MODEL ← deployment/rag-llm-model
    rag:
      enabled: true
-     llm:
-       model: gemma4:31b    # API에서는 gemma4:cloud가 아니라 태그 이름을 씁니다
    ```
 
 5. **확인**: Argo CD(`gscode-platform-apps`)가 반영하면 환경 변수와 메모리가 바뀌어 배포 백엔드 pod가 새로 뜹니다. 이때 ExternalSecret이 `deployment-env`에 key를 더하는 일과 pod가 새로 뜨는 일이 함께 일어나므로, pod가 key 없이 먼저 떴을 수 있습니다. `deployment-env`가 `SecretSynced`인지 본 뒤 배포 백엔드를 한 번 다시 시작합니다. 로그에 `판정 LLM을 연결합니다.`(key는 `****`로 가려짐)와 `거버넌스 RAG 문서 수집: 갱신 …`이 나오면 켜진 것입니다. `판정 LLM 모델(gscode.rag.llm.model)이 비어 있어`가 나오면 `rag.llm.model`이 빠진 것입니다.
@@ -877,7 +877,41 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
    kubectl -n gscode logs deploy/deployment-backend | grep -E '판정 LLM|거버넌스 RAG'
    ```
 
-끄려면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다. 그러면 힙과 메모리도 원래 값으로 돌아갑니다. key를 바꿀 때는 `--overwrite`로 덮어쓴 뒤 10-3의 4번처럼 Secret을 동기화하고 배포 백엔드를 다시 시작합니다.
+끄려면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다. 그러면 힙과 메모리도 원래 값으로 돌아갑니다.
+
+#### 판정 LLM 공급자·모델·key 바꾸기 (S15P31A406-572)
+
+판정 LLM의 주소·모델 이름·key는 모두 SSM에서 Secret `deployment-env`로 들어갑니다(차트 값 `secrets.deployment.ragLlmBaseUrl`·`ragLlmModel`·`ragLlmApiKey`). 토큰이 바닥나거나 공급자를 바꿀 때 릴리스하지 않습니다. 새 공급자는 OpenAI 호환 `POST {주소}/chat/completions`를 Bearer key로 받고, `temperature: 0`과 `response_format: {"type": "json_object"}`를 받아야 합니다. 공급자가 바뀌면 기획서 내용이 그 서비스로 나가므로 팀이 외부 전송에 동의한 곳인지 먼저 확인합니다.
+
+1. **새 값 미리 확인**: 운영 값을 바꾸기 전에 새 주소·모델·key로 한 번 불러 봅니다. 200이 아니면 SSM을 바꾸지 않습니다(401은 key 오류, 402·429는 사용량 부족).
+
+   ```sh
+   URL='https://api.openai.com/v1'; MODEL='모델 이름'   # 새 공급자의 /chat/completions 앞 주소와 모델 이름으로 바꿉니다
+   read -rsp '새 key: ' V; echo
+   curl -s -o /dev/null -w '%{http_code}\n' "$URL/chat/completions" -H "Authorization: Bearer $V" -H 'Content-Type: application/json' \
+     -d "{\"model\":\"$MODEL\",\"temperature\":0,\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"user\",\"content\":\"답을 JSON {\\\"ok\\\":true}로\"}]}"
+   ```
+
+2. **SSM 덮어쓰기**: 같은 셸에서 이어서 실행합니다. 주소·모델은 비밀이 아니라 `String`, key는 `SecureString`입니다.
+
+   ```sh
+   P=/gscode/prod/deployment; export MSYS_NO_PATHCONV=1
+   aws ssm put-parameter --profile gscode --overwrite --type String --name $P/rag-llm-base-url --value "$URL" --query Version --output text
+   aws ssm put-parameter --profile gscode --overwrite --type String --name $P/rag-llm-model --value "$MODEL" --query Version --output text
+   aws ssm put-parameter --profile gscode --overwrite --type SecureString --name $P/rag-llm-api-key --value "$V" --query Version --output text
+   unset V
+   ```
+
+3. **반영**: 10-3의 4번처럼 Secret을 바로 동기화하고 배포 백엔드를 다시 시작합니다. 로그의 `판정 LLM을 연결합니다.` 줄에서 새 주소·모델을 확인합니다(key는 `****`). 그 뒤 관리자 화면의 「보안 검사 다시 하기」나 테스트 앱 공개 요청으로 판정이 되는지 봅니다.
+
+   ```sh
+   kubectl -n gscode annotate externalsecret deployment-env force-sync=$(date +%s) --overwrite
+   kubectl -n gscode get externalsecret deployment-env   # STATUS가 SecretSynced
+   kubectl -n gscode rollout restart deploy/deployment-backend
+   kubectl -n gscode logs deploy/deployment-backend | grep '판정 LLM'
+   ```
+
+이 방식을 처음 켜는 릴리스(S15P31A406-572) 전에는 `rag-llm-base-url`·`rag-llm-model`을 먼저 등록합니다. 값이 없는 채로 릴리스하면 ExternalSecret `deployment-env`가 실패해, 배포 백엔드가 다시 뜰 때 모델 이름이 비어 공개 요청이 ERR-RAG-06으로 거절됩니다.
 
 ### 10-15. 개발용 샘플 데이터셋 켜기 (S15P31A406-563)
 
