@@ -77,7 +77,7 @@ function Read-GSCodeRequest([string]$LaunchUri) {
   $client = if ($values.ContainsKey('client')) { $values.client } else { 'codex' }
   if ($client -notin @('codex', 'claude')) { throw '지원하지 않는 AI 도구입니다.' }
   if ($uri.Host -eq 'check') {
-    if (@($values.Keys | Where-Object { $_ -notin @('requestId', 'client', 'port') }).Count -gt 0 -or -not $values.ContainsKey('requestId') -or $values.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or -not $values.ContainsKey('port') -or $values.port -notmatch '^[0-9]{5}$' -or [int]$values.port -lt 49152 -or [int]$values.port -gt 65535) { throw '설치 확인 요청이 올바르지 않아요.' }
+    if (@($values.Keys | Where-Object { $_ -notin @('requestId', 'client', 'port') }).Count -gt 0 -or -not $values.ContainsKey('requestId') -or $values.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or -not $values.ContainsKey('port') -or $values.port -notmatch '^[0-9]{5}$' -or ([int]$values.port -ne 48731 -and [int]$values.port -lt 49152) -or [int]$values.port -gt 65535) { throw '설치 확인 요청이 올바르지 않아요.' }
     return [pscustomobject]@{ action = 'check'; requestId = $values.requestId.ToLowerInvariant(); client = $client; port = [int]$values.port }
   }
   if ($uri.Host -eq 'plan') {
@@ -92,7 +92,7 @@ function Read-GSCodeRequest([string]$LaunchUri) {
     $request = [pscustomobject]@{ action = 'plan'; requestId = $requestGuid.ToString('D'); idea = $values.idea.Trim(); saveOnly = $saveOnly }
     if ($values.ContainsKey('client')) { $request | Add-Member -NotePropertyName client -NotePropertyValue $client }
     if ($values.ContainsKey('progressPort')) {
-      if ($values.progressPort -notmatch '^[0-9]{5}$' -or [int]$values.progressPort -lt 49152 -or [int]$values.progressPort -gt 65535) { throw '진행 상태 포트가 올바르지 않아요.' }
+      if ($values.progressPort -notmatch '^[0-9]{5}$' -or ([int]$values.progressPort -ne 48731 -and [int]$values.progressPort -lt 49152) -or [int]$values.progressPort -gt 65535) { throw '진행 상태 포트가 올바르지 않아요.' }
       $request | Add-Member -NotePropertyName progressPort -NotePropertyValue ([int]$values.progressPort)
     }
     return $request

@@ -51,6 +51,7 @@ describe('NewAppGuideDialog', () => {
       await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
       const args = vi.mocked(listenForLaunchProgress).mock.calls[0]!
       expect(args[1]).toBe(client)
+      expect(args[2]).toBe(48731)
       await view
         .findAll('button')
         .find((button) => button.text() === '준비 취소')!
