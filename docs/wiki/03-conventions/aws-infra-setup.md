@@ -841,6 +841,8 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 ### 10-14. 거버넌스 RAG 켜기 (S15P31A406-447)
 
 > 운영 상태(2026-11-04): 운영에서 켰습니다(S15P31A406-447). 0023·0025 적용, key 등록, 차트 `rag.enabled: true`·`secrets.deployment.ragLlmApiKey: true`·`rag.llm.model: gemma4:31b`(Ollama 클라우드). 기획서 외부 전송은 팀 결정으로 진행했습니다.
+>
+> 2026-11-11: Ollama 클라우드 토큰이 바닥나 판정 LLM을 OpenAI `gpt-4o-mini`로 바꿨습니다(S15P31A406-572). 주소·모델·key를 모두 SSM에 등록하고 차트 `secrets.deployment.ragLlmBaseUrl`·`ragLlmModel`을 켰습니다. `gpt-4o-mini`는 2027-01-14에 종료되므로 그 전에 아래 「판정 LLM 공급자·모델·key 바꾸기」로 모델을 바꿉니다.
 
 배포 플랫폼이 공개 요청을 저장하기 전에 기획서를 정책 문서와 비교해 보안 검사하고, 결과를 공개 요청에 남기게 합니다([ADR 0044](../02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md), [ADR 0047](../02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md), [ADR 0048](../02-architecture/adr/0048-governance-rag-openai-compatible-llm.md)). FAIL이어도 공개 요청은 받고 승인자가 판단합니다. 끄면 공개 요청은 검사 없이 받고, 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
 
@@ -889,8 +891,10 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
    URL='https://api.openai.com/v1'; MODEL='모델 이름'   # 새 공급자의 /chat/completions 앞 주소와 모델 이름으로 바꿉니다
    read -rsp '새 key: ' V; echo
    curl -s -o /dev/null -w '%{http_code}\n' "$URL/chat/completions" -H "Authorization: Bearer $V" -H 'Content-Type: application/json' \
-     -d "{\"model\":\"$MODEL\",\"temperature\":0,\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"user\",\"content\":\"답을 JSON {\\\"ok\\\":true}로\"}]}"
+     -d "{\"model\":\"$MODEL\",\"temperature\":0,\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"user\",\"content\":\"Reply with JSON {\\\"ok\\\":true}\"}]}"
    ```
+
+   테스트 문장은 영어로 둡니다. Git Bash에서 curl 인자의 한글은 시스템 코드페이지로 바뀌어 400(JSON 해석 실패)이 납니다. 응답 본문을 보려면 `-o /dev/null`을 뺍니다.
 
 2. **SSM 덮어쓰기**: 같은 셸에서 이어서 실행합니다. 주소·모델은 비밀이 아니라 `String`, key는 `SecureString`입니다.
 
