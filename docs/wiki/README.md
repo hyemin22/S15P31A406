@@ -37,7 +37,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 
 ### 05. 보안
 - [보안 개요](05-security/README.md)
-- [에이전틱 모의해킹 하네스 설계](05-security/pentest-harness.md): 블랙박스 외부 점검, 격리 MicroVM, 모델 래더, 가드레일 대응
+- [에이전틱 모의해킹 하네스 설계](05-security/pentest-harness.md): 블랙박스 외부 점검, 격리 VM, 모델 래더, 가드레일 대응
 - [교전 수칙(RoE)](05-security/rules-of-engagement.md): 모의해킹 티어가 매 런 로드하는 인가·범위·킬스위치 규칙
 
 ### 기타

@@ -48,6 +48,9 @@ const deploymentKeys = {
   thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
   // 거버넌스 RAG 판정 LLM key(ADR 0048).
   ragLlmApiKey: ['RAG_LLM_API_KEY', 'deployment/rag-llm-api-key'],
+  // 판정 LLM 주소·모델 이름(S15P31A406-572). 공급자를 릴리스 없이 바꿉니다.
+  ragLlmBaseUrl: ['RAG_LLM_BASE_URL', 'deployment/rag-llm-base-url'],
+  ragLlmModel: ['RAG_LLM_MODEL', 'deployment/rag-llm-model'],
 }
 // SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다(없음).
 const deploymentOffByDefault = []
