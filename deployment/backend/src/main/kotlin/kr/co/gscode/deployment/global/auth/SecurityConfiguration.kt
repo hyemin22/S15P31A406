@@ -112,7 +112,6 @@ class JwtSecurityConfiguration {
         val PUBLIC_PATHS =
             arrayOf(
                 "/actuator/health/**",
-                "/actuator/info",
                 "/api/v1/webhooks/**",
             )
 
