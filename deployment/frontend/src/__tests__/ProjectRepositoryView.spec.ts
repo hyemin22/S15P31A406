@@ -14,6 +14,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { ProjectDetail, ProjectRepository } from '../api/project'
 import router from '../router'
 import ProjectRepositoryView from '../views/ProjectRepositoryView.vue'
+import ReadinessCheck from '../components/project/ReadinessCheck.vue'
 
 const REPO_PATH = 'gscode-apps/oil-stock-20261021143005'
 
@@ -138,6 +139,12 @@ describe('ProjectRepositoryView', () => {
 
   it('개발 이어가기는 저장소 주소·토큰 없이 프로젝트 번호만 전달한다', async () => {
     const wrapper = await mountView(fetchFor({}))
+    expect(wrapper.find('a[href^="gscode://project"]').exists()).toBe(false)
+    wrapper.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'failed')
+    await flushPromises()
+    expect(wrapper.find('a[href^="gscode://project"]').exists()).toBe(false)
+    wrapper.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
+    await flushPromises()
     const link = wrapper.get('a[href="gscode://project?projectId=7"]')
     expect(link.text()).toContain('개발 이어가기')
     await link.trigger('click.prevent')
@@ -148,6 +155,8 @@ describe('ProjectRepositoryView', () => {
     const wrapper = await mountView(fetchFor({}))
     wrapper.findComponent({ name: 'AiClientSelector' }).vm.$emit('update:modelValue', 'claude')
     await flushPromises()
+    wrapper.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
+    await flushPromises()
     expect(wrapper.get('a[href="gscode://project?projectId=7&client=claude"]').text()).toContain(
       'Claude Code에서 개발 이어가기',
     )
@@ -155,6 +164,9 @@ describe('ProjectRepositoryView', () => {
     expect(wrapper.text()).not.toContain('설치하기.cmd')
     expect(wrapper.find('h1').text()).toBe('Claude Code로 시작')
     wrapper.findComponent({ name: 'AiClientSelector' }).vm.$emit('update:modelValue', 'codex')
+    await flushPromises()
+    expect(wrapper.find('a[href^="gscode://project"]').exists()).toBe(false)
+    wrapper.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
     await flushPromises()
     expect(wrapper.find('a[href="gscode://project?projectId=7"]').exists()).toBe(true)
   })

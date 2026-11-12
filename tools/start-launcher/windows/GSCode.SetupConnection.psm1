@@ -61,11 +61,9 @@ function Get-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [s
   foreach ($client in $Clients.Split(',')) {
     if ($client -eq 'codex') {
       $text = Get-GSCodeSetupText (Join-Path $homes.codex 'config.toml')
-      $block = Get-GSCodeSetupTomlBlock $text 'mcp_servers.gscode-start'
-      if ($block) {
-        $active = @($block.Value -split '\r?\n' | Where-Object { $_.Trim() -and $_ -notmatch '^\s*(#|\[)' })
-        if ($active.Count -ne 1 -or $active[0] -notmatch '^[ \t]*url[ \t]*=[ \t]*["'']([^"'']+)["''][ \t]*(?:#.*)?$') { throw 'GSSETUP: Codex GSCode 연결에 사용자 지정 옵션이 있습니다. 기존 설정을 확인해 주세요.' }
-        $url = Get-GSCodeSetupSafeUrl $Matches[1]
+      $server = Get-GSCodeSetupCodexMcp $text
+      if ($server) {
+        $url = Get-GSCodeSetupSafeUrl $server.url
         if ($url -cne $next) { $changes += 'Codex: ' + ([Uri]$url).GetLeftPart([UriPartial]::Authority) }
       } elseif ($text -match '(?m)^\s*\[.*gscode-start.*\]' -and $text -match 'mcp_servers.*gscode-start') {
         throw 'GSSETUP: Codex GSCode 연결 형식을 확인하지 못했습니다. 사용자 지정 설정을 확인해 주세요.'
@@ -264,8 +262,8 @@ function Set-GSCodeSetupConnection([string]$Root, [string]$Client, [string]$Tran
   if ($Client -eq 'codex') {
     $path = Join-Path $homes.codex 'config.toml'
     $text = Get-GSCodeSetupText $path
-    $block = Get-GSCodeSetupTomlBlock $text 'mcp_servers.gscode-start'
-    if ($block) { Set-GSCodeSetupAtomicFile $path ([Text.UTF8Encoding]::new($false).GetBytes($text.Remove($block.Index, $block.Length))) }
+    $updated = Set-GSCodeSetupCodexMcpUrl $text $state.plan.next
+    if ($updated -cne $text) { Set-GSCodeSetupAtomicFile $path ([Text.UTF8Encoding]::new($false).GetBytes($updated)) }
   } else {
     $path = $homes.claudeConfig
     $text = Get-GSCodeSetupText $path

@@ -379,7 +379,8 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 공통 NSIS EXE(`format=exe`) 또는 기존 ZIP(기본). 파일 다운로드이므로 MCP 제외(S15P31A406-214·412). |
 | GUIDE-05 | 설치기 다운로드 티켓 발급 | POST | `/api/v1/plugins/{pluginId}/download-tickets` | 로그인(Bearer) | 선택 | | 검증한 공통 EXE 한 릴리스에 대한 120초 권한. PC 설치용이므로 MCP 제외(S15P31A406-500). |
 | GUIDE-05 | 브라우저 설치기 다운로드 | POST | `/api/v1/plugins/gscode/installer` | 설치기 전용 단기 티켓 | 선택 | | 폼 본문의 ticket을 검증하고 EXE를 반환. 액세스 토큰·티켓을 URL에 넣지 않는다. PC 설치용이므로 MCP 제외(S15P31A406-500). |
-| GUIDE-05 | 설치기 Git 작성자 조회 | POST | `/api/v1/plugins/gscode/installer-identity` | 작성자 설정 전용 단기 티켓 | 선택 | | 폼 본문의 ticket으로 다운로드 회원의 이름·이메일만 반환. 설치기 전용이므로 @McpExcluded(S15P31A406-470). |
+| GUIDE-05 | 도우미 사용자 연결 티켓 발급 | POST | `/api/v1/plugins/gscode/identity-tickets` | 로그인(Bearer) | 선택 | | 현재 회원과 도우미의 requestId·challenge에 묶인 120초 권한. 포털·PC 연결 전용 @McpExcluded(S15P31A406-470). |
+| GUIDE-05 | 도우미 Git 작성자 조회 | POST | `/api/v1/plugins/gscode/launcher-identity` | 연결 티켓·verifier | 선택 | | 폼 본문의 ticket·requestId·verifier를 검증해 이름·이메일만 반환. PC 연결 전용 @McpExcluded(S15P31A406-470). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 지금 개발 규칙(G-01~)의 목록과 요약을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
@@ -393,7 +394,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 GUIDE-05의 선택 쿼리는 `format=zip|exe`(기본 zip), `client=codex|claude`(ZIP 기본 codex), `includeDocker=true|false`(ZIP 기본 false)입니다. 기존 ZIP은 client별 CMD와 고정한 설치 옵션을 유지합니다. 공통 EXE는 도구·Docker 선택에 관계없이 같은 파일이며 NSIS에서 설치 항목을 고릅니다. 등록하지 않은 format은 400(ERR-COMMON-01)입니다. 두 형식 모두 실제 파일 전체의 SHA-256을 X-Content-SHA256으로 반환합니다.
 
-로그인 EXE 다운로드는 공용 바이너리 바이트·체크섬을 유지하면서 파일명에 작성자 설정 티켓을 붙입니다(`GSCode-Setup-<버전>--<티켓>.exe`). 티켓은 회원 ID·만료·nonce에 HMAC 서명하며 현재 설치기 SHA-256에 묶입니다. 파일명에 이름·이메일·SSO 액세스 토큰은 포함하지 않습니다. 다운로드 티켓은 120초, 작성자 티켓은 900초입니다. 작성자 조회는 폼 본문의 `ticket`만 받고 쿼리는 거절합니다. 반환은 `data: {name, email}`이며 UTF-8 JSON과 `Cache-Control: no-store`를 사용합니다. 서명·만료·설치기 불일치 또는 비활성 회원은 403(ERR-PLUGIN-03)입니다. 사용자 지정 회원 ID·이름·메일은 받지 않고, 공용 EXE·S3 캐시에 개인정보를 저장하지 않습니다. 저장소 Git 설정·재부팅 캐시의 처리는 [시작 도우미](../03-conventions/start-launcher.md)를 따릅니다.
+EXE는 사용자와 무관한 `GSCode-Setup-<버전>.exe`이며 작성자 티켓을 포함하지 않습니다. 설치·복구의 사용자 조회를 제거했습니다. 포털의 설치 확인 때 도우미의 요청 UUID와 SHA-256 challenge를 JSON `{requestId, challenge}`로 `identity-tickets`에 보내 현재 로그인 회원의 120초 HMAC 티켓을 받습니다. 포털은 티켓을 로컬 HTTP POST 본문으로 전달하고 도우미는 메모리의 원본 verifier로 `launcher-identity`에 폼 `{ticket, requestId, verifier}`를 보냅니다. 설치기 릴리스에 의존하지 않으며 서명·만료·요청·SHA-256 proof·회원 활성 상태를 검사합니다. 조회 쿼리는 거절하고 UTF-8 JSON `data: {name, email}`만 반환합니다. 두 응답은 no-store입니다. 발급 요청·challenge 형식 오류는 400, 연결 티켓·요청·proof·만료·회원 불일치는 403(ERR-PLUGIN-04)입니다. 기존 `/installer-identity`는 제공하지 않습니다. 다운로드 권한과 사용자 연결 권한은 서로 사용할 수 없습니다. [시작 도우미](../03-conventions/start-launcher.md), [ADR 0057](adr/0057-launcher-identity-loopback.md)을 따릅니다.
 
 `format=exe`는 로컬 `gscode.launcher.installer-path`가 지정되면 EXE·같은 이름의 JSON을 읽고, 미지정 시 LAUNCHER_S3_BUCKET(미설정 환경은 RULES_BUCKET)의 `launchers/production/<도우미 버전>/<원본 ZIP SHA-256>/`에서 읽습니다. S3는 release.json 완료 마커를 먼저 확인합니다. 환경 주소·두 버전·원본 ZIP·EXE 체크섬이 모두 일치해야 인증된 사용자에게 제공합니다. 미설정·누락·미완료·손상·불일치는 ERR-PLUGIN-02(503)입니다. 파일명은 `GSCode-Setup-<도우미 버전>.exe`, Content-Type은 application/vnd.microsoft.portable-executable입니다. 요청 중 컴파일하지 않으며 S3 URL·AWS 자격 증명을 브라우저에 노출하지 않습니다. 공개 API 계약과 MCP 제외 사유는 유지합니다.
 
@@ -1056,6 +1057,7 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
 | ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 릴리스·파일·주소·버전·해시 검증 실패 또는 다운로드 티켓 키 미설정. |
 | ERR-PLUGIN-03 | 403 | 다운로드 주소가 만료되었거나 유효하지 않습니다. 포털에서 다운로드를 다시 눌러 주세요. | 설치기 전용 티켓의 만료·변조·다른 릴리스. 파일 첨부 헤더 없이 오류 JSON을 반환합니다. |
+| ERR-PLUGIN-04 | 403 | 사용자 연결 요청이 만료되었거나 유효하지 않습니다. 포털에서 설치 여부 확인을 다시 눌러 주세요. | 도우미 사용자 연결 티켓의 만료·변조·요청·검증값·회원 불일치. 설치 실패와 구분합니다. |
 | ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
 | ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 목록(`rules/manifest.json`)이 없어 CI가 아직 규칙을 올리기 전입니다(RULE-01·02). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「아직 올라간 규칙이 없습니다」로 보여 줍니다. |
 | ERR-ENV-01 | 409 | 정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요. | 정적 앱(`STATIC_WEBSITE`)은 실행할 pod가 없습니다(ENV-01~04). |

@@ -33,15 +33,25 @@ import kotlin.test.assertTrue
 
 @SpringJUnitWebConfig(LauncherDownloadSecurityTest.Config::class)
 class LauncherDownloadSecurityTest {
+    private val requestId = "57aca2ea-8c12-4f32-a342-2e842c3bc0e1"
+    private val verifier = "v".repeat(43)
+    private val challenge =
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(verifier.toByteArray()),
+        )
+
     @Test
     fun installerIdentityUsesOnlyItsScopedTicketAndRejectsMissingExpiredAndQueryTokens() {
         val tickets = context.getBean(LauncherDownloadTickets::class.java)
-        val artifact = context.getBean(PluginBundleService::class.java).installer("gscode")
-        val token = tickets.issueIdentity(7, artifact.sha256)
+        val token = tickets.issueIdentity(7, requestId, challenge).ticket
         mvc
             .post(LauncherDownloadTickets.IDENTITY_PATH) {
                 contentType = MediaType.APPLICATION_FORM_URLENCODED
                 param("ticket", token)
+                param("requestId", requestId)
+                param("verifier", verifier)
                 param("memberId", "999")
             }.andExpect {
                 status { isOk() }
@@ -54,18 +64,65 @@ class LauncherDownloadSecurityTest {
             .post(LauncherDownloadTickets.IDENTITY_PATH) {
                 contentType = MediaType.APPLICATION_FORM_URLENCODED
                 param("ticket", "invalid")
+                param("requestId", requestId)
+                param("verifier", verifier)
             }.andExpect { status { isForbidden() } }
         mvc.get(LauncherDownloadTickets.IDENTITY_PATH).andExpect { status { isUnauthorized() } }
         mvc
             .post(LauncherDownloadTickets.IDENTITY_PATH + "?ticket=" + token) {
                 contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", token)
+                param("requestId", requestId)
+                param("verifier", verifier)
             }.andExpect { status { isBadRequest() } }
         clock.now = clock.now.plusSeconds(LauncherDownloadTickets.IDENTITY_SECONDS)
         mvc
             .post(LauncherDownloadTickets.IDENTITY_PATH) {
                 contentType = MediaType.APPLICATION_FORM_URLENCODED
                 param("ticket", token)
+                param("requestId", requestId)
+                param("verifier", verifier)
             }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun identityIssuanceRequiresCurrentBrowserLoginAndOnlyBindsTheRequestedProof() {
+        val input = """{"requestId":"$requestId","challenge":"$challenge"}"""
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_TICKETS_PATH) {
+                contentType = MediaType.APPLICATION_JSON
+                content = input
+            }.andExpect { status { isUnauthorized() } }
+        val issued =
+            mvc
+                .post(LauncherDownloadTickets.IDENTITY_TICKETS_PATH) {
+                    header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(7))
+                    contentType = MediaType.APPLICATION_JSON
+                    content = input
+                }.andExpect {
+                    status { isOk() }
+                    header { string(HttpHeaders.CACHE_CONTROL, "no-store") }
+                }.andReturn()
+                .response
+        val token =
+            mapper
+                .readTree(issued.contentAsString)
+                .path("data")
+                .path("ticket")
+                .asString()
+        kotlin.test.assertEquals(7, context.getBean(LauncherDownloadTickets::class.java).verifyIdentity(token, requestId, verifier))
+        mvc
+            .post(LauncherDownloadTickets.IDENTITY_PATH) {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", token)
+                param("requestId", requestId)
+                param("verifier", "x".repeat(43))
+            }.andExpect { status { isForbidden() } }
+        mvc
+            .post("/api/v1/plugins/gscode/installer-identity") {
+                contentType = MediaType.APPLICATION_FORM_URLENCODED
+                param("ticket", token)
+            }.andExpect { status { isUnauthorized() } }
     }
 
     @Autowired private lateinit var context: WebApplicationContext
@@ -178,10 +235,7 @@ class LauncherDownloadSecurityTest {
         @Bean fun tickets(clock: TicketClock) = LauncherDownloadTickets("fixture-shared-download-key-32-bytes-minimum", clock)
 
         @Bean
-        fun identities(
-            tickets: LauncherDownloadTickets,
-            bundles: PluginBundleService,
-        ): LauncherGitIdentityService {
+        fun identities(tickets: LauncherDownloadTickets): LauncherGitIdentityService {
             val members = org.mockito.Mockito.mock(kr.co.gscode.deployment.member.repository.MemberRepository::class.java)
             org.mockito.Mockito.`when`(members.findById(org.mockito.ArgumentMatchers.anyLong())).thenAnswer { invocation ->
                 val id = invocation.getArgument<Long>(0)
@@ -195,7 +249,7 @@ class LauncherDownloadSecurityTest {
                     ),
                 )
             }
-            return LauncherGitIdentityService(tickets, members, bundles)
+            return LauncherGitIdentityService(tickets, members)
         }
 
         @Bean fun bundles(

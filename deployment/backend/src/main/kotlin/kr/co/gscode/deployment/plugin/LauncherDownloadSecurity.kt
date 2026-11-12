@@ -10,7 +10,7 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.security.web.util.matcher.OrRequestMatcher
 
-/** 이 단일 POST는 Bearer 대신 컨트롤러가 설치기 전용 티켓을 검증한다. 조회·발급 API는 기존 JWT 필터를 유지한다. */
+/** 다운로드·사용자 연결 교환은 전용 티켓을 검증한다. 조회·발급 API는 기존 JWT 필터를 유지한다. */
 @Configuration(proxyBeanMethods = false)
 class LauncherDownloadSecurity {
     @Bean

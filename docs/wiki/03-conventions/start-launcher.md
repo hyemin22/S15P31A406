@@ -4,6 +4,24 @@
 
 > 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
+## Codex MCP enabled 설정 보존 (1.1.18, S15P31A406-470)
+
+기존 `[mcp_servers.gscode-start]`에 `url`과 정상 boolean `enabled`가 함께 있어도 설치·복구를 진행합니다. 검사와 설정 갱신은 같은 파서를 사용하고, 서버 전환 단계에서 MCP 구역 전체를 지우지 않고 URL 문자열만 바꿉니다. `enabled = true`·`false`, 항목 없음, 기존 주석·인용 키·옵션 순서를 보존합니다. `false`를 임의로 `true`로 바꾸거나 없는 항목을 생성하지 않습니다. 사용자 지정 인증 헤더·명령·지원하지 않는 옵션·중복 키·잘못된 boolean은 파일을 유지한 채 중단합니다.
+
+`codex_mcp_enabled_test.ps1`은 검사→백업→전환→설정 준비→반복 실행→롤백과 백업 후 동시 변경 보호를 검증합니다. 기존 데스크톱·Claude 설정 보존 검사와 실제 새 PowerShell의 `Setup-Support Preflight/Configure`에서도 `true`·`false`를 확인합니다.
+
+2026-11-11 로컬 검증에서 enabled 전용 14개 사례, 새 PowerShell의 Configure 9개 시나리오, 기존 데스크톱 설정·백업/롤백·설치 준비·Codex 초기화·실행/연결 회귀 검사와 실제 NSIS `-ConnectionOnly` 3개 시나리오가 통과했습니다. 검증 중 발견한 재설치의 관리 테이블 순서 변화와 마지막 옵션 줄의 CRLF 변화도 수정했습니다. 기존 첫 AI 실행의 연결 계획 불일치와 실제 사용자 PC QA의 미확인 범위는 [ADR 0057](../02-architecture/adr/0057-launcher-identity-loopback.md#검증)에 따로 기록했습니다.
+
+## 설치와 Git 작성자 연결 분리 (1.1.18, S15P31A406-470)
+
+설치 파일은 사용자와 무관한 `GSCode-Setup-<버전>.exe`입니다. 설치·복구에서 파일명을 읽어 사용자 정보를 조회하지 않으므로 오래 보관하거나 이름을 바꾼 EXE도 티켓 만료로 설치에 실패하지 않습니다. 예전 EXE 자체는 바뀌지 않으므로 새 설치기로 한 번 복구·업데이트합니다.
+
+설치 뒤 포털의 「설치 여부 확인」에서 현재 로그인 사용자의 Git 작성자 이름·이메일을 연결합니다. 도우미의 일회성 로컬 통신에서 challenge를 받고 인증된 포털이 120초 연결 티켓을 발급받아 로컬 HTTP POST 본문으로 전달합니다. 도우미는 메모리의 verifier로 서버에서 이름·이메일을 받아 `git-identity.json`을 원자적으로 갱신합니다. 티켓·verifier·SSO 토큰은 파일명·URI·명령줄·파일에 저장하지 않습니다. [ADR 0057](../02-architecture/adr/0057-launcher-identity-loopback.md)을 따릅니다.
+
+연결 실패는 프로그램 설치·확인 실패와 구분하며 다시 확인하면 새 티켓을 받습니다. 새 기획·개발 실행은 현재 화면에서 작성자 연결에 성공한 뒤 허용합니다. 구버전 도우미도 기존 설치 결과는 표시하지만 작성자 연결을 지원하는 최신 도우미로 갱신해야 기획·개발을 시작할 수 있습니다. 연결 실패 시 이전 이름·이메일은 보존하고 `connected: false`로 표시해 자동 적용을 막으며 성공하면 다시 활성화합니다. 다른 포털에서도 읽기 전용 상태는 확인할 수 있지만 사용자 연결은 설치 설정의 정확한 portal Origin에서만 허용합니다. 원격 조회 중 취소·브라우저 연결 종료도 처리하고 늦은 응답은 저장하지 않습니다. 연결 완료·실패·취소·90초 만료 때 포트를 반환합니다.
+
+`identity_connection_test.ps1`은 실제 HTTP 연결·잘못된 proof·중복 입력·다른 Origin·취소·기존 GET 호환을 검사합니다. `setup_support_actions_test.ps1`은 예전 티켓 파일명·공통·이름 변경 EXE 모두 사용자 조회 없이 설치 준비를 통과하는지 검사합니다.
+
 ## 로컬 상태 확인 포트 고정 (1.1.17, S15P31A406-214)
 
 설치 확인과 기획 시작의 상태 전달은 `127.0.0.1:48731`을 사용합니다. 포털이 Windows 기본 동적 포트 범위(49152~65535)에서 무작위로 번호를 고르면 Windows 예약 구간에 걸려 `AccessDenied (10013)`로 실행 준비를 중단할 수 있어 고정 포트로 변경했습니다. 새 포털의 설치 확인을 사용하려면 시작 도우미 설치 파일을 다시 실행해 1.1.17 이상으로 갱신합니다. 새 도우미는 이전 포털과 새로고침 복원 요청의 49152~65535 포트도 받습니다.
@@ -60,9 +78,9 @@ Docker Desktop을 시작한 뒤 WSL2 Linux 엔진을 최대 5분간 자동 확�
 
 ChatGPT는 사용자 요청에 따라 `--silent --accept-source-agreements --accept-package-agreements`를 추가하고 숨은 프로세스로 설치합니다. 일반 설치에서 터미널의 Y 입력은 필요하지 않습니다. Store 로그인·Windows 권한·Docker 이용 조건과 재부팅 시점은 사용자가 확인합니다.
 
-포털에서 로그인한 상태로 EXE를 받으면 파일명에 사용자·릴리스에 묶인 15분 설정 티켓이 붙습니다. 이름·이메일과 SSO 액세스 토큰은 파일명이나 공용 EXE에 넣지 않습니다. 설치기가 같은 서버의 `POST /api/v1/plugins/gscode/installer-identity`에 티켓을 본문으로 보내 로그인 회원의 이름·이메일만 받습니다. WSL 설치 전에 사용자별 캐시에 보관하여 재부팅 뒤에도 유지하고, 설치 완료·제거 때 캐시를 지웁니다. 파일명을 변경하거나 예전 공용 EXE를 사용하면 이 자동 설정은 생략됩니다. 티켓 만료 시 포털에서 다시 내려받습니다.
+1.1.7의 파일명 기반 15분 작성자 티켓은 1.1.18에서 제거했습니다. 현재는 다운로드·설치와 무관하게 포털의 설치 확인에서 사용자 정보를 연결하고 재부팅용 사용자 정보 캐시도 만들지 않습니다.
 
-GSCode 프로젝트를 Clone·열 때 설치 위치의 `git-identity.json`으로 `git config --local user.name`, `user.email`을 설정합니다. 전역·시스템 Git 설정과 사용자가 직접 지정한 저장소 작성자는 보존합니다. GSCode가 관리하는 저장소 설정은 재설치로 받은 최신 로그인 정보로 갱신할 수 있습니다. 이름·이메일을 다시 입력하거나 별도의 MCP 로그인·프로필 조회를 요구하지 않습니다.
+GSCode 프로젝트를 Clone·열 때 설치 위치의 `git-identity.json`으로 `git config --local user.name`, `user.email`을 설정합니다. 전역·시스템 Git 설정과 사용자가 직접 지정한 저장소 작성자는 보존합니다. GSCode가 관리하는 저장소 설정은 포털의 설치 확인으로 연결한 최신 로그인 정보로 갱신할 수 있습니다. 이름·이메일을 다시 입력하거나 별도의 MCP 로그인·프로필 조회를 요구하지 않습니다.
 
 `git_identity_test.ps1`은 실제 임시 Git 저장소에서 한글 이름·경로, 전역 설정 보존, 기존 작성자 보존, 다른 원격·설치 위치 거절을 확인합니다. `prerequisite_automation_test.ps1`, `nsis_test.ps1 -AutoPrerequisitesOnly`는 자동 진행과 시간 초과를, `-DesktopAppsOnly`는 ChatGPT 무인 설치 인수와 실패·재부팅을 검사합니다. 실제 Store 계정·회사 PC 정책은 별도 QA입니다.
 
@@ -105,7 +123,7 @@ ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니�
 
 NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
 
-도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.10이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.18이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
 
 ### WSL2·Docker 필수 준비 (1.1.0, S15P31A406-470)
 
@@ -127,7 +145,7 @@ WSL2·Docker 설치 흐름의 1.1.0에는 이 수정이 빠져 기존 운영 도
 
 설치·복구·업데이트와 무인 설치는 해당 설치 파일의 서버 설정으로 자동 전환합니다. 별도의 서버 변경 확인창은 띄우지 않고 기존·새 서버의 origin만 설치 진행 로그에 표시합니다. 전환 전 백업과 선택한 AI의 GSCode 전용 항목만 변경하는 범위는 유지합니다. 설정을 확인한 뒤 외부에서 내용이 바뀌면 다시 시작해야 합니다. 다른 설치·제거 창은 동시에 실행할 수 없습니다.
 
-Codex의 `gscode-start`, Claude의 user 범위 `gscode-start-claude`라는 전용 이름만 대상으로 합니다. Claude MCP가 없어도 플러그인 `server_url`이 남아 있으면 전환 동의를 받습니다. 호스트는 정규화하고 MCP 경로는 대소문자를 구분합니다. URL만 있는 표준 HTTP MCP 설정을 지원하며 사용자 지정 헤더·명령·추가 옵션·인식하지 못한 TOML 표현은 자동 변경하지 않습니다. 기존 서버 불일치 검사는 일반 실행과 직접 ZIP 설치 경로에서 계속 유지합니다. 설치기가 백업한 전환 작업에서만 기존 전용 MCP 항목을 비우고 원래 등록 함수를 호출합니다. Claude의 플러그인 서버 설정과 전용 user MCP를 함께 갱신하며 선택하지 않은 AI는 변경하지 않습니다.
+Codex의 `gscode-start`, Claude의 user 범위 `gscode-start-claude`라는 전용 이름만 대상으로 합니다. Claude MCP가 없어도 플러그인 `server_url`이 남아 있으면 전환 동의를 받습니다. 호스트는 정규화하고 MCP 경로는 대소문자를 구분합니다. Codex는 URL과 선택적 boolean `enabled`가 있는 표준 HTTP MCP 설정을 지원합니다. 사용자 지정 헤더·명령·그 밖의 추가 옵션·인식하지 못한 TOML 표현은 자동 변경하지 않습니다. 기존 서버 불일치 검사는 일반 실행과 직접 ZIP 설치 경로에서 계속 유지합니다. 설치기가 백업한 전환 작업에서 Codex는 URL만 갱신해 `enabled`를 보존하고, Claude는 기존 전용 MCP 항목을 비운 뒤 원래 등록 함수를 호출합니다. Claude의 플러그인 서버 설정과 전용 user MCP를 함께 갱신하며 선택하지 않은 AI는 변경하지 않습니다.
 
 제거 후 남은 AI 설정도 같은 검사·동의를 거칩니다. 설치 위치와 같은 GSCode 마켓 경로가 삭제된 경우 NSIS가 manifest를 포함한 파일을 복원한 뒤 CLI 목록을 조회하므로 재설치를 막지 않습니다. `\\?\` 확장 경로 표기는 같은 경로로 비교합니다. 다른 위치의 마켓·다른 서버·사용자 설정을 임의로 삭제하거나 마켓 전체 목록을 초기화하지 않습니다. 다른 위치의 마켓이나 관계없는 마켓 손상은 해당 경로와 manifest 확인을 안내하고 중단합니다.
 

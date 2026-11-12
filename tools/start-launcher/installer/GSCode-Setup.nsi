@@ -366,7 +366,7 @@ Section "!GSCode 시작 도우미 (필수)" SecCore
   DetailPrint "설치 준비 상태를 확인합니다. 프로그램·기존 설정·설치 파일을 함께 검사합니다."
   Delete "$PLUGINSDIR\status.ini"
   Delete "$PLUGINSDIR\connection.ini"
-  !insertmacro Support "Preflight" '-SetupExe "$EXEPATH" -InstallRoot "$INSTDIR" -Clients "$SelectedClients" -ResultPath "$PLUGINSDIR\status.ini" -ConnectionPath "$PLUGINSDIR\connection.ini" -IdentityCache "${GS_RESUME_ROOT}\git-identity.json"'
+  !insertmacro Support "Preflight" '-SetupExe "$EXEPATH" -InstallRoot "$INSTDIR" -Clients "$SelectedClients" -ResultPath "$PLUGINSDIR\status.ini" -ConnectionPath "$PLUGINSDIR\connection.ini"'
   ${If} $ExitCode != "0"
     ${If} $Output == ""
       StrCpy $Output "프로그램 설치 상태를 확인하지 못했습니다. PC 실행 정책을 확인한 뒤 다시 실행하세요."
@@ -596,7 +596,6 @@ Section "-GSCode 연결 설정"
   StrCpy $SetupStep "제거 프로그램 생성"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_failed
-  !insertmacro ManagedStep "Git 작성자 설정" "ConfigureGitIdentity" '-InstallRoot "$INSTDIR" -IdentityCache "${GS_RESUME_ROOT}\git-identity.json"'
   !insertmacro ManagedStep "설치 정보 기록" "Record" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients"'
   StrCpy $SetupStep "Windows 실행 주소 등록"
   StrCpy $RegistrationTouched "1"

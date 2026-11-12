@@ -3,10 +3,13 @@ package kr.co.gscode.deployment.plugin
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import org.junit.jupiter.api.Test
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Base64
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -14,23 +17,31 @@ import kotlin.test.assertTrue
 
 class LauncherDownloadTicketsTest {
     @Test
-    fun installerIdentityIsCallerBoundArtifactBoundAndShortLivedWithoutChangingSharedBytes() {
-        val download = tickets.issue(artifact, 42)
-        val grant = tickets.verify(download.ticket)
-        val identity = checkNotNull(grant.identityTicket)
-        assertEquals(42, tickets.verifyIdentity(identity, artifact.sha256))
-        assertTrue(download.filename.startsWith("GSCode-Setup-1.0.0--"))
-        assertTrue(download.filename.length < 200)
+    fun identityIsBoundToLiveRequestAndVerifierAndSeparateFromInstaller() {
+        val download = tickets.issue(artifact)
+        val requestId = UUID.randomUUID().toString()
+        val verifier = "v".repeat(43)
+        val challenge =
+            Base64.getUrlEncoder().withoutPadding().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()),
+            )
+        val identity = tickets.issueIdentity(42, requestId, challenge)
+        assertEquals(42, tickets.verifyIdentity(identity.ticket, requestId, verifier))
+        assertEquals(artifact.filename, download.filename)
         assertEquals(artifact.sha256, download.sha256)
-        assertFalse(download.toString().contains(identity))
-        assertFalse(grant.toString().contains(identity))
-        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity, "c".repeat(64)) }
-        assertFailsWith<BusinessException> { tickets.verifyIdentity(download.ticket, artifact.sha256) }
-        assertFailsWith<BusinessException> { tickets.verify(identity) }
-        val other = checkNotNull(tickets.verify(tickets.issue(artifact, 43).ticket).identityTicket)
-        assertEquals(43, tickets.verifyIdentity(other, artifact.sha256))
+        assertFalse(identity.toString().contains(identity.ticket))
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity.ticket, UUID.randomUUID().toString(), verifier) }
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity.ticket, requestId, "x".repeat(43)) }
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(download.ticket, requestId, verifier) }
+        assertFailsWith<BusinessException> { tickets.verify(identity.ticket) }
+        assertFailsWith<BusinessException> { tickets.issueIdentity(42, "invalid", challenge) }
+        assertFailsWith<BusinessException> { tickets.issueIdentity(42, requestId, "invalid") }
+        val other = tickets.issueIdentity(43, requestId, challenge)
+        assertEquals(43, tickets.verifyIdentity(other.ticket, requestId, verifier))
         clock.now = clock.now.plusSeconds(LauncherDownloadTickets.IDENTITY_SECONDS)
-        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity, artifact.sha256) }
+        assertFailsWith<BusinessException> { tickets.verifyIdentity(identity.ticket, requestId, verifier) }
+        val refreshed = tickets.issueIdentity(42, requestId, challenge)
+        assertEquals(42, tickets.verifyIdentity(refreshed.ticket, requestId, verifier))
     }
 
     private val clock = TicketClock()

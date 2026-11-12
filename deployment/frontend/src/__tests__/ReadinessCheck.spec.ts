@@ -20,6 +20,17 @@ const result: ReadinessReport = {
 }
 
 describe('도우미 설치 확인', () => {
+  it('사용자 연결 실패와 프로그램 설치 결과를 따로 표시한다', async () => {
+    vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    vi.mocked(listenForReadiness).mock.lastCall![2]({ ...result, identityConnection: 'failed' })
+    await flushPromises()
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(3)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Git 작성자 정보를 연결하지 못했어요')
+    expect(wrapper.emitted('identity-connection')!.slice(-1)[0]).toEqual(['failed'])
+    wrapper.unmount()
+  })
   it('공통 설치 안내는 두 AI와 공통 도구의 실제 확인 결과를 함께 표시한다', async () => {
     vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
     const wrapper = mount(ReadinessCheck, { props: { client: 'codex', allTools: true } })
@@ -44,12 +55,15 @@ describe('도우미 설치 확인', () => {
     for (const supported of [undefined, true]) {
       await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
       expect(wrapper.emitted('progress-support')!.slice(-1)[0]).toEqual([false])
+      expect(wrapper.emitted('identity-connection')!.slice(-1)[0]).toEqual(['idle'])
       vi.mocked(listenForReadiness).mock.lastCall![2]({
         ...result,
         supportsPlanProgress: supported,
+        identityConnection: 'connected',
       })
       await flushPromises()
       expect(wrapper.emitted('progress-support')!.slice(-1)[0]).toEqual([supported === true])
+      expect(wrapper.emitted('identity-connection')!.slice(-1)[0]).toEqual(['connected'])
     }
     wrapper.unmount()
   })
@@ -75,6 +89,7 @@ describe('도우미 설치 확인', () => {
     expect(wrapper.findAll('.x-badge--success')).toHaveLength(3)
     expect(stop).toHaveBeenCalledOnce()
     await wrapper.setProps({ client: 'claude' })
+    expect(wrapper.emitted('identity-connection')!.slice(-1)[0]).toEqual(['idle'])
     expect(wrapper.findAll('dt').map((item) => item.text())).toEqual([
       'Claude',
       'Git',

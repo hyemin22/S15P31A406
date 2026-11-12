@@ -2,6 +2,8 @@
 
 관련: GUIDE-05, S15P31A406-500, [ADR 0046](../02-architecture/adr/0046-launcher-download-ticket-cache.md). 설치 확인·AI 연결 복구(S15P31A406-486)는 [시작 도우미](start-launcher.md)에 있다. EXE 코드 서명은 이번 범위에서 제외했다.
 
+1.1.18부터 EXE 파일명은 사용자와 무관한 `GSCode-Setup-<버전>.exe`입니다. 사용자 정보는 다운로드·설치와 분리하여 포털의 설치 확인에서 연결합니다([ADR 0057](../02-architecture/adr/0057-launcher-identity-loopback.md)). 아래 120초 다운로드 권한은 파일 전송에만 사용합니다.
+
 ## 인증과 전송
 
 1. 포털이 기존 Bearer 인증으로 `POST /api/v1/plugins/gscode/download-tickets`를 호출한다. 서버는 설치기를 검증한 뒤 downloadUrl·ticket·filename·sha256·expiresAt을 반환한다.
