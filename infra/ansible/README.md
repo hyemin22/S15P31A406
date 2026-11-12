@@ -1,6 +1,6 @@
 # Ansible
 
-SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그와 EKS 클러스터 지표를 받는 Prometheus·Loki, 플랫폼 개발자용 Grafana를 Docker Compose로 띄웁니다. 밖에 여는 포트(Jenkins 8090, Prometheus 9090, Loki 3100)는 모두 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
+SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그와 EKS 클러스터 지표를 받는 Prometheus·Loki, 플랫폼 개발자용 Grafana를 Docker Compose로 띄웁니다. 밖에 여는 포트(Jenkins 8090, Prometheus 9090, Loki 3100, Grafana 9080)는 모두 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
 
 > 플레이북은 공유 서버를 바꿉니다. **팀원 확인을 받은 뒤** 실행합니다(AGENTS.md 보안 규칙).
 
@@ -161,7 +161,7 @@ Docker 소켓과 호스트 네트워크를 쓰는 job은 사실상 서버의 roo
 운영 관리 백엔드(EKS) ──조회 계정──▶ :9090 ┐
 EKS 로그 수집기 ─────────전송 계정──▶ :3100 ┤ proxy(Nginx, HTTPS·기본 인증) ──▶ prometheus / loki (Compose 네트워크 안)
 EKS 지표 수집기 ────지표 전송 계정──▶ :9090 ┘   (POST /api/v1/write → prometheus의 remote_write 수신)
-플랫폼 개발자(팀원 IP) ──Grafana 로그인──▶ :3000 ─ proxy(HTTPS) ──▶ grafana ──▶ prometheus / loki (Compose 네트워크 안)
+플랫폼 개발자(팀원 IP) ──Grafana 로그인──▶ :9080 ─ proxy(HTTPS) ──▶ grafana ──▶ prometheus / loki (Compose 네트워크 안)
 Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 운영 관리 목록 API, 목록 JWT)
 ```
 
@@ -176,7 +176,7 @@ Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 
   계정마다 되는 것만 됩니다. 조회 계정으로 전송하거나 전송 계정으로 조회하면 401이고, Prometheus 관리 API처럼 GET이 아닌 요청은 403입니다. Prometheus는 `--web.enable-remote-write-receiver`로 remote_write를 받지만, 밖에서는 지표 전송 계정의 `POST /api/v1/write`만 닿습니다.
 - **접근 제한**: Jenkins와 같은 방식(DOCKER-USER)으로 `GSCODE-MONITORING` 체인을 만들어 `monitoring_allowed_cidrs`만 받습니다. systemd 서비스 `gscode-monitoring-firewall`이 재부팅 때 다시 넣습니다.
 - **보관**: Prometheus는 15일 또는 10GB, Loki는 14일(336h)입니다. 데이터는 Docker 볼륨 `monitoring_prometheus-data`·`monitoring_loki-data`에 있어 컨테이너를 다시 만들어도 남습니다.
-- **Grafana(플랫폼 개발자 전용)**: `https://<tls_domain>:3000`. Grafana 자체 로그인으로 관리자 계정 `gscode-admin` 하나만 두고(비밀번호는 vault의 `vault_monitoring_grafana_admin_password`), 가입·익명 접근은 끕니다. 팀원 계정이 필요하면 관리자가 Grafana 화면에서 만듭니다. 데이터 소스 Prometheus·Loki는 Compose 네트워크 안 주소로 미리 연결되고 화면에서 바꿀 수 없습니다(`templates/grafana-datasources.yaml.j2`). 포트는 `GSCODE-GRAFANA` 체인으로 `monitoring_grafana_allowed_cidrs`(팀원 IP만, EKS NAT IP 제외)에서만 받습니다. 대시보드·사용자는 Docker 볼륨 `monitoring_grafana-data`에 남습니다. vault 비밀번호를 바꾸면 플레이북이 `grafana cli admin reset-admin-password`로 맞춥니다.
+- **Grafana(플랫폼 개발자 전용)**: `https://<tls_domain>:9080`. Grafana 자체 로그인으로 관리자 계정 `gscode-admin` 하나만 두고(비밀번호는 vault의 `vault_monitoring_grafana_admin_password`), 가입·익명 접근은 끕니다. 팀원 계정이 필요하면 관리자가 Grafana 화면에서 만듭니다. 데이터 소스 Prometheus·Loki는 Compose 네트워크 안 주소로 미리 연결되고 화면에서 바꿀 수 없습니다(`templates/grafana-datasources.yaml.j2`). 포트는 `GSCODE-GRAFANA` 체인으로 `monitoring_grafana_allowed_cidrs`(팀원 IP만, EKS NAT IP 제외)에서만 받습니다. 대시보드·사용자는 Docker 볼륨 `monitoring_grafana-data`에 남습니다. vault 비밀번호를 바꾸면 플레이북이 `grafana cli admin reset-admin-password`로 맞춥니다.
 
 ### 처음 설치
 
