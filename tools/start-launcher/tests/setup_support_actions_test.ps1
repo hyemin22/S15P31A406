@@ -12,9 +12,8 @@ $utf8 = [Text.UTF8Encoding]::new($true)
 
 function Invoke-WebRequest {
   param($Uri, $Method, $Body, $ContentType, [switch]$UseBasicParsing, $MaximumRedirection, $TimeoutSec)
-  if ($env:GSCODE_SUPPORT_TEST_MODE -eq 'identity-failure') { throw 'Fixture request failure' }
-  if ($Uri -ne 'https://portal.example.test/api/v1/plugins/gscode/installer-identity' -or $Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Body.Keys.Count -ne 1) { throw 'Unsafe fixture request' }
-  [pscustomobject]@{ StatusCode=200; Content='{"data":{"name":"테스트 직원","email":"employee@example.test"}}' }
+  [IO.File]::WriteAllText((Join-Path $PSScriptRoot '../unexpected-identity-request'), 'called')
+  throw 'Installer must not request identity'
 }
 '@, $utf8)
 [IO.File]::AppendAllText((Join-Path $root 'windows/GSCode.ContainerRuntime.psm1'), "`r`nfunction Get-GSCodeContainerRuntime { [pscustomobject]@{running=`$true} }; Export-ModuleMember -Function *-GSCode*`r`n", $utf8)
@@ -40,19 +39,7 @@ function Run-Support([string]$Action, [string[]]$Arguments, [int]$ExpectedExit =
   } finally { $process.Dispose() }
 }
 $generic = Join-Path $fixture 'GSCode-Setup-1.1.8.exe'
-Run-Support 'LoadGitIdentity' @('-SetupExe',$generic,'-InstallRoot',$root,'-IdentityCache',$cache)
-Equal (Test-Path -LiteralPath $cache) $false
-Write-Host 'PASS 새 PowerShell에서 공용 EXE의 로그인 정보 생략'
 $signed = Join-Path $fixture ('GSCode-Setup-1.1.8--cGF5bG9hZA.' + ('a' * 43) + '.exe')
-Run-Support 'LoadGitIdentity' @('-SetupExe',$signed,'-InstallRoot',$root,'-IdentityCache',$cache)
-Equal ((Get-Content -LiteralPath $cache -Raw -Encoding UTF8 | ConvertFrom-Json).name) '테스트 직원'
-Run-Support 'ConfigureGitIdentity' @('-InstallRoot',$root,'-IdentityCache',$cache)
-Equal ((Get-Content -LiteralPath (Join-Path $root 'git-identity.json') -Raw -Encoding UTF8 | ConvertFrom-Json).email) 'employee@example.test'
-Write-Host 'PASS 새 PowerShell에서 로그인 정보 수신·설치 경로 저장'
-$before = (Get-FileHash -LiteralPath $cache).Hash
-Run-Support 'LoadGitIdentity' @('-SetupExe',$signed,'-InstallRoot',$root,'-IdentityCache',$cache) 1 'identity-failure'
-Equal ((Get-FileHash -LiteralPath $cache).Hash) $before
-Write-Host 'PASS 로그인 정보 조회 실패 시 중단·기존 캐시 보존'
 $docker = Join-Path $fixture 'docker.ini'
 Run-Support 'ProbeDocker' @('-ResultPath',$docker)
 Equal ([IO.File]::ReadAllText($docker).Contains('running=1')) $true
@@ -76,7 +63,7 @@ Run-Support 'ClearResume' @('-ResumeRoot',$resumeRoot,'-ShortcutPath',$shortcutP
 Equal (Test-Path -LiteralPath $shortcutPath) $false
 Equal (Test-Path -LiteralPath (Join-Path $resumeRoot 'resume.json')) $false
 Write-Host 'PASS 새 PowerShell에서 재개 상태·임시 바로가기 정리'
-# 배치 준비는 실제 파일 체크섬·연결 계획·로그인 정보 코드를 유지하고 OS 조회만 대체한다.
+# 배치 준비는 실제 파일 체크섬·연결 계획을 유지하고 OS 조회만 대체한다.
 [IO.File]::AppendAllText((Join-Path $root 'windows/GSCode.Setup.psm1'), @'
 
 function Get-GSCodeSetupOwner { return '' }
@@ -97,16 +84,32 @@ $bundle | Add-Member -NotePropertyName files -NotePropertyValue $files
 $preflightCache = Join-Path $fixture 'preflight/identity.json'
 $status = Join-Path $fixture 'preflight-status.ini'
 $connection = Join-Path $fixture 'preflight-connection.ini'
-Run-Support 'Preflight' @('-SetupExe',$signed,'-InstallRoot',$root,'-Clients','codex,claude','-ResultPath',$status,'-ConnectionPath',$connection,'-IdentityCache',$preflightCache)
+$installedIdentity = Join-Path $root 'git-identity.json'
+[IO.File]::WriteAllText($installedIdentity, '{"name":"previous fixture","email":"previous@example.test"}', $utf8)
+$installedIdentityHash = (Get-FileHash -LiteralPath $installedIdentity).Hash
+foreach ($exe in @($signed, $generic, (Join-Path $fixture 'renamed-installer.exe'))) {
+  Run-Support 'Preflight' @('-SetupExe',$exe,'-InstallRoot',$root,'-Clients','codex,claude','-ResultPath',$status,'-ConnectionPath',$connection)
+}
 Equal ([IO.File]::ReadAllText($status).Contains('wsl=ready')) $true
 Equal ([IO.File]::ReadAllText($connection).Contains('required=0')) $true
 Equal (Test-Path -LiteralPath ($connection + '.json')) $true
-Equal ((Get-Content -LiteralPath $preflightCache -Raw -Encoding UTF8 | ConvertFrom-Json).email) 'employee@example.test'
-Write-Host 'PASS 단일 새 PowerShell에서 프로그램·연결·파일 체크섬 검증·로그인 준비 통합'
-Remove-Item -LiteralPath $preflightCache
+Equal (Test-Path -LiteralPath $preflightCache) $false
+Equal (Test-Path -LiteralPath (Join-Path $root 'unexpected-identity-request')) $false
+Equal (Get-FileHash -LiteralPath $installedIdentity).Hash $installedIdentityHash
+Write-Host 'PASS 만료 티켓 파일명·공통·이름 변경 EXE 모두 로그인 조회 없이 설치 준비 통과'
+$codexFixtureHome = Join-Path $fixture 'codex-home'
+$null = New-Item -ItemType Directory -Path $codexFixtureHome -Force
+$codexFixtureConfig = Join-Path $codexFixtureHome 'config.toml'
+foreach ($enabled in @('true','false')) {
+  [IO.File]::WriteAllText($codexFixtureConfig, "[mcp_servers.gscode-start]`nurl = 'https://portal.example.test/mcp'`nenabled = $enabled`n", $utf8)
+  $beforeCodex = (Get-FileHash -LiteralPath $codexFixtureConfig).Hash
+  Run-Support 'Preflight' @('-SetupExe',$generic,'-InstallRoot',$root,'-Clients','codex,claude','-ResultPath',$status,'-ConnectionPath',$connection)
+  Equal (Get-FileHash -LiteralPath $codexFixtureConfig).Hash $beforeCodex
+}
+Write-Host 'PASS 새 PowerShell의 실제 설치 준비에서 enabled=true/false 허용·기존 파일 보존'
 $tampered = Join-Path $root 'windows/Open-Uri.ps1'
 [IO.File]::AppendAllText($tampered, "`r`n# fixture tamper", $utf8)
-Run-Support 'Preflight' @('-SetupExe',$signed,'-InstallRoot',$root,'-Clients','codex,claude','-ResultPath',$status,'-ConnectionPath',$connection,'-IdentityCache',$preflightCache) 1
+Run-Support 'Preflight' @('-SetupExe',$signed,'-InstallRoot',$root,'-Clients','codex,claude','-ResultPath',$status,'-ConnectionPath',$connection) 1
 Equal (Test-Path -LiteralPath $preflightCache) $false
-Write-Host 'PASS 준비 단계 통합 후에도 변조 파일은 로그인 정보 기록 전에 차단'
-Write-Host ('9 setup support action scenarios passed; fixtures: ' + $fixture)
+Write-Host 'PASS 로그인 조회 제거 후에도 변조 파일은 설치 전에 차단'
+Write-Host ('Setup support action scenarios passed; fixtures: ' + $fixture)

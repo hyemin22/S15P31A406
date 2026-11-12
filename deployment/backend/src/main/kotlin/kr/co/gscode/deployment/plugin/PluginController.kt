@@ -30,7 +30,7 @@ class PluginController(
     fun createDownloadTicket(
         @PathVariable pluginId: String,
     ): ResponseEntity<ApiResponse<InstallerDownloadTicket>> {
-        val memberId = member.currentMemberId()
+        member.currentMemberId()
         val installer = bundles.installer(pluginId)
         return ResponseEntity
             .ok()
@@ -38,7 +38,7 @@ class PluginController(
                 HttpHeaders.CACHE_CONTROL,
                 "no-store",
             ).header("Server-Timing", installer.serverTiming())
-            .body(ApiResponse(tickets.issue(installer, memberId)))
+            .body(ApiResponse(tickets.issue(installer)))
     }
 
     @PostMapping("/gscode/installer", consumes = [MediaType.APPLICATION_FORM_URLENCODED_VALUE])
@@ -54,7 +54,7 @@ class PluginController(
         val grant = tickets.verify(ticket)
         val installer = bundles.installer("gscode")
         if (!grant.matches(installer)) throw BusinessException(ErrorCode.PLUGIN_DOWNLOAD_TICKET_INVALID)
-        return installerResponse(installer, tickets.filename(installer, grant.identityTicket))
+        return installerResponse(installer)
     }
 
     private fun installerResponse(
@@ -91,11 +91,11 @@ class PluginController(
         @RequestParam(defaultValue = "false") includeDocker: Boolean,
         @RequestParam(defaultValue = "zip") format: String,
     ): ResponseEntity<ByteArray> {
-        val memberId = member.currentMemberId()
+        member.currentMemberId()
         if (format !in setOf("zip", "exe")) throw BusinessException(ErrorCode.INVALID_REQUEST)
         if (format == "exe") {
             val installer = bundles.installer(pluginId)
-            return installerResponse(installer, tickets.filename(installer, tickets.issueIdentity(memberId, installer.sha256)))
+            return installerResponse(installer)
         }
         val bytes = bundles.download(pluginId, client, includeDocker)
         val tool = if (client == "claude") "Claude" else "Codex"

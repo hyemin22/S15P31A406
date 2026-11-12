@@ -1,5 +1,7 @@
 # 0027. Windows 시작 도우미로 포털에서 선택한 AI 도구를 연다
 
+> 2026-11-11, S15P31A406-470: 1.1.18은 [ADR 0057](0057-launcher-identity-loopback.md)에 따라 설치 확인의 별도 로컬 HTTP 경로에서 현재 포털 사용자의 Git 작성자를 연결한다. 기존 GET은 읽기 전용으로 유지하며, 사용자 연결 POST는 설치 manifest의 정확한 portal Origin과 요청별 검증값을 검사한다. EXE 파일명·설치 준비 단계에서는 사용자 정보를 전달하지 않는다.
+
 > 2026-11-04, S15P31A406-509: 아래 초기 CLI 기반 준비·연결 확인 방식은 [ADR 0050](0050-desktop-app-prerequisites-without-cli.md)의 데스크톱 앱 기준 방식으로 변경한다. 독립 CLI 설치·탐지는 제거하고 앱용 설정 준비와 앱에서의 로그인·연결 동의를 구분한다.
 
 > 2026-11-09, S15P31A406-536: 기획 직후 개발 인계는 `Open-Project.ps1 -PrepareOnly -WorkspaceRoot`로 Clone·PLAN 전달만 수행하고 Claude·ChatGPT의 현재 기획 채팅에서 이어간다. 기획 작업 폴더 아래의 실제 저장소 경로를 프로젝트 인덱스에 보존해 포털 재개에도 재사용한다. 별도 포털 실행으로 나중에 다시 여는 기존 앱 실행 경로는 유지한다([사용법](../../03-conventions/start-launcher.md#프로젝트-생성-후)).

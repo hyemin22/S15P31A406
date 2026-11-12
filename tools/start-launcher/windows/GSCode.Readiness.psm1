@@ -53,7 +53,7 @@ function Get-GSCodeCheckReport($WslState = $null) {
   return [ordered]@{ schemaVersion = 2; checkedAt = [DateTimeOffset]::UtcNow.ToString('o'); tools = $tools; supportsPlanProgress = $true }
 }
 
-function Read-GSCodeCheckHeaders($Stream) {
+function Read-GSCodeCheckHeaders($Stream, [switch]$AllowIdentityBody) {
   $Stream.ReadTimeout = 250
   $bytes = New-Object 'Collections.Generic.List[byte]'
   $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -74,7 +74,12 @@ function Read-GSCodeCheckHeaders($Stream) {
         if ($headers.ContainsKey($name)) { throw 'Duplicate header' }
         $headers[$name] = $value
       }
-      if ($headers.ContainsKey('transfer-encoding') -or ($headers.ContainsKey('content-length') -and $headers['content-length'] -ne '0')) { throw 'Body not allowed' }
+      if ($headers.ContainsKey('transfer-encoding')) { throw 'Body not allowed' }
+      if ($headers.ContainsKey('content-length') -and $headers['content-length'] -ne '0') {
+        if (-not $AllowIdentityBody -or $method -ne 'POST' -or $path -cnotmatch '^/check/[0-9a-f-]{36}/identity$' -or
+            $headers['content-length'] -notmatch '^[1-9][0-9]{0,3}$' -or [int]$headers['content-length'] -gt 4096 -or
+            $headers['content-type'] -cnotmatch '^application/x-www-form-urlencoded(?:;charset=UTF-8)?$') { throw 'Body not allowed' }
+      }
       return @{ method = $method; path = $path; headers = $headers }
     }
   }
@@ -90,6 +95,61 @@ function Send-GSCodeCheckResponse($Stream, [int]$Status, [string]$Body, [string]
   $Stream.Write($headerBytes, 0, $headerBytes.Length)
   $Stream.Write($bodyBytes, 0, $bodyBytes.Length)
   $Stream.Flush()
+}
+
+function Test-GSCodeIdentityClientClosed($Connection) {
+  try { return $Connection.Client.Poll(0, [Net.Sockets.SelectMode]::SelectRead) -and $Connection.Client.Available -eq 0 }
+  catch { return $true }
+}
+
+function Receive-GSCodeIdentityCancel($Listener, [string]$HostHeader, [string]$Origin, [string]$Path) {
+  if (-not $Listener.Pending()) { return $false }
+  $connection = $Listener.AcceptTcpClient()
+  try {
+    $stream = $connection.GetStream()
+    $http = Read-GSCodeCheckHeaders $stream
+    if ($http.headers['host'] -cne $HostHeader -or $http.headers['origin'] -cne $Origin -or $http.path -cne $Path) { Send-GSCodeCheckResponse $stream 403 '{}'; return $false }
+    if ($http.method -eq 'OPTIONS' -and $http.headers['access-control-request-method'] -ceq 'POST') {
+      $extra = @()
+      if ($http.headers.ContainsKey('access-control-request-headers')) { $extra = @($http.headers['access-control-request-headers'].ToLowerInvariant().Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -notin @('cache-control','pragma') }) }
+      if ($extra.Count) { Send-GSCodeCheckResponse $stream 403 '{}'; return $false }
+      Send-GSCodeCheckResponse $stream 204 '' $Origin
+      return $false
+    }
+    if ($http.method -ne 'POST') { Send-GSCodeCheckResponse $stream 403 '{}'; return $false }
+    Send-GSCodeCheckResponse $stream 200 '{}' $Origin
+    return $true
+  } catch { return $false } finally { $connection.Dispose() }
+}
+
+function Receive-GSCodeLauncherGitIdentity($Listener, $Connection, [string]$Root, [string]$Ticket, $Request, [string]$Verifier, [string]$Origin) {
+  # 원격 조회는 별도 runspace에서 읽기만 수행한다. 취소를 확인한 주 스레드만 파일을 저장한다.
+  $worker = [PowerShell]::Create()
+  $operation = $null
+  try {
+    $null = $worker.AddScript({
+      param($Root, $Ticket, $RequestId, $Verifier)
+      $ErrorActionPreference = 'Stop'
+      Import-Module (Join-Path $Root 'windows/GSCode.Launcher.psm1')
+      Get-GSCodeLauncherGitIdentity $Root $Ticket $RequestId $Verifier
+    }).AddArgument($Root).AddArgument($Ticket).AddArgument($Request.requestId).AddArgument($Verifier)
+    $operation = $worker.BeginInvoke()
+    $cancelled = $false
+    $cancelPath = '/check/' + $Request.requestId + '/identity/cancel'
+    $hostHeader = '127.0.0.1:' + $Request.port
+    while (-not $operation.IsCompleted) {
+      if ((Test-GSCodeIdentityClientClosed $Connection) -or (Receive-GSCodeIdentityCancel $Listener $hostHeader $Origin $cancelPath)) { $cancelled = $true; break }
+      Start-Sleep -Milliseconds 20
+    }
+    while (-not $cancelled -and $Listener.Pending()) { $cancelled = Receive-GSCodeIdentityCancel $Listener $hostHeader $Origin $cancelPath }
+    if ($cancelled -or (Test-GSCodeIdentityClientClosed $Connection)) { $Listener.Stop(); return $null }
+    $result = $worker.EndInvoke($operation)
+    if ($worker.HadErrors -or $result.Count -ne 1) { throw 'Git 작성자 조회에 실패했어요. 설치 여부 확인을 다시 눌러 주세요.' }
+    return $result[0]
+  } finally {
+    if ($null -ne $operation -and -not $operation.IsCompleted) { $Listener.Stop(); $null = $worker.BeginStop($null, $null) }
+    $worker.Dispose()
+  }
 }
 
 function Stop-GSCodePlanningProcess([string]$StatusPath, $ExpectedProcess) {
@@ -118,7 +178,7 @@ function Test-GSCodeReadinessOrigin([string]$Origin) {
   return $Origin -ceq 'https://gscode.co.kr' -or $Origin -cmatch '^https?://(?:localhost|gscode\.localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$'
 }
 
-function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart, [switch]$InstallationCheck) {
+function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart, [switch]$InstallationCheck, [string]$IdentityRoot = '') {
   $portal = $null
   if ($InstallationCheck) {
     if ($StatusPath -or $OnStart) { throw 'Installation check must be read-only' }
@@ -126,6 +186,20 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
   if ($Request.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or $Request.client -notin @('codex', 'claude') -or ($Request.port -ne 48731 -and $Request.port -lt 49152) -or $Request.port -gt 65535) { throw 'Invalid check request' }
   $origin = if ($InstallationCheck) { '' } else { $portal.GetLeftPart([UriPartial]::Authority) }
   $path = '/check/' + $Request.requestId
+  $identityPath = $path + '/identity'
+  $identityOrigin = ''; $verifier = ''; $challenge = ''; $identityRequested = $false
+  if ($InstallationCheck -and $IdentityRoot) {
+    try {
+      Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1')
+      $config = Get-GSCodeConfig $IdentityRoot
+      $identityOrigin = ([Uri]$config.portalUrl).GetLeftPart([UriPartial]::Authority)
+      $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+      try { $bytes = New-Object byte[] 32; $random.GetBytes($bytes) } finally { $random.Dispose() }
+      $verifier = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+      $sha = [Security.Cryptography.SHA256]::Create()
+      try { $challenge = [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_') } finally { $sha.Dispose() }
+    } catch { $identityOrigin = ''; $verifier = '' }
+  }
   $hostHeader = '127.0.0.1:' + $Request.port
   $body = @{ requestId = $Request.requestId; client = $Request.client; report = $Report } | ConvertTo-Json -Depth 4 -Compress
   $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, [int]$Request.port)
@@ -165,30 +239,72 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
       $connection = $listener.AcceptTcpClient()
       try {
         $stream = $connection.GetStream()
-        try { $http = Read-GSCodeCheckHeaders $stream } catch {
+        try { $http = Read-GSCodeCheckHeaders $stream -AllowIdentityBody:($identityOrigin -ne '') } catch {
           try { Send-GSCodeCheckResponse $stream 400 '{}' } catch { }
           continue
         }
         $requestOrigin = [string]$http.headers['origin']
         $allowedOrigin = if ($InstallationCheck) { Test-GSCodeReadinessOrigin $requestOrigin } else { $requestOrigin -ceq $origin }
-        if ($http.headers['host'] -cne $hostHeader -or -not $allowedOrigin -or ($http.path -cne $path -and -not ($StatusPath -and $http.path -ceq ($path + '/cancel')))) {
+        $identityRoute = $InstallationCheck -and $http.path -ceq $identityPath
+        $identityCancel = $InstallationCheck -and $http.path -ceq ($identityPath + '/cancel')
+        if ($http.headers['host'] -cne $hostHeader -or -not $allowedOrigin -or
+            ($http.path -cne $path -and -not $identityRoute -and -not $identityCancel -and -not ($StatusPath -and $http.path -ceq ($path + '/cancel'))) -or
+            (($identityCancel -or ($identityRoute -and $http.method -eq 'POST')) -and ($requestOrigin -cne $identityOrigin -or -not $identityRequested))) {
           Send-GSCodeCheckResponse $stream 403 '{}'
           continue
         }
         if ($http.method -eq 'OPTIONS') {
           $requestedHeaders = @()
           if ($http.headers.ContainsKey('access-control-request-headers')) { $requestedHeaders = @($http.headers['access-control-request-headers'].ToLowerInvariant().Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -notin @('cache-control', 'pragma') }) }
-          $allowedMethod = if ($StatusPath -and $http.path -ceq ($path + '/cancel')) { 'POST' } else { 'GET' }
-          if ($http.headers['access-control-request-method'] -cne $allowedMethod -or $requestedHeaders.Count -gt 0) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
+          $allowedMethods = if ($identityRoute -and $requestOrigin -ceq $identityOrigin) { @('GET','POST') } elseif ($identityCancel -or ($StatusPath -and $http.path -ceq ($path + '/cancel'))) { @('POST') } else { @('GET') }
+          if ($http.headers['access-control-request-method'] -cnotin $allowedMethods -or $requestedHeaders.Count -gt 0) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
           Send-GSCodeCheckResponse $stream 204 '' $requestOrigin
           continue
+        }
+        if ($identityCancel -and $http.method -eq 'POST') {
+          Send-GSCodeCheckResponse $stream 200 '{}' $requestOrigin
+          return
+        }
+        if ($identityRoute -and $http.method -eq 'POST') {
+          try {
+            if (-not $http.headers.ContainsKey('content-length')) { throw 'Missing body' }
+            $length = [int]$http.headers['content-length']
+            $content = New-Object byte[] $length
+            $offset = 0; $stream.ReadTimeout = 1000; $readTimer = [Diagnostics.Stopwatch]::StartNew()
+            while ($offset -lt $length) {
+              if ($readTimer.Elapsed.TotalSeconds -gt 2) { throw 'Slow body' }
+              $read = $stream.Read($content, $offset, $length - $offset)
+              if ($read -le 0) { throw 'Incomplete body' }
+              $offset += $read
+            }
+            $form = [Text.Encoding]::ASCII.GetString($content)
+            if ($form -cnotmatch '^ticket=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43})$' -or $Matches[1].Length -gt 512) { throw 'Invalid body' }
+            $identity = Receive-GSCodeLauncherGitIdentity $listener $connection $IdentityRoot $Matches[1] $Request $verifier $requestOrigin
+            if ($null -eq $identity) { return }
+            Set-GSCodeLauncherGitIdentity $IdentityRoot $identity
+            Send-GSCodeCheckResponse $stream 200 ('{"requestId":"' + $Request.requestId + '","connected":true}') $requestOrigin
+          } catch {
+            try { Disable-GSCodeLauncherGitIdentity $IdentityRoot } catch { }
+            try { Send-GSCodeCheckResponse $stream 400 '{"connected":false}' $requestOrigin } catch { }
+          }
+          return
         }
         if ($StatusPath -and $http.method -eq 'POST' -and $http.path -ceq ($path + '/cancel') -and -not $alreadyRunning) {
           Stop-GSCodePlanningProcess $StatusPath $ownedProcess
           Send-GSCodeCheckResponse $stream 200 '{}' $origin
           continue
         }
-        if ($http.method -ne 'GET' -or $http.path -cne $path) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
+        if ($http.method -ne 'GET' -or ($http.path -cne $path -and -not $identityRoute)) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
+        if ($identityRoute) {
+          $result = @{ requestId = $Request.requestId; client = $Request.client; report = $Report }
+          if ($identityOrigin -and $requestOrigin -ceq $identityOrigin) {
+            $identityRequested = $true
+            $result.identityConnection = @{ challenge = $challenge }
+          }
+          Send-GSCodeCheckResponse $stream 200 ($result | ConvertTo-Json -Depth 5 -Compress) $requestOrigin
+          if (-not $identityRequested) { return }
+          continue
+        }
         $lastContact = $timer.Elapsed.TotalSeconds
         $contacted = $true
         if ($StatusPath) {

@@ -11,13 +11,16 @@ import org.springframework.transaction.annotation.Transactional
 class LauncherGitIdentityService(
     private val tickets: LauncherDownloadTickets,
     private val members: MemberRepository,
-    private val bundles: PluginBundleService,
 ) {
     @Transactional(readOnly = true)
-    fun resolve(ticket: String): InstallerGitIdentity {
+    fun resolve(
+        ticket: String,
+        requestId: String,
+        verifier: String,
+    ): InstallerGitIdentity {
         val member =
-            members.findByIdOrNull(tickets.verifyIdentity(ticket, bundles.installer("gscode").sha256))?.takeIf { it.isActive }
-                ?: throw BusinessException(ErrorCode.PLUGIN_DOWNLOAD_TICKET_INVALID)
+            members.findByIdOrNull(tickets.verifyIdentity(ticket, requestId, verifier))?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.PLUGIN_IDENTITY_TICKET_INVALID)
         return InstallerGitIdentity(member.name, member.email)
     }
 }

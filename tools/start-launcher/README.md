@@ -2,6 +2,9 @@
 
 사용법·서버 설정·실행 주소·검증 절차는 [시작 도우미 안내](../../docs/wiki/03-conventions/start-launcher.md)를 따릅니다. 관련 이슈: S15P31A406-214·107·109.
 
+- 1.1.18: EXE 파일명 사용자 티켓과 설치 중 Git 작성자 조회를 제거했습니다. 포털의 설치 확인에서 현재 사용자와 도우미를 로컬 POST로 연결합니다. `identity_connection_test.ps1`은 실제 HTTP·proof·Origin·취소·구버전 호환을 검사합니다(S15P31A406-470, ADR 0057).
+- 1.1.18의 Codex 설정 호환: MCP의 정상 boolean `enabled`를 허용하고 전환·설정 준비에서 URL만 갱신해 true/false·주석을 보존합니다. `codex_mcp_enabled_test.ps1`은 반복 실행·롤백·잘못된 옵션 거절·동시 변경 보호를, `setup_support_actions_test.ps1`·`setup_clients_test.ps1`은 새 PowerShell의 실제 Preflight/Configure를 검사합니다.
+- 1.1.18 리뷰 보완: 원격 작성자 조회와 파일 저장을 분리해 조회 중 취소·브라우저 연결 종료 뒤 파일을 갱신하지 않습니다. 실패한 이전 정보는 보존하되 자동 적용을 막고, 포털 기획·개발은 작성자 연결 성공 후에 허용합니다. 실제 HTTP 8개 사례와 포털 실행 조건을 검사합니다.
 - installer/GSCode-Setup.nsi: 공통 NSIS 설치기 원본입니다. 기존 설치를 확인하고 신규 설치 또는 복구·제거로 안내합니다. 1.1.0은 WSL2·Docker Desktop·Git을 필수로 준비하고 Codex·Claude 중 하나 이상을 선택합니다. 기존 외부 프로그램을 재사용합니다(S15P31A406-470).
 - build-installer.ps1: NSIS 컴파일러와 백엔드 JAR·공개 연결 설정으로 사전 빌드 EXE와 검증 메타데이터를 만듭니다. 생성 결과·컴파일러는 build/에 두고 커밋하지 않습니다.
 - launcher.json: AI 플러그인과 분리한 도우미 버전·프로토콜·지원 기능의 원본입니다.

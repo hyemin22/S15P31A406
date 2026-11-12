@@ -3,7 +3,7 @@ $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 $module = Import-Module (Join-Path $PSScriptRoot '../windows/GSCode.Launcher.psm1') -Force -PassThru
 $fixture = Join-Path $env:TEMP ('gscode-git-identity-' + [Guid]::NewGuid().ToString('N'))
 $root = Join-Path $fixture 'installed'
-$cache = Join-Path $fixture 'resume/git-identity.json'
+$cache = Join-Path $root 'git-identity.json'
 $repo = Join-Path $root 'projects/project-1/한글 앱'
 $null = New-Item -ItemType Directory -Path $root, $repo -Force
 function Equal($Actual, $Expected) { if ($Actual -cne $Expected) { throw "Expected [$Expected], got [$Actual]" } }
@@ -13,17 +13,18 @@ function Reject([scriptblock]$Action) { $failed = $false; try { & $Action } catc
   function script:Get-GSCodeConfig { param($Root); [pscustomobject]@{ mcpUrl = 'https://portal.example.test/mcp'; gitlabUrl = 'https://git.example.test' } }
   function script:Invoke-WebRequest {
     param($Uri, $Method, $Body, $ContentType, [switch]$UseBasicParsing, $MaximumRedirection, $TimeoutSec)
-    if ($Uri -ne 'https://portal.example.test/api/v1/plugins/gscode/installer-identity' -or $Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Body.Keys.Count -ne 1) { throw 'Unsafe identity request' }
+    if ($Uri -ne 'https://portal.example.test/api/v1/plugins/gscode/launcher-identity' -or $Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Body.Keys.Count -ne 3 -or $Body.verifier.Length -ne 43) { throw 'Unsafe identity request' }
     [pscustomobject]@{ StatusCode = 200; Content = (@{ data = $script:identity } | ConvertTo-Json -Compress) }
   }
 }
 $ticket = 'cGF5bG9hZA.' + ('a' * 43)
-$exe = Join-Path $fixture ('GSCode-Setup-1.1.7--' + $ticket + '.exe')
-Save-GSCodeInstallerGitIdentity $root $exe $root $cache
+$requestId = [Guid]::NewGuid().ToString('D')
+$verifier = 'v' * 43
+Save-GSCodeLauncherGitIdentity $root $ticket $requestId $verifier
 Equal ([IO.File]::ReadAllText($cache).Contains($ticket)) $false
-Set-GSCodeInstalledGitIdentity $root $cache
+Equal ([IO.File]::ReadAllText($cache).Contains($verifier)) $false
 Equal ((Get-Content (Join-Path $root 'git-identity.json') -Raw -Encoding UTF8|ConvertFrom-Json).name) '테스트 직원'
-Write-Host 'PASS 로그인 이름·메일 전달, 티켓 비저장, 재개 캐시에서 설치 위치로 복원'
+Write-Host 'PASS 실행 요청·검증값으로 이름·메일 전달, 티켓·검증값 비저장'
 $savedGlobal = $env:GIT_CONFIG_GLOBAL
 try {
   $env:GIT_CONFIG_GLOBAL = Join-Path $fixture 'personal.gitconfig'
@@ -63,11 +64,13 @@ try {
 } finally { $env:GIT_CONFIG_GLOBAL = $savedGlobal }
 $before = (Get-FileHash $cache).Hash
 & $module { $script:identity = [pscustomobject]@{ name = "bad`nname"; email = 'employee@example.test' } }
-Reject { Save-GSCodeInstallerGitIdentity $root $exe $root $cache }
+Reject { Save-GSCodeLauncherGitIdentity $root $ticket $requestId $verifier }
+$failedIdentity = Get-Content -LiteralPath $cache -Raw -Encoding UTF8 | ConvertFrom-Json
+Equal $failedIdentity.email 'employee@example.test'
+Equal $failedIdentity.connected $false
+Reject { Set-GSCodeRepositoryGitIdentity $root $repo }
+$before = (Get-FileHash $cache).Hash
+Reject { Save-GSCodeLauncherGitIdentity $root $ticket $requestId 'invalid' }
 Equal ((Get-FileHash $cache).Hash) $before
-$wrong = Get-Content $cache -Raw -Encoding UTF8|ConvertFrom-Json
-$wrong.installRoot = Join-Path $fixture 'different'
-Write-GSCodeJson $cache $wrong
-Reject { Set-GSCodeInstalledGitIdentity $root $cache }
-Write-Host 'PASS 잘못된 이름·다른 설치 위치 거절 및 기존 정보 보존'
+Write-Host 'PASS 실패한 연결의 이전 정보는 보존하되 저장소에 적용하지 않음'
 Write-Host ('Git identity fixtures: ' + $fixture)

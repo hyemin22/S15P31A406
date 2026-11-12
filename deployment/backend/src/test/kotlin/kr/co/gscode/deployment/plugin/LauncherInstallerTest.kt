@@ -121,8 +121,7 @@ class LauncherInstallerTest {
             response
                 .getHeader(
                     HttpHeaders.CONTENT_DISPOSITION,
-                )?.startsWith("attachment; filename=\"GSCode-Setup-${service().launcherVersion()}--") ==
-                true,
+                ) == "attachment; filename=\"GSCode-Setup-${service().launcherVersion()}.exe\"",
         )
         mvc.get("/api/v1/plugins/gscode/download").andExpect {
             status { isOk() }

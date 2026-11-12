@@ -16,8 +16,12 @@ $stub = @'
 param($Action, $InstallRoot, $ResultPath, $ConnectionPath, $Client, $Clients, $Transaction, $SetupExe, $ResumeRoot, $IdentityCache, $ShortcutPath, [switch]$AllowConnectionChange)
 $ErrorActionPreference = 'Stop'
 $requestedAction = $Action
+trap {
+  if ($env:GSCODE_NSIS_TEST_ERROR) { [IO.File]::AppendAllText($env:GSCODE_NSIS_TEST_ERROR, ($Action + ': ' + $_.Exception.GetType().Name + ': ' + $_.Exception.Message + [Environment]::NewLine)) }
+  exit 1
+}
 $probePath = $ResultPath
-$actions = if ($requestedAction -eq 'Preflight') { @('Probe','ConnectionPlan','ValidateTarget','LoadGitIdentity') } else { @($Action) }
+$actions = if ($requestedAction -eq 'Preflight') { @('Probe','ConnectionPlan','ValidateTarget') } else { @($Action) }
 if ($requestedAction -eq 'Preflight' -and $env:GSCODE_NSIS_TEST_LOG) { [IO.File]::AppendAllText($env:GSCODE_NSIS_TEST_LOG, ('Preflight' + [Environment]::NewLine)) }
 foreach ($Action in $actions) {
   if ($requestedAction -eq 'Preflight') {
@@ -273,6 +277,7 @@ function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = 
   $start.WorkingDirectory = $fixture
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_FAIL'] = $FailClient
   $start.EnvironmentVariables['GSCODE_NSIS_TEST_LOG'] = Join-Path $fixture 'actions.log'
+  $start.EnvironmentVariables['GSCODE_NSIS_TEST_ERROR'] = Join-Path $fixture 'support-errors.log'
   $start.EnvironmentVariables['GSCODE_NSIS_APP_MODE'] = $AppMode
   $start.EnvironmentVariables['GSCODE_NSIS_WINGET_LOG'] = Join-Path $fixture 'winget-arguments.txt'
   if ($DesktopAppsOnly) {

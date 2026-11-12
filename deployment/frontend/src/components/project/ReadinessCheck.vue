@@ -11,7 +11,10 @@ import {
 } from '@/lib/readiness'
 
 const props = defineProps<{ client: LauncherClient; allTools?: boolean }>()
-const emit = defineEmits<{ 'progress-support': [supported: boolean] }>()
+const emit = defineEmits<{
+  'progress-support': [supported: boolean]
+  'identity-connection': [status: 'idle' | 'connected' | 'failed' | 'unsupported']
+}>()
 const report = ref<ReadinessReport | null>(null)
 const visibleTools = computed(() => {
   const tools = report.value?.tools
@@ -43,12 +46,13 @@ const port = ref(readinessPort())
 const launchUrl = computed(() => readinessLaunchUrl(requestId.value, props.client, port.value))
 let stopListening: (() => void) | undefined
 
-function stop() {
+function stop(resetIdentity = true) {
   stopListening?.()
   stopListening = undefined
   waiting.value = false
   requestId.value = crypto.randomUUID()
   port.value = readinessPort()
+  if (resetIdentity) emit('identity-connection', 'idle')
 }
 function check(event: MouseEvent) {
   if (waiting.value) {
@@ -58,6 +62,7 @@ function check(event: MouseEvent) {
   error.value = ''
   report.value = null
   emit('progress-support', false)
+  emit('identity-connection', 'idle')
   try {
     stopListening = listenForReadiness(
       requestId.value,
@@ -65,7 +70,8 @@ function check(event: MouseEvent) {
       (result) => {
         report.value = result
         emit('progress-support', result.supportsPlanProgress === true)
-        stop()
+        emit('identity-connection', result.identityConnection ?? 'unsupported')
+        stop(false)
       },
       () => {
         stop()
@@ -82,8 +88,11 @@ function check(event: MouseEvent) {
       '이 브라우저에서는 설치 확인을 시작하지 못했어요. 최신 브라우저에서 다시 시도해 주세요.'
   }
 }
-watch(() => props.client, stop)
-onBeforeUnmount(stop)
+watch(
+  () => props.client,
+  () => stop(),
+)
+onBeforeUnmount(() => stop())
 </script>
 
 <template>
@@ -113,7 +122,21 @@ onBeforeUnmount(stop)
       :text="waiting ? '설치 확인 중' : '설치 여부 확인'"
       @click="check"
     />
-    <x-button v-if="waiting" text="확인 취소" @click="stop" />
+    <x-button v-if="waiting" text="확인 취소" @click="stop()" />
+    <p v-if="report?.identityConnection === 'connected'" class="hp-fs--sm">
+      현재 로그인한 사용자의 Git 작성자 정보를 연결했어요.
+    </p>
+    <p
+      v-else-if="report?.identityConnection === 'failed'"
+      role="alert"
+      class="x-fc--error hp-fs--sm"
+    >
+      설치 상태는 확인했지만 Git 작성자 정보를 연결하지 못했어요. 설치 여부 확인을 다시 눌러 주세요.
+    </p>
+    <p v-else-if="report?.identityConnection === 'unsupported'" class="hp-fs--sm">
+      Git 작성자 자동 연결을 지원하지 않거나 포털 연결 설정이 달라요. 이 포털에서 받은 최신 설치기로
+      복구·업데이트한 뒤 다시 확인해 주세요.
+    </p>
     <p v-if="error" role="alert" class="x-fc--error hp-fs--sm">{{ error }}</p>
   </div>
 </template>
