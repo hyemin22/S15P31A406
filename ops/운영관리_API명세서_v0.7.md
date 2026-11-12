@@ -22,6 +22,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 관리자 전용 | 운영 관리 화면과 `/api/v1/admin` 아래 API는 관리자만 씀(S15P31A406-262). 보안 설정이 토큰 역할 `ADMIN`이 아니면 서비스보다 먼저 403 `ERR-COMMON-03`(토큰이 없으면 401 `ERR-COMMON-02`)으로 막고, 서비스가 DB의 현재 역할을 한 번 더 확인함. 현업자도 부르는 `/api/v1/services/...`(헬스·오류·연장 등), `/api/v1/notifications/...`, `/internal/...`은 아래 권한 칸대로 서비스가 확인함. 다만 `/api` 아래 모든 API는 보안 설정이 토큰부터 확인해, 토큰이 없거나 검증되지 않으면 요청 파라미터를 읽기 전에 401 `ERR-COMMON-02`로 거절함(잘못된 파라미터도 400이 아니라 401, S15P31A406-576). 공개키가 없는 로컬 모드(`OPS_LOCAL_AUTH`, `X-Member-Id` 헤더)는 예외 |
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
+| 글자 값 검사 | 쿼리·경로·JSON 본문에 NUL(`%00`, `\u0000`)이 있거나 퍼센트 인코딩이 UTF-8로 풀리지 않으면 API에 닿기 전에 400 `ERR-COMMON-01`. `fields[0].field`는 쿼리 파라미터 이름, `path`, `body` 중 하나. 토큰이 없으면 401이 먼저(S15P31A406-577, 배포 플랫폼과 같은 규칙) |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
 | 비동기 작업 | 중단·재시작·백업 복구는 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
 | 다른 작업 진행 중 | 같은 앱에 작업이 진행 중이면 모든 쓰기 API가 409 `ERR-SVC-01` |
