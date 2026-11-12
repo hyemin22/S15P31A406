@@ -21,6 +21,7 @@ const progress = ref<LaunchState | null>(null)
 const progressError = ref('')
 const progressPort = ref(readinessPort())
 const supportsProgress = ref(false)
+const identityConnected = ref(false)
 const legacyRequested = ref(false)
 let stopProgress: (() => void) | undefined
 function stopWatchingProgress() {
@@ -29,6 +30,10 @@ function stopWatchingProgress() {
   preparing.value = false
 }
 function startPlanning(event: MouseEvent, resume = false) {
+  if (!resume && !identityConnected.value) {
+    event.preventDefault()
+    return
+  }
   if (preparing.value) {
     event.preventDefault()
     return
@@ -102,8 +107,10 @@ watch([appIdea, client], () => {
 })
 watch(client, () => {
   supportsProgress.value = false
+  identityConnected.value = false
 })
 watch(open, (value) => {
+  identityConnected.value = false
   if (value) errorMessage.value = ''
 })
 const storageKey = 'gscode.active-planning.v1'
@@ -238,6 +245,7 @@ async function download() {
           :client="client"
           all-tools
           @progress-support="supportsProgress = $event"
+          @identity-connection="identityConnected = $event === 'connected'"
         />
       </x-box>
     </details>
@@ -263,7 +271,7 @@ async function download() {
         shape="solid"
         color="primary"
         :icon="preparing ? 'loading-01' : 'stars-01'"
-        :disabled="preparing"
+        :disabled="preparing || !identityConnected"
         :href="launchUrl"
         :text="
           preparing
@@ -282,6 +290,9 @@ async function download() {
         disabled
         :text="`${toolName}에서 기획 시작`"
       />
+      <p v-if="!identityConnected && !preparing" class="x-fc--secondary hp-fs--sm">
+        위의 설치 여부 확인에서 Git 작성자 연결을 완료한 뒤 기획을 시작해 주세요.
+      </p>
       <p
         v-if="requested || progressError"
         :role="

@@ -13,10 +13,12 @@
 # 올리는 동안에는 데이터가 오가므로 ALB 유휴 시간 제한(60초)에 걸리지 않습니다.
 # SSAFY EC2 Prometheus가 앱 지표 수집 대상을 받는 운영 관리 목록 API(METRICS_TARGETS 계측 JWT, ADR 0021)만 /internal 가운데 밖으로 엽니다
 # (S15P31A406-313). 그 밖의 운영 관리 /internal 경로는 이 규칙에 없어 운영 관리 화면으로 갑니다.
+# 백엔드 관리 엔드포인트(/actuator)는 세 주소 모두 바깥에서 정적 게이트웨이의 404 안내로 보냅니다(S15P31A406-574). k8s 프로브는 Pod 포트로 직접 부르므로 영향이 없습니다.
 {{- $g := .Values.global }}
 {{- $notFound := dict "service" "static-gateway" "namespace" $g.gateway.namespace "port" 8081 }}
 {{- $routes := list
   (dict "name" "portal" "host" $g.hosts.portal "rules" (list
+    (merge (dict "path" "/actuator") $notFound)
     (dict "path" "/api/v1/notifications" "service" "ops-backend" "port" 8080)
     (dict "path" "/api/v1/plugins/gscode/download-tickets" "service" "deployment-backend" "port" 8080 "timeout" "65s")
     (dict "path" "/api/v1/plugins/gscode/installer" "service" "deployment-backend" "port" 8080 "timeout" "600s")
@@ -28,8 +30,10 @@
     (dict "path" "/" "service" "deployment-frontend" "port" 8080)))
   (dict "name" "auth" "host" $g.hosts.auth "rules" (list
     (merge (dict "path" "/internal") $notFound)
+    (merge (dict "path" "/actuator") $notFound)
     (dict "path" "/" "service" "auth" "port" 8082)))
   (dict "name" "admin" "host" $g.hosts.admin "rules" (list
+    (merge (dict "path" "/actuator") $notFound)
     (dict "path" "/api/v1/admin/projects" "service" "deployment-backend" "port" 8080 "timeout" "75s")
     (dict "path" "/api/v1/admin/data-sources" "service" "deployment-backend" "port" 8080)
     (dict "path" "/api/v1/data-sources" "service" "deployment-backend" "port" 8080)
@@ -61,7 +65,7 @@ spec:
     {{- end }}
 {{- end }}
 ---
-# 위 auth 경로의 /internal 규칙이 Gateway Namespace의 정적 게이트웨이(404 안내, 8081)를 가리키도록 허용합니다.
+# 위 auth 경로의 /internal 규칙과 세 주소의 /actuator 규칙이 Gateway Namespace의 정적 게이트웨이(404 안내, 8081)를 가리키도록 허용합니다.
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: ReferenceGrant
 metadata:

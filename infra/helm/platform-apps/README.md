@@ -33,7 +33,7 @@ GUIDE-05 다운로드의 S3 최초 읽기·검증과 파일 전송이 Envoy 기�
 
 ## API 문서 끔
 
-세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 바깥에서는 Gateway 경로상 이미 닿지 않지만, 경로 설정이 바뀌어도 문서가 새지 않게 하는 이중 안전장치입니다. 이 차트는 운영에서만 쓰므로 로컬·테스트에서는 그대로 열립니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
+세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 애플리케이션 기본값도 꺼짐이고 로컬 `bootRun`만 켜므로(S15P31A406-573), 이 값은 이미지 기본값이 바뀌어도 운영에서 문서가 새지 않게 하는 이중 안전장치입니다. 바깥에서는 Gateway 경로상으로도 닿지 않습니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
 
 ## 모니터링·알림 비밀값
 
@@ -124,4 +124,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. `redis-auth.test.mjs`는 Redis 비밀번호 인자·Secret 참조(Redis와 인증 서버만)와 인증 서버 pod만 받는 Redis NetworkPolicy를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. `redis-auth.test.mjs`는 Redis 비밀번호 인자·Secret 참조(Redis와 인증 서버만)와 인증 서버 pod만 받는 Redis NetworkPolicy를 검사합니다. `actuator-routes.test.mjs`는 세 플랫폼 주소의 `/actuator`를 정적 게이트웨이 404 안내로 보내는지와 백엔드 프로브 경로를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.

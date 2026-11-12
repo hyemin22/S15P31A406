@@ -33,11 +33,11 @@ function respond(changes = {}) {
 }
 
 describe('설치기 전용 단기 다운로드', () => {
-  it('개인정보 없는 설정 티켓 파일명도 브라우저 다운로드로 전달한다', async () => {
+  it('사용자 티켓을 포함한 이전 파일명을 거절한다', async () => {
     const filename = `GSCode-Setup-1.1.7--cGF5bG9hZA.${'a'.repeat(43)}.exe`
     respond({ filename })
     vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
-    expect(await downloadInstaller()).toBe(filename)
+    await expect(downloadInstaller()).rejects.toThrow('확인하지 못했어요')
     expect(document.querySelector('form')?.action ?? '').not.toContain('cGF5bG9hZA')
   })
   it('인증된 티켓을 받고 Blob 없이 브라우저에 다운로드를 전달한다', async () => {

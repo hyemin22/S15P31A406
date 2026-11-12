@@ -1,5 +1,6 @@
 import type { LauncherClient } from './launcher'
 import { LAUNCHER_STATUS_PORT } from './launcher'
+import { authorizedFetch } from '@/api/http'
 
 export const readinessTools = {
   codexDesktop: 'ChatGPT 앱 (Codex)',
@@ -13,6 +14,7 @@ export type ReadinessReport = {
   checkedAt: string
   tools: Record<keyof typeof readinessTools, ReadinessStatus>
   supportsPlanProgress?: boolean
+  identityConnection?: 'connected' | 'failed' | 'unsupported'
 }
 export const readinessLabels: Record<ReadinessStatus, string> = {
   detected: '설치 확인',
@@ -90,12 +92,31 @@ export function listenForReadiness(
   let pending: AbortController | undefined
   let retry: number | undefined
   let requestTimeout: number | undefined
+  let useIdentityRoute = true
+  let identityPending = false
+  let identityRequested = false
+  const localUrl = `http://127.0.0.1:${port}/check/${requestId}`
+  const cancelIdentity = () => {
+    if (!identityPending && !identityRequested) return
+    identityPending = false
+    identityRequested = false
+    void fetch(`${localUrl}/identity/cancel`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => {})
+  }
   const close = () => {
     stopped = true
     window.clearTimeout(deadline)
     window.clearTimeout(retry)
     window.clearTimeout(requestTimeout)
     pending?.abort()
+    cancelIdentity()
   }
   const deadline = window.setTimeout(() => {
     close()
@@ -107,7 +128,7 @@ export function listenForReadiness(
     pending = controller
     requestTimeout = window.setTimeout(() => controller.abort(), 15000)
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/check/${requestId}`, {
+      const options: RequestInit = {
         method: 'GET',
         mode: 'cors',
         credentials: 'omit',
@@ -115,7 +136,15 @@ export function listenForReadiness(
         redirect: 'error',
         referrerPolicy: 'no-referrer',
         signal: controller.signal,
-      })
+      }
+      identityRequested = useIdentityRoute
+      let response = await fetch(localUrl + (useIdentityRoute ? '/identity' : ''), options)
+      // 이전 도우미의 읽기 전용 경로는 그대로 지원한다.
+      if (useIdentityRoute && [403, 404].includes(response.status)) {
+        useIdentityRoute = false
+        identityRequested = false
+        response = await fetch(localUrl, options)
+      }
       if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json'))
         throw new Error('Not ready')
       const text = await response.text()
@@ -127,6 +156,58 @@ export function listenForReadiness(
       const checkedAt = Date.parse(report.checkedAt)
       if (checkedAt < startedAt - 5000 || checkedAt > Date.now() + 5000)
         throw new Error('Expired result')
+      window.clearTimeout(requestTimeout)
+      report.identityConnection = 'unsupported'
+      if (data.identityConnection) {
+        identityPending = true
+        report.identityConnection = 'failed'
+        requestTimeout = window.setTimeout(() => controller.abort(), 45000)
+        try {
+          const challenge = data.identityConnection.challenge
+          if (typeof challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(challenge))
+            throw new Error('Invalid identity challenge')
+          const issued = await authorizedFetch('/api/v1/plugins/gscode/identity-tickets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ requestId, challenge }),
+            signal: controller.signal,
+          })
+          if (!issued.headers.get('Content-Type')?.includes('application/json'))
+            throw new Error('Invalid identity ticket')
+          const issuedText = await issued.text()
+          if (issuedText.length > 4096) throw new Error('Invalid identity ticket')
+          const ticket = JSON.parse(issuedText)?.data
+          if (
+            typeof ticket?.ticket !== 'string' ||
+            ticket.ticket.length > 512 ||
+            !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(ticket.ticket) ||
+            typeof ticket.expiresAt !== 'string' ||
+            !Number.isFinite(Date.parse(ticket.expiresAt)) ||
+            Date.parse(ticket.expiresAt) <= Date.now()
+          )
+            throw new Error('Expired identity ticket')
+          if (stopped || controller.signal.aborted) throw new Error('Cancelled')
+          const connected = await fetch(`${localUrl}/identity`, {
+            ...options,
+            method: 'POST',
+            body: new URLSearchParams({ ticket: ticket.ticket }),
+          })
+          if (!connected.ok || !connected.headers.get('Content-Type')?.includes('application/json'))
+            throw new Error('Identity connection failed')
+          const connectedText = await connected.text()
+          if (connectedText.length > 4096) throw new Error('Invalid identity result')
+          const acknowledgement = JSON.parse(connectedText)
+          if (acknowledgement.requestId !== requestId || acknowledgement.connected !== true)
+            throw new Error('Invalid identity result')
+          identityPending = false
+          identityRequested = false
+          report.identityConnection = 'connected'
+        } catch {
+          // 사용자 연결 실패를 프로그램 설치·확인 실패로 바꾸지 않는다.
+          cancelIdentity()
+        }
+      }
+      if (!data.identityConnection) identityRequested = false
       if (!stopped) {
         close()
         onResult(report)

@@ -1054,7 +1054,7 @@ class McpApiTest(
 
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
 
-    private companion object {
+    internal companion object {
         /** application-test.yaml의 gscode.mcp.resource */
         const val MCP_RESOURCE = "https://deploy.test.gscode/mcp"
 

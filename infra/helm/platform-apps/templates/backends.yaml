@@ -110,7 +110,8 @@ spec:
             {{- else }}
             - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=75"}
             {{- end }}
-            # 운영에서는 API 문서(springdoc.api-docs.enabled, springdoc.swagger-ui.enabled)를 끕니다(S15P31A406-324).
+            # API 문서(springdoc.api-docs.enabled, springdoc.swagger-ui.enabled)는 애플리케이션 기본값도 꺼짐입니다(S15P31A406-573).
+            # 기본값이 바뀌어도 운영에서 열리지 않게 한 번 더 끕니다(S15P31A406-324).
             - {name: SPRINGDOC_APIDOCS_ENABLED, value: "false"}
             - {name: SPRINGDOC_SWAGGERUI_ENABLED, value: "false"}
             - {name: AUTH_JWT_ISSUER, value: {{ $g.jwt.issuer | quote }}}

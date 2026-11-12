@@ -13,6 +13,7 @@ import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import AiClientSelector from '@/components/project/AiClientSelector.vue'
 import CreateSteps from '@/components/project/CreateSteps.vue'
+import ReadinessCheck from '@/components/project/ReadinessCheck.vue'
 
 const props = defineProps<{
   projectId: number
@@ -21,8 +22,10 @@ const props = defineProps<{
 const route = useRoute()
 const client = ref<LauncherClient>(route.query.client === 'claude' ? 'claude' : 'codex')
 const toolName = computed(() => clientName(client.value))
+const identityConnected = ref(false)
 watch(client, () => {
   launchRequested.value = false
+  identityConnected.value = false
 })
 
 const project = ref<ProjectDetail | null>(null)
@@ -126,6 +129,10 @@ onMounted(load)
           <x-page-contents>
             <x-box :title="`${toolName}에서 개발 이어가기`" contents-gap="medium">
               <AiClientSelector v-model="client" />
+              <ReadinessCheck
+                :client="client"
+                @identity-connection="identityConnected = $event === 'connected'"
+              />
               <p>
                 GitLab 초대를 수락했다면 아래 버튼을 눌러 주세요. {{ toolName }} 데스크톱 앱에서
                 준비된 문구를 전송하면 앱 정보를 확인하고 저장소를 내려받은 뒤 해당 폴더를 열어
@@ -137,9 +144,13 @@ onMounted(load)
                 color="primary"
                 icon="stars-01"
                 :href="projectLaunchUrl(projectId, client)"
+                :disabled="!identityConnected"
                 :text="`${toolName}에서 개발 이어가기`"
-                @click="launchRequested = true"
+                @click="launchRequested = identityConnected"
               />
+              <p v-if="!identityConnected" class="x-fc--secondary hp-fs--sm">
+                설치 여부 확인에서 Git 작성자 연결을 완료한 뒤 개발을 이어가 주세요.
+              </p>
               <p v-if="launchRequested" role="status" class="x-fc--secondary hp-fs--sm">
                 도우미 실행을 요청했어요. 열기 확인이 나오면 허용해 주세요. 아직 저장소 다운로드가
                 끝났다는 뜻은 아니에요.

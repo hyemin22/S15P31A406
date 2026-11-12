@@ -38,16 +38,16 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 | 주소 | 내용 |
 | --- | --- |
 | `/actuator/health` | 헬스체크 (liveness, readiness 그룹 포함) |
-| `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
-| `/v3/api-docs` | OpenAPI 문서 |
+| `/swagger-ui.html` | Swagger UI(bootRun에서만 켜짐). Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
+| `/v3/api-docs` | OpenAPI 문서(bootRun에서만 켜짐) |
 
-운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/swagger-ui.html`과 `/v3/api-docs`를 끕니다(404). API 문서는 로컬에서 띄운 서버의 `/swagger-ui.html`(로컬 통합 테스트에서는 http://localhost:8081/swagger-ui.html)에서 봅니다.
+API 문서(`/swagger-ui.html`, `/v3/api-docs`)는 기본으로 꺼져 있고, `./gradlew :ops:bootRun`으로 띄울 때만 빌드 스크립트가 `SPRINGDOC_APIDOCS_ENABLED=true`, `SPRINGDOC_SWAGGERUI_ENABLED=true`를 넣어 켭니다(S15P31A406-573). 이미지(`java -jar`)로 띄운 서버는 환경 변수로 켜지 않는 한 404입니다. 운영(EKS) 차트도 같은 환경 변수를 `false`로 한 번 더 넣습니다. API 문서는 bootRun으로 띄운 서버의 `/swagger-ui.html`(로컬 통합 테스트에서는 http://localhost:18081/swagger-ui.html)에서 봅니다.
 
 ## 인증
 
-인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). Spring Security는 모든 요청을 통과시키고, 역할은 API마다 서비스에서 회원 테이블 값으로 확인합니다(`CurrentMemberService.requireRole`, 권한은 API 명세서 목록의 권한 칸).
+인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). Spring Security는 로그인 여부(와 관리자 API의 토큰 역할)만 확인하고, 역할은 API마다 서비스에서 회원 테이블 값으로 확인합니다(`CurrentMemberService.requireRole`, 권한은 API 명세서 목록의 권한 칸).
 
-- `AUTH_JWT_PUBLIC_KEY_LOCATION`(그리고 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`)을 설정하면 `Authorization: Bearer` 토큰을 검증합니다. 유효하면 사용자 정보를 SecurityContext에 두고(`PlatformPrincipal.from(jwt)`로 회원 ID·역할을 읽음), 잘못된 토큰은 401로 막습니다.
+- `AUTH_JWT_PUBLIC_KEY_LOCATION`(그리고 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`)을 설정하면 `Authorization: Bearer` 토큰을 검증합니다. 유효하면 사용자 정보를 SecurityContext에 두고(`PlatformPrincipal.from(jwt)`로 회원 ID·역할을 읽음), 잘못된 토큰은 401로 막습니다. `/api` 아래 API는 토큰이 없어도 요청 파라미터를 읽기 전에 401로 막고(S15P31A406-576), `/api/v1/admin` 아래는 토큰 역할이 관리자여야 합니다. `/api` 밖(헬스체크·API 문서)은 보안 설정에서 막지 않습니다.
 - 설정하지 않으면 토큰을 검증하지 않는 **로컬 모드**입니다. 요청한 회원은 `X-Member-Id` 헤더 값으로 정합니다. 로컬 모드는 `OPS_LOCAL_AUTH=true`로 명시해야 켜지고, 명시하지 않으면 기동하지 않습니다(배포 환경에서 공개키 설정이 빠졌을 때 누구나 관리자로 행세하지 못하게). `./gradlew :ops:bootRun`은 로컬 개발용이라 기본으로 켜고, IntelliJ로 `OpsApplication`을 실행할 때는 실행 설정의 환경 변수에 넣습니다. 키 설명은 `.env.example`에 있습니다.
 
 ## 알림 확인 (로컬)

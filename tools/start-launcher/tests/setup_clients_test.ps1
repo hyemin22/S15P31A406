@@ -53,6 +53,18 @@ foreach ($client in @('codex', 'claude', 'codex', 'claude')) {
   Write-Host ('PASS fresh-process NSIS Configure: ' + $client)
 }
 
+foreach ($enabled in @('true','false')) {
+  $codexPath = Join-Path $codexHome 'config.toml'
+  $text = "# preserve-fixture-comment`nmodel_reasoning_effort = `"low`"`n[mcp_servers.gscode-start]`nurl = `"$($bundleConfig.mcpUrl)`"`nenabled = $enabled # preserve-enabled`n"
+  [IO.File]::WriteAllText($codexPath, $text, [Text.UTF8Encoding]::new($true))
+  Run-IsolatedScript $support ('-Action Configure -InstallRoot "' + $root + '" -Client codex')
+  $first = [IO.File]::ReadAllText($codexPath)
+  if (-not $first.Contains("enabled = $enabled # preserve-enabled")) { throw 'Configure lost Codex enabled value' }
+  Run-IsolatedScript $support ('-Action Configure -InstallRoot "' + $root + '" -Client codex')
+  if ([IO.File]::ReadAllText($codexPath) -cne $first) { throw 'Repeated Configure changed enabled settings' }
+  Write-Host ('PASS fresh-process NSIS Configure preserves enabled=' + $enabled + ' and repeated output')
+}
+
 $check = Join-Path $fixture 'verify.ps1'
 $body = @'
 param([string]$Root)
@@ -70,4 +82,4 @@ if (-not $settings.enabledPlugins.'gscode@gscode-start-claude' -or $settings.ext
 [IO.File]::WriteAllText($check, $body, [Text.UTF8Encoding]::new($true))
 Run-IsolatedScript $check ('-Root "' + $root + '"')
 Write-Host 'PASS desktop app declarations, repeated setup and settings preservation without independent CLI'
-Write-Host ('5 isolated setup scenarios passed; fixtures: ' + $fixture)
+Write-Host ('9 isolated setup scenarios passed; fixtures: ' + $fixture)

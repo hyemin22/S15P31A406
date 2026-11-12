@@ -54,7 +54,7 @@
 ```
 
 - 요청 값 검증에 실패하면 `error.fields`에 `field`와 `reason`을 담습니다.
-- API 문서는 Swagger(springdoc)로 자동 생성합니다.
+- API 문서는 Swagger(springdoc)로 자동 생성합니다. 문서 주소(`/v3/api-docs`, `/swagger-ui.html`)는 애플리케이션 기본값을 꺼짐으로 두고 로컬 `bootRun`에서만 켭니다(S15P31A406-573). 새 백엔드도 같은 기준을 따릅니다.
 - 배포 플랫폼의 새 API는 MCP 도구로도 엽니다. 현업자가 부를 수 있으면 컨트롤러 메서드에 `@McpApi`를, 아니면 `@McpExcluded(reason)`을 달고 [API 명세](../02-architecture/api-spec.md)의 MCP Tool 칸을 함께 고칩니다. 자세한 규칙은 [API/MCP 공통 노출 규칙](../02-architecture/api-spec.md#apimcp-공통-노출-규칙)에 있고, `McpCoverageTest`가 확인합니다.
 
 ## Database (PostgreSQL)

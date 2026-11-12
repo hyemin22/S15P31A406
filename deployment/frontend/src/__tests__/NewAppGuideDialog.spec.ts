@@ -17,7 +17,11 @@ vi.mock('../api/plugin', () => ({
 import { downloadInstaller } from '../api/plugin'
 
 let wrapper: VueWrapper | undefined
-async function openGuide(withProgress = false, client: 'codex' | 'claude' = 'codex') {
+async function openGuide(
+  withProgress = false,
+  client: 'codex' | 'claude' = 'codex',
+  withIdentity = true,
+) {
   wrapper = mount(NewAppGuideDialog, { props: { open: true }, attachTo: document.body })
   await flushPromises()
   if (client === 'claude') {
@@ -26,6 +30,10 @@ async function openGuide(withProgress = false, client: 'codex' | 'claude' = 'cod
   }
   if (withProgress) {
     wrapper.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
+    await flushPromises()
+  }
+  if (withIdentity) {
+    wrapper.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
     await flushPromises()
   }
   return new DOMWrapper(document.body)
@@ -40,6 +48,25 @@ afterEach(() => {
 })
 
 describe('NewAppGuideDialog', () => {
+  it('작성자 연결이 없거나 실패하면 기획 실행을 막고 성공 후에만 허용한다', async () => {
+    const view = await openGuide(false, 'codex', false)
+    const startControls = () =>
+      view.findAll('a,button').filter((control) => control.text() === 'Codex에서 기획 시작')
+    expect(startControls()).toHaveLength(1)
+    expect(startControls()[0]!.attributes('disabled')).toBeDefined()
+    await view.get('#gscode-app-idea').setValue('앱')
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+    for (const status of ['failed', 'unsupported', 'idle']) {
+      wrapper!.findComponent(ReadinessCheck).vm.$emit('identity-connection', status)
+      await flushPromises()
+      expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+      expect(startControls()).toHaveLength(1)
+    }
+    wrapper!.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
+    await flushPromises()
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(true)
+    expect(startControls()).toHaveLength(1)
+  })
   it.each(['codex', 'claude'] as const)(
     '%s 준비 취소는 현재 요청에 POST하고 종료 상태를 확인한다',
     async (client) => {
@@ -113,6 +140,9 @@ describe('NewAppGuideDialog', () => {
     ).toBe(true)
     await wrapper!.setProps({ open: false })
     await wrapper!.setProps({ open: true })
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+    wrapper!.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
+    await flushPromises()
     expect(
       new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
         'progressPort',
@@ -121,6 +151,9 @@ describe('NewAppGuideDialog', () => {
     wrapper!.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
     await flushPromises()
     wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+    wrapper!.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
     await flushPromises()
     expect(
       new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
@@ -262,6 +295,9 @@ describe('NewAppGuideDialog', () => {
     const before = new URL(view.get('a[href^="gscode://plan"]').attributes('href')!)
     await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
     wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+    wrapper!.findComponent(ReadinessCheck).vm.$emit('identity-connection', 'connected')
     await flushPromises()
     const after = new URL(view.get('a[href^="gscode://plan"]').attributes('href')!)
     expect(after.searchParams.get('client')).toBe('claude')

@@ -32,8 +32,10 @@ import tools.jackson.databind.json.JsonMapper
  * 토큰의 사용자 정보(회원 ID·역할)를 `PlatformPrincipal.from(jwt)`로 읽을 수 있게 SecurityContext에 둡니다.
  *
  * 운영 관리 화면이 부르는 관리자 API([ADMIN_PATH])는 토큰의 역할이 관리자여야 합니다(S15P31A406-262). 토큰이 없으면 401, 관리자가 아니면 403입니다.
- * 현업자도 부르는 API(`/api/v1/services` 아래의 상태·연장·재시작, `/api/v1/notifications` 아래)는 그대로 통과시키고 각 서비스가 권한을 확인합니다.
- * 관리자 API의 서비스도 DB의 현재 역할로 한 번 더 확인합니다. 공개키가 없는 로컬 모드(`X-Member-Id` 헤더)는 토큰이 없으므로 서비스의 확인만 씁니다.
+ * 나머지 API([API_PATH], 현업자도 부르는 `/api/v1/services` 아래의 상태·연장·재시작, `/api/v1/notifications` 아래 등)도 유효한 토큰이 있어야 합니다.
+ * 필터에서 먼저 거절하므로, 토큰 없는 요청은 요청 파라미터를 바인딩·검증하기 전에 401을 받고 파라미터 형식이 드러나지 않습니다(S15P31A406-576).
+ * 역할별 권한은 각 서비스가 확인하고, 관리자 API의 서비스도 DB의 현재 역할로 한 번 더 확인합니다.
+ * `/api` 밖(헬스체크·API 문서)은 이 체인에서 막지 않습니다. 공개키가 없는 로컬 모드(`X-Member-Id` 헤더)는 토큰이 없으므로 서비스의 확인만 씁니다.
  *
  * 지표 수집 대상 목록(`/internal/v1/metrics` 아래 경로)만은 플랫폼 JWT가 아니라 계측 전용 JWT로 엽니다(S15P31A406-178).
  * 이 경로의 체인을 먼저 두어, 플랫폼 JWT 체인이 계측 토큰을 검증하다 거절하지 않게 합니다.
@@ -109,6 +111,8 @@ class SecurityConfig {
                 it
                     .requestMatchers(ADMIN_PATH)
                     .hasRole(PlatformRole.ADMIN.name)
+                    .requestMatchers(API_PATH)
+                    .authenticated()
                     .anyRequest()
                     .permitAll()
             }.oauth2ResourceServer {
@@ -125,6 +129,9 @@ class SecurityConfig {
     private companion object {
         /** 운영 관리 화면이 부르는 관리자 API입니다. */
         const val ADMIN_PATH = "/api/v1/admin/**"
+
+        /** 화면·배포 포털이 플랫폼 JWT로 부르는 API 전체입니다. 토큰 없이 부르는 `/api` 경로는 없습니다. */
+        const val API_PATH = "/api/**"
     }
 }
 

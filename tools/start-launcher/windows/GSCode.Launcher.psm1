@@ -364,33 +364,44 @@ function Assert-GSCodeGitIdentity($Identity) {
       $name -match '[\p{Cc}<>]' -or $email -notmatch '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$') { throw 'Git 작성자 이름·이메일이 올바르지 않아요. 로그인 정보를 확인해 주세요.' }
 }
 
-function Save-GSCodeInstallerGitIdentity([string]$SourceRoot, [string]$SetupExe, [string]$InstallRoot, [string]$IdentityCache) {
-  $file = [IO.Path]::GetFileName($SetupExe)
-  if ($file -notmatch '^GSCode-Setup-\d+\.\d+\.\d+--([A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43})(?: \(\d+\))?\.exe$') { return }
-  $ticket = $Matches[1]
-  $config = Get-GSCodeConfig $SourceRoot
+function Get-GSCodeLauncherGitIdentity([string]$InstallRoot, [string]$Ticket, [string]$RequestId, [string]$Verifier) {
+  if ($Ticket.Length -gt 512 -or $Ticket -cnotmatch '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$' -or
+      $RequestId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -or
+      $Verifier -cnotmatch '^[A-Za-z0-9_-]{43}$') { throw '사용자 연결 요청이 올바르지 않아요.' }
+  $config = Get-GSCodeConfig $InstallRoot
   $base = [Uri]$config.mcpUrl
-  $url = $base.GetLeftPart([UriPartial]::Authority) + '/api/v1/plugins/gscode/installer-identity'
+  $url = $base.GetLeftPart([UriPartial]::Authority) + '/api/v1/plugins/gscode/launcher-identity'
   try {
-    # 파일명의 단기 설정 티켓은 POST 본문에서 교환한다. 이름·메일은 URL·명령줄에 넣지 않는다.
-    $response = Invoke-WebRequest -Uri $url -Method Post -Body @{ ticket = $ticket } -ContentType 'application/x-www-form-urlencoded' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30
+    # 검증값은 이 도우미 프로세스에만 보관한다. 티켓·개인정보를 URL·명령줄·파일명에 넣지 않는다.
+    $response = Invoke-WebRequest -Uri $url -Method Post -Body @{ ticket = $Ticket; requestId = $RequestId; verifier = $Verifier } -ContentType 'application/x-www-form-urlencoded' -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30
     if ($response.StatusCode -ne 200 -or $response.Content.Length -gt 4096) { throw 'Invalid identity response' }
     $identity = ($response.Content | ConvertFrom-Json).data
     Assert-GSCodeGitIdentity $identity
-    $null = Assert-GSCodeDirectory ([IO.Path]::GetDirectoryName($IdentityCache))
-    if ((Test-Path -LiteralPath $IdentityCache) -and ((Get-Item -LiteralPath $IdentityCache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Identity cache is linked' }
-    Write-GSCodeJson $IdentityCache @{ formatVersion = 1; name = $identity.name; email = $identity.email; installRoot = [IO.Path]::GetFullPath($InstallRoot); serverUrl = $config.mcpUrl }
-  } catch { throw '로그인한 사용자 정보를 받지 못했어요. 포털에서 설치 파일을 다시 받아 바로 실행해 주세요.' }
+    return [pscustomobject]@{ formatVersion = 1; connected = $true; name = $identity.name; email = $identity.email; installRoot = [IO.Path]::GetFullPath($InstallRoot); serverUrl = $config.mcpUrl }
+  } catch { throw 'Git 작성자 정보를 연결하지 못했어요. 포털에서 설치 여부 확인을 다시 눌러 주세요.' }
 }
 
-function Set-GSCodeInstalledGitIdentity([string]$InstallRoot, [string]$IdentityCache) {
-  if (-not (Test-Path -LiteralPath $IdentityCache -PathType Leaf)) { return }
-  if ((Get-Item -LiteralPath $IdentityCache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '연결 파일은 Git 작성자 정보로 사용할 수 없어요.' }
-  $identity = Get-Content -LiteralPath $IdentityCache -Raw -Encoding UTF8 | ConvertFrom-Json
-  Assert-GSCodeGitIdentity $identity
+function Set-GSCodeLauncherGitIdentity([string]$InstallRoot, $Identity) {
+  Assert-GSCodeGitIdentity $Identity
   $config = Get-GSCodeConfig $InstallRoot
-  if ($identity.formatVersion -ne 1 -or $identity.installRoot -ine [IO.Path]::GetFullPath($InstallRoot) -or $identity.serverUrl -cne $config.mcpUrl) { throw 'Git 작성자 정보의 설치 위치·서버가 달라요. 설치 파일을 다시 받아 주세요.' }
-  Write-GSCodeJson (Get-GSCodeChildPath $InstallRoot 'git-identity.json') $identity
+  if ($Identity.installRoot -ine [IO.Path]::GetFullPath($InstallRoot) -or $Identity.serverUrl -cne $config.mcpUrl) { throw 'Git 작성자 정보의 설치 위치·서버가 바뀌었어요. 설치 여부 확인을 다시 눌러 주세요.' }
+  $path = Get-GSCodeChildPath $InstallRoot 'git-identity.json'
+  if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '연결 파일에는 Git 작성자 정보를 저장할 수 없어요.' }
+  Write-GSCodeJson $path @{ formatVersion = 1; connected = $true; name = $Identity.name; email = $Identity.email; installRoot = [IO.Path]::GetFullPath($InstallRoot); serverUrl = $config.mcpUrl }
+}
+
+function Disable-GSCodeLauncherGitIdentity([string]$InstallRoot) {
+  $path = Get-GSCodeChildPath $InstallRoot 'git-identity.json'
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+  if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '연결 파일의 Git 작성자 정보는 변경하지 않았어요.' }
+  $identity = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  $identity | Add-Member -NotePropertyName connected -NotePropertyValue $false -Force
+  Write-GSCodeJson $path $identity
+}
+
+function Save-GSCodeLauncherGitIdentity([string]$InstallRoot, [string]$Ticket, [string]$RequestId, [string]$Verifier) {
+  try { Set-GSCodeLauncherGitIdentity $InstallRoot (Get-GSCodeLauncherGitIdentity $InstallRoot $Ticket $RequestId $Verifier) }
+  catch { Disable-GSCodeLauncherGitIdentity $InstallRoot; throw }
 }
 
 function Set-GSCodeRepositoryGitIdentity([string]$Root, [string]$Repository, [string]$ProjectId) {
@@ -398,6 +409,7 @@ function Set-GSCodeRepositoryGitIdentity([string]$Root, [string]$Repository, [st
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
   if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '연결 파일은 Git 작성자 정보로 사용할 수 없어요.' }
   $identity = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($identity.PSObject.Properties['connected'] -and $identity.connected -ne $true) { throw 'Git 작성자 연결을 다시 확인해야 해요. 포털에서 설치 여부 확인을 눌러 주세요.' }
   Assert-GSCodeGitIdentity $identity
   $config = Get-GSCodeConfig $Root
   $workspace = Assert-GSCodeDirectory $Repository

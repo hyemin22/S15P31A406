@@ -165,6 +165,41 @@ function Remove-GSCodeSetupOwnedText([string]$Text, $Owned) {
   return $Text
 }
 
+function Get-GSCodeSetupCodexMcp([string]$Text) {
+  $key = 'mcp_servers.gscode-start'
+  $blocks = (Get-GSCodeSetupOwnedText $Text 'toml' $key -Exact).parts
+  if ((Get-GSCodeSetupOwnedText $Text 'toml' $key).parts.Count -gt $blocks.Count) { throw 'GSSETUP: GSCode 연결에 사용자 지정 하위 설정이 있습니다. 기존 설정을 확인해 주세요.' }
+  if ($blocks.Count -gt 1) { throw 'GSSETUP: GSCode 설정이 중복됩니다. AI 설정의 중복 등록을 확인해 주세요.' }
+  if (-not $blocks.Count) { return $null }
+  $block = $blocks[0]
+  $url = $null; $urlStart = 0; $urlLength = 0; $hasEnabled = $false
+  $urlPattern = '^[ \t]*(?:url|"url"|''url'')[ \t]*=[ \t]*(?<literal>(?<quote>["''])(?<url>[^"''\r\n]+)\k<quote>)[ \t]*(?:#[^\r\n]*)?$'
+  $enabledPattern = '^[ \t]*(?:enabled|"enabled"|''enabled'')[ \t]*=[ \t]*(?<enabled>true|false)[ \t]*(?:#[^\r\n]*)?$'
+  foreach ($line in [regex]::Matches($block.Value, '(?m)^[^\r\n]*(?:\r?\n|$)')) {
+    $value = $line.Value.TrimEnd("`r", "`n")
+    if (-not $value.Trim() -or $value -match '^\s*(#|\[)') { continue }
+    $urlMatch = [regex]::Match($value, $urlPattern)
+    if ($urlMatch.Success -and $null -eq $url) {
+      $url = $urlMatch.Groups['url'].Value
+      $urlStart = $line.Index + $urlMatch.Groups['literal'].Index
+      $urlLength = $urlMatch.Groups['literal'].Length
+      continue
+    }
+    if ([regex]::IsMatch($value, $enabledPattern) -and -not $hasEnabled) { $hasEnabled = $true; continue }
+    throw 'GSSETUP: Codex GSCode 연결에 사용자 지정 옵션이 있습니다. 기존 설정을 확인해 주세요.'
+  }
+  if ($null -eq $url) { throw 'GSSETUP: Codex GSCode 연결의 URL을 확인하지 못했습니다. 기존 설정을 확인해 주세요.' }
+  # enabled와 주석은 사용자 설정이다. 갱신할 URL 문자열의 위치만 돌려준다.
+  return [pscustomobject]@{ block=$block; url=$url; urlStart=$urlStart; urlLength=$urlLength }
+}
+
+function Set-GSCodeSetupCodexMcpUrl([string]$Text, [string]$Url) {
+  $server = Get-GSCodeSetupCodexMcp $Text
+  if (-not $server -or $server.url -ceq $Url) { return $Text }
+  $updated = $server.block.Value.Remove($server.urlStart, $server.urlLength).Insert($server.urlStart, ($Url | ConvertTo-Json -Compress))
+  return $Text.Remove($server.block.Index, $server.block.Length).Insert($server.block.Index, $updated)
+}
+
 function Get-GSCodeSetupRollbackContent($Entry, [string]$Before, [string]$After, [string]$Current) {
   if ($Entry.kind -eq 'json') {
     $old = if ($Before) { ConvertFrom-GSCodeSetupJson $Before } else { [pscustomobject]@{} }

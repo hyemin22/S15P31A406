@@ -8,7 +8,7 @@ import org.springframework.test.web.servlet.get
 
 /**
  * 운영 관리 백엔드는 관리자 API 밖의 요청을 토큰 없이 받으므로, 상태 확인만 열고 지표(prometheus)는 열지 않습니다(S15P31A406-557).
- * 플랫폼 백엔드 지표는 수집하지 않습니다(ADR 0032).
+ * 플랫폼 백엔드 지표는 수집하지 않습니다(ADR 0032). 상태 확인도 상태 값만 답하고 목록·앱 정보는 닫습니다(S15P31A406-574).
  */
 class ActuatorExposureTests : OpsIntegrationTest() {
     @Autowired
@@ -18,5 +18,30 @@ class ActuatorExposureTests : OpsIntegrationTest() {
     fun `상태 확인은 열고 지표 주소는 열지 않는다`() {
         mockMvc.get("/actuator/health").andExpect { status { isOk() } }
         mockMvc.get("/actuator/prometheus").andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `상태 확인은 상태 값만 답하고 목록과 앱 정보는 열지 않는다`() {
+        // 모의해킹 L-05(S15P31A406-574): 토큰 없이 받는 경로라 목록(/actuator)·앱 정보(info)·구성요소 상세를 숨깁니다.
+        mockMvc.get("/actuator/health").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+            jsonPath("$.components") { doesNotExist() }
+            jsonPath("$.details") { doesNotExist() }
+        }
+        mockMvc.get("/actuator").andExpect { status { isNotFound() } }
+        mockMvc.get("/actuator/info").andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `k8s 프로브 그룹(liveness·readiness)은 열려 있다`() {
+        mockMvc.get("/actuator/health/liveness").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+        }
+        mockMvc.get("/actuator/health/readiness").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+        }
     }
 }

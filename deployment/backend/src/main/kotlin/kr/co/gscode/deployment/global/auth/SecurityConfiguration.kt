@@ -9,6 +9,7 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.mcp.McpResourceProperties
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -68,13 +69,16 @@ class JwtSecurityConfiguration {
         jsonMapper: JsonMapper,
         jwt: PlatformJwtVerifierProperties,
         mcp: McpResourceProperties,
+        @Value("\${springdoc.api-docs.enabled:false}") apiDocsEnabled: Boolean,
     ): SecurityFilterChain {
         val errors = SecurityErrorWriter(jsonMapper, mcp)
+        // API 문서는 켠 로컬 개발(bootRun)에서만 토큰 없이 엽니다. 꺼져 있으면 다른 주소처럼 토큰을 요구합니다(S15P31A406-573).
+        val publicPaths = if (apiDocsEnabled) PUBLIC_PATHS + API_DOCS_PATHS else PUBLIC_PATHS
         return http
             .commonSettings()
             .authorizeHttpRequests {
                 it
-                    .requestMatchers(*PUBLIC_PATHS)
+                    .requestMatchers(*publicPaths)
                     .permitAll()
                     .requestMatchers(ADMIN_PATH)
                     .hasRole(PlatformRole.ADMIN.name)
@@ -104,15 +108,19 @@ class JwtSecurityConfiguration {
         /** 관리자만 부르는 API입니다. 서비스도 DB의 현재 역할로 한 번 더 확인합니다. */
         const val ADMIN_PATH = "/api/v1/admin/**"
 
-        /** 토큰 없이 열어 두는 주소입니다. 헬스체크, API 문서(운영은 꺼짐), 웹훅(시크릿 토큰 헤더로 따로 인증)입니다. */
+        /** 토큰 없이 열어 두는 주소입니다. 헬스체크, 웹훅(시크릿 토큰 헤더로 따로 인증)입니다. */
         val PUBLIC_PATHS =
             arrayOf(
                 "/actuator/health/**",
-                "/actuator/info",
+                "/api/v1/webhooks/**",
+            )
+
+        /** API 문서 주소입니다. 문서는 기본으로 꺼져 있고, 켰을 때(`springdoc.api-docs.enabled=true`)만 토큰 없이 엽니다. */
+        val API_DOCS_PATHS =
+            arrayOf(
                 "/swagger-ui.html",
                 "/swagger-ui/**",
                 "/v3/api-docs/**",
-                "/api/v1/webhooks/**",
             )
     }
 }

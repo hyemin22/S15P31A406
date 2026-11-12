@@ -61,9 +61,32 @@ class DeploymentApplicationTests(
     }
 
     @Test
-    fun `헬스체크와 API 문서는 토큰 없이 열린다`() {
+    fun `헬스체크는 토큰 없이 열린다`() {
         mockMvc.get("/actuator/health").andExpect { status { isOk() } }
-        mockMvc.get("/v3/api-docs").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `상태 확인은 상태 값만 답하고 프로브 그룹은 토큰 없이 열린다`() {
+        // 모의해킹 L-03(S15P31A406-574): 구성요소·상세를 숨기고 k8s 프로브 그룹(liveness·readiness)은 그대로 엽니다.
+        mockMvc.get("/actuator/health").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+            jsonPath("$.components") { doesNotExist() }
+            jsonPath("$.details") { doesNotExist() }
+        }
+        mockMvc.get("/actuator/health/liveness").andExpect { status { isOk() } }
+        mockMvc.get("/actuator/health/readiness").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `관리 엔드포인트 목록과 앱 정보는 토큰 없이 열리지 않고 토큰이 있어도 노출하지 않는다`() {
+        // 모의해킹 L-03(S15P31A406-574): 정찰에 쓰이는 목록(/actuator)과 앱 정보(info)는 열지 않습니다.
+        for (path in listOf("/actuator", "/actuator/info")) {
+            mockMvc.get(path).andExpect { status { isUnauthorized() } }
+            mockMvc
+                .get(path) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
+                .andExpect { status { isNotFound() } }
+        }
     }
 
     @Test
@@ -73,18 +96,6 @@ class DeploymentApplicationTests(
         mockMvc
             .get("/actuator/prometheus") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
             .andExpect { status { isNotFound() } }
-    }
-
-    @Test
-    fun `API 문서는 Bearer 인증을 기본으로 표시하고 웹훅만 시크릿 토큰 헤더로 표시한다`() {
-        mockMvc.get("/v3/api-docs").andExpect {
-            status { isOk() }
-            jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
-            jsonPath("$.components.securitySchemes.webhookToken.name") { value("X-GSCode-Webhook-Token") }
-            jsonPath("$.security[0].bearerAuth") { exists() }
-            jsonPath("$.paths['/api/v1/webhooks/jenkins'].post.security[0].webhookToken") { exists() }
-            jsonPath("$.paths['/api/v1/projects/{projectId}'].get.security") { doesNotExist() }
-        }
     }
 
     @Test

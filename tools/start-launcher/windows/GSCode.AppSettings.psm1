@@ -41,6 +41,7 @@ function Set-GSCodeCodexAppSettings([string]$Root, [string]$McpUrl) {
   Assert-GSCodeAppSettingsPath $path
   $originalDigest = Get-GSCodeSetupDigest $path
   $text = if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path) } else { '' }
+  $null = Get-GSCodeSetupCodexMcp $text
   $market = Join-Path $Root 'plugins'
   $existing = Get-GSCodeSetupOwnedText $text 'toml' 'marketplaces.gscode-start'
   if ($existing.value) {
@@ -58,6 +59,18 @@ function Set-GSCodeCodexAppSettings([string]$Root, [string]$McpUrl) {
     'mcp_servers.gscode-start' = ('url = ' + ($McpUrl | ConvertTo-Json -Compress))
   }
   foreach ($key in $blocks.Keys) {
+    if ($key -ceq 'mcp_servers.gscode-start') {
+      $server = Get-GSCodeSetupCodexMcp $text
+      if ($server) {
+        $text = Set-GSCodeSetupCodexMcpUrl $text $McpUrl
+        $server = Get-GSCodeSetupCodexMcp $text
+        $text = $text.Remove($server.block.Index, $server.block.Length)
+        # 기존 관리 테이블 순서를 유지해 첫 설치와 재설치의 결과를 같게 한다.
+        $newline = if ($server.block.Value.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $text = $text.TrimEnd() + "`n`n" + $server.block.Value.TrimEnd("`r", "`n") + $newline
+        continue
+      }
+    }
     $owned = Get-GSCodeSetupOwnedText $text 'toml' $key
     $text = Remove-GSCodeSetupOwnedText $text $owned
     $text = $text.TrimEnd() + "`n`n[" + $key + "]`n" + $blocks[$key] + "`n"

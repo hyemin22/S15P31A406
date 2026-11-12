@@ -7,7 +7,7 @@ try {
   $request = Read-GSCodeRequest $LaunchArguments[0]
   if ($request.action -eq 'check') {
     Import-Module (Join-Path $PSScriptRoot 'GSCode.Readiness.psm1') -Force
-    Invoke-GSCodeCheckServer '' $request (Get-GSCodeCheckReport) -InstallationCheck
+    Invoke-GSCodeCheckServer '' $request (Get-GSCodeCheckReport) -InstallationCheck -IdentityRoot $root
     return
   }
   if ($request.action -eq 'plan' -and $request.PSObject.Properties['progressPort']) {
