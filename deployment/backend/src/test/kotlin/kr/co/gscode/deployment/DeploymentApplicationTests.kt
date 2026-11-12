@@ -66,6 +66,30 @@ class DeploymentApplicationTests(
     }
 
     @Test
+    fun `상태 확인은 상태 값만 답하고 프로브 그룹은 토큰 없이 열린다`() {
+        // 모의해킹 L-03(S15P31A406-574): 구성요소·상세를 숨기고 k8s 프로브 그룹(liveness·readiness)은 그대로 엽니다.
+        mockMvc.get("/actuator/health").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+            jsonPath("$.components") { doesNotExist() }
+            jsonPath("$.details") { doesNotExist() }
+        }
+        mockMvc.get("/actuator/health/liveness").andExpect { status { isOk() } }
+        mockMvc.get("/actuator/health/readiness").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `관리 엔드포인트 목록과 앱 정보는 토큰 없이 열리지 않고 토큰이 있어도 노출하지 않는다`() {
+        // 모의해킹 L-03(S15P31A406-574): 정찰에 쓰이는 목록(/actuator)과 앱 정보(info)는 열지 않습니다.
+        for (path in listOf("/actuator", "/actuator/info")) {
+            mockMvc.get(path).andExpect { status { isUnauthorized() } }
+            mockMvc
+                .get(path) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
+                .andExpect { status { isNotFound() } }
+        }
+    }
+
+    @Test
     fun `지표 주소는 토큰 없이 열리지 않고 토큰이 있어도 노출하지 않는다`() {
         // 플랫폼 백엔드 지표는 수집하지 않으므로 열지 않습니다. 클러스터 안의 다른 Pod가 읽지 못하게 합니다(S15P31A406-557).
         mockMvc.get("/actuator/prometheus").andExpect { status { isUnauthorized() } }

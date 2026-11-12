@@ -585,6 +585,26 @@ class AuthApplicationTests {
         mvc.get("/api/v1/auth/sso/login").andExpect { status { isServiceUnavailable() } }
         mvc.get("/actuator/health").andExpect { status { isOk() } }
     }
+
+    @Test
+    fun `관리 엔드포인트는 상태 값만 답하고 목록과 앱 정보는 노출하지 않는다`() {
+        // 모의해킹 L-01(S15P31A406-574): 상태 확인과 k8s 프로브 그룹만 토큰 없이 열고 구성요소·상세는 숨깁니다.
+        mvc.get("/actuator/health").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+            jsonPath("$.components") { doesNotExist() }
+            jsonPath("$.details") { doesNotExist() }
+        }
+        mvc.get("/actuator/health/liveness").andExpect { status { isOk() } }
+        mvc.get("/actuator/health/readiness").andExpect { status { isOk() } }
+        val access = sessions.refresh(login().token)
+        for (path in listOf("/actuator", "/actuator/info")) {
+            mvc.get(path).andExpect { status { isUnauthorized() } }
+            mvc
+                .get(path) { header("Authorization", "Bearer ${access.accessToken}") }
+                .andExpect { status { isNotFound() } }
+        }
+    }
 }
 
 @TestConfiguration(proxyBeanMethods = false)

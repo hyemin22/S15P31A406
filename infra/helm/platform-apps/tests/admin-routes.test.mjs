@@ -32,6 +32,8 @@ const rules = (yaml, name) => {
 
 test('운영 관리 주소는 앱 관리·데이터 소스·템플릿 관리 API만 배포 플랫폼 백엔드로, 나머지 /api는 운영 관리 백엔드로 보낸다', () => {
   assert.deepEqual(rules(render(), 'admin'), [
+    // 백엔드 관리 엔드포인트는 바깥에서 404 안내로 보냅니다(S15P31A406-574).
+    ['/actuator', 'static-gateway'],
     ...DEPLOYMENT_PATHS.map((path) => [path, 'deployment-backend']),
     // Prometheus의 앱 지표 수집 대상 목록(S15P31A406-313). /internal 가운데 이 경로만 엽니다.
     ['/internal/v1/metrics/targets', 'ops-backend'],
