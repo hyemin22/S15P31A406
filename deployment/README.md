@@ -24,7 +24,7 @@ AI 코딩 결과물을 검증·승인·배포·운영하는 배포 플랫폼입�
 ./gradlew :deployment:ktlintFormat
 ```
 
-- Swagger UI: http://localhost:8080/swagger-ui.html
+- Swagger UI: http://localhost:8080/swagger-ui.html (bootRun에서만 켜짐. 이미지·운영에서는 꺼져 있습니다)
 - Health: http://localhost:8080/actuator/health
 - 운영 환경에서는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 주입합니다([`.env.example`](backend/.env.example)).
 - 마이그레이션 도구(Flyway)는 쓰지 않습니다. 테이블 관리 방식은 결정 예정입니다.

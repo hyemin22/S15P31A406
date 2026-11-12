@@ -16,7 +16,7 @@
 
 | 경로 | 소유 | 비고 |
 | --- | --- | --- |
-| `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**` | springdoc-openapi | API 문서 |
+| `/swagger-ui/**`, `/swagger-ui.html`, `/v3/api-docs/**` | springdoc-openapi | API 문서. 기본으로 꺼져 있고 로컬 `bootRun`에서만 켭니다(S15P31A406-573) |
 | `/actuator/health/**` | Spring Boot Actuator | Kubernetes liveness·readiness 프로브 |
 | `/actuator/prometheus` | Spring Boot Actuator | 열지 않음(404). 플랫폼 백엔드 지표는 수집하지 않습니다(ADR 0032, S15P31A406-557) |
 

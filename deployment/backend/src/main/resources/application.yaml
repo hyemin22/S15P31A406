@@ -256,8 +256,14 @@ gscode:
     # Argo CD Notifications가 반영 결과를 보낼 때(HOOK-04) 쓰는 웹훅 토큰. 비우면 확인용 배포를 빌드 성공으로 끝냅니다(반영 중 단계 없음).
     webhook-token: ${ARGOCD_WEBHOOK_TOKEN:}
 
+# API 문서(OpenAPI·Swagger UI)는 기본으로 끕니다(S15P31A406-573). 로컬 개발의 bootRun만 SPRINGDOC_APIDOCS_ENABLED,
+# SPRINGDOC_SWAGGERUI_ENABLED를 true로 넣어 켭니다(build.gradle.kts). 이미지(java -jar)는 환경 변수로 켜지 않는 한 꺼져 있습니다.
+# MCP 도구는 OpenAPI 문서가 아니라 컨트롤러 애너테이션으로 만들므로 영향이 없습니다.
 springdoc:
+  api-docs:
+    enabled: false
   swagger-ui:
+    enabled: false
     path: /swagger-ui.html
 
 management:

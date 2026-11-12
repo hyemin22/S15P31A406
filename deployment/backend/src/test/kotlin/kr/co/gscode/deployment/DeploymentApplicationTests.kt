@@ -61,9 +61,8 @@ class DeploymentApplicationTests(
     }
 
     @Test
-    fun `헬스체크와 API 문서는 토큰 없이 열린다`() {
+    fun `헬스체크는 토큰 없이 열린다`() {
         mockMvc.get("/actuator/health").andExpect { status { isOk() } }
-        mockMvc.get("/v3/api-docs").andExpect { status { isOk() } }
     }
 
     @Test
@@ -73,18 +72,6 @@ class DeploymentApplicationTests(
         mockMvc
             .get("/actuator/prometheus") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
             .andExpect { status { isNotFound() } }
-    }
-
-    @Test
-    fun `API 문서는 Bearer 인증을 기본으로 표시하고 웹훅만 시크릿 토큰 헤더로 표시한다`() {
-        mockMvc.get("/v3/api-docs").andExpect {
-            status { isOk() }
-            jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
-            jsonPath("$.components.securitySchemes.webhookToken.name") { value("X-GSCode-Webhook-Token") }
-            jsonPath("$.security[0].bearerAuth") { exists() }
-            jsonPath("$.paths['/api/v1/webhooks/jenkins'].post.security[0].webhookToken") { exists() }
-            jsonPath("$.paths['/api/v1/projects/{projectId}'].get.security") { doesNotExist() }
-        }
     }
 
     @Test

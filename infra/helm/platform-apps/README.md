@@ -33,7 +33,7 @@ GUIDE-05 다운로드의 S3 최초 읽기·검증과 파일 전송이 Envoy 기�
 
 ## API 문서 끔
 
-세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 바깥에서는 Gateway 경로상 이미 닿지 않지만, 경로 설정이 바뀌어도 문서가 새지 않게 하는 이중 안전장치입니다. 이 차트는 운영에서만 쓰므로 로컬·테스트에서는 그대로 열립니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
+세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 애플리케이션 기본값도 꺼짐이고 로컬 `bootRun`만 켜므로(S15P31A406-573), 이 값은 이미지 기본값이 바뀌어도 운영에서 문서가 새지 않게 하는 이중 안전장치입니다. 바깥에서는 Gateway 경로상으로도 닿지 않습니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
 
 ## 모니터링·알림 비밀값
 
