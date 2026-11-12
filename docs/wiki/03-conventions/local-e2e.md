@@ -535,6 +535,8 @@ nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.co
 | `https://localhost:8082/api/v1/auth/sso/login` | 켜진 Entra 등록 정보가 하나면 Microsoft 로그인 화면으로, 둘이면 포털 로그인 화면(버튼 두 개)으로 이동. 503이면 OIDC 값이 없음 |
 | `http://localhost:8080/swagger-ui.html`, `http://localhost:18081/swagger-ui.html` | Authorize 버튼이 보임 |
 
+API 문서(Swagger UI)는 기본으로 꺼져 있고 `bootRun`으로 띄울 때만 켜집니다(S15P31A406-573). 위 명령처럼 `./gradlew :<모듈>:bootRun`으로 띄우면 따로 설정할 것이 없습니다. 이미지(`java -jar`)로 띄운 서버에서 보려면 `SPRINGDOC_APIDOCS_ENABLED=true`, `SPRINGDOC_SWAGGERUI_ENABLED=true`를 넣습니다.
+
 ## 5. 역할 전환과 테스트 데이터
 
 Microsoft 계정 하나가 플랫폼 회원 하나입니다. 계정 하나로 테스트하므로 DB에서 역할을 바꿔 가며 확인합니다.

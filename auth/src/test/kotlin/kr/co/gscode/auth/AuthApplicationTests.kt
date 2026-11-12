@@ -108,6 +108,18 @@ class AuthApplicationTests {
     }
 
     @Test
+    fun `기본 설정에서 API 문서 주소는 토큰 없이 열리지 않고 토큰이 있어도 없다`() {
+        // API 문서는 기본으로 꺼져 있고 로컬 bootRun만 켭니다(S15P31A406-573).
+        val access = sessions.refresh(login().token)
+        listOf("/v3/api-docs", "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/index.html").forEach { path ->
+            mvc.get(path).andExpect { status { isUnauthorized() } }
+            mvc
+                .get(path) { header("Authorization", "Bearer ${access.accessToken}") }
+                .andExpect { status { isNotFound() } }
+        }
+    }
+
+    @Test
     fun `미인증 및 로그아웃한 토큰으로 본인 정보를 조회할 수 없다`() {
         mvc.get("/api/v1/users/me").andExpect { status { isUnauthorized() } }
         val access = sessions.refresh(login().token)

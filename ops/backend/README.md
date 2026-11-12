@@ -38,10 +38,10 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 | 주소 | 내용 |
 | --- | --- |
 | `/actuator/health` | 헬스체크 (liveness, readiness 그룹 포함) |
-| `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
-| `/v3/api-docs` | OpenAPI 문서 |
+| `/swagger-ui.html` | Swagger UI(bootRun에서만 켜짐). Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
+| `/v3/api-docs` | OpenAPI 문서(bootRun에서만 켜짐) |
 
-운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/swagger-ui.html`과 `/v3/api-docs`를 끕니다(404). API 문서는 로컬에서 띄운 서버의 `/swagger-ui.html`(로컬 통합 테스트에서는 http://localhost:8081/swagger-ui.html)에서 봅니다.
+API 문서(`/swagger-ui.html`, `/v3/api-docs`)는 기본으로 꺼져 있고, `./gradlew :ops:bootRun`으로 띄울 때만 빌드 스크립트가 `SPRINGDOC_APIDOCS_ENABLED=true`, `SPRINGDOC_SWAGGERUI_ENABLED=true`를 넣어 켭니다(S15P31A406-573). 이미지(`java -jar`)로 띄운 서버는 환경 변수로 켜지 않는 한 404입니다. 운영(EKS) 차트도 같은 환경 변수를 `false`로 한 번 더 넣습니다. API 문서는 bootRun으로 띄운 서버의 `/swagger-ui.html`(로컬 통합 테스트에서는 http://localhost:18081/swagger-ui.html)에서 봅니다.
 
 ## 인증
 

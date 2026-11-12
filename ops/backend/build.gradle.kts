@@ -45,8 +45,11 @@ dependencies {
 }
 
 // bootRun은 로컬 개발용이라 공개키가 없으면 로컬 모드(X-Member-Id)로 뜨게 합니다. 배포 이미지(java -jar)에는 적용되지 않습니다.
+// 로컬 개발(bootRun)에서만 API 문서(OpenAPI·Swagger UI)를 켭니다. 기본값은 꺼짐입니다(S15P31A406-573).
 tasks.bootRun {
     environment("OPS_LOCAL_AUTH", System.getenv("OPS_LOCAL_AUTH") ?: "true")
+    environment("SPRINGDOC_APIDOCS_ENABLED", System.getenv("SPRINGDOC_APIDOCS_ENABLED") ?: "true")
+    environment("SPRINGDOC_SWAGGERUI_ENABLED", System.getenv("SPRINGDOC_SWAGGERUI_ENABLED") ?: "true")
 }
 
 allOpen {

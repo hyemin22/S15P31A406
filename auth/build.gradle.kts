@@ -38,3 +38,9 @@ tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processTestResource
     from(rootProject.file("docs/wiki/02-architecture/db-changes/0022-2026-11-03-member-project-limit.md")) { into("db") }
     from(rootProject.file("common/db/schema.sql")) { into("db") }
 }
+
+// 로컬 개발(bootRun)에서만 API 문서(OpenAPI·Swagger UI)를 켭니다. 기본값은 꺼짐이고, 배포 이미지(java -jar)에는 적용되지 않습니다(S15P31A406-573).
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    environment("SPRINGDOC_APIDOCS_ENABLED", System.getenv("SPRINGDOC_APIDOCS_ENABLED") ?: "true")
+    environment("SPRINGDOC_SWAGGERUI_ENABLED", System.getenv("SPRINGDOC_SWAGGERUI_ENABLED") ?: "true")
+}

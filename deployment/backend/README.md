@@ -21,9 +21,9 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | 주소 | 내용 |
 | --- | --- |
 | `/actuator/health` | 헬스체크 |
-| `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
+| `/swagger-ui.html` | Swagger UI(bootRun에서만 켜짐). Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 
-운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/swagger-ui.html`과 `/v3/api-docs`를 끕니다(404). API 문서는 로컬에서 띄운 서버(http://localhost:8080/swagger-ui.html)에서 봅니다. MCP 도구는 OpenAPI 문서가 아니라 컨트롤러 애너테이션으로 만들므로 영향이 없습니다.
+API 문서(`/swagger-ui.html`, `/v3/api-docs`)는 기본으로 꺼져 있고, `./gradlew :deployment:bootRun`으로 띄울 때만 빌드 스크립트가 `SPRINGDOC_APIDOCS_ENABLED=true`, `SPRINGDOC_SWAGGERUI_ENABLED=true`를 넣어 켭니다(S15P31A406-573). 이미지(`java -jar`)로 띄운 서버는 환경 변수로 켜지 않는 한 404입니다. 운영(EKS) 차트도 같은 환경 변수를 `false`로 한 번 더 넣습니다. API 문서는 bootRun으로 띄운 서버(http://localhost:8080/swagger-ui.html)에서 봅니다. 문서가 켜졌을 때만 문서 주소를 토큰 없이 열고, 꺼져 있으면 다른 주소처럼 토큰을 요구합니다. MCP 도구는 OpenAPI 문서가 아니라 컨트롤러 애너테이션으로 만들므로 영향이 없습니다.
 
 ## 운영 관리 내부 호출 인증
 
@@ -148,7 +148,7 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
 
-- 헬스체크·API 문서(`/actuator/health`, `/swagger-ui.html`, `/v3/api-docs`. API 문서는 운영에서 꺼져 있음)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
+- 헬스체크(`/actuator/health`), API 문서(`/swagger-ui.html`, `/v3/api-docs`. 문서를 켠 bootRun에서만)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
 - 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않고 앞단(ALB·Gateway)에도 세션 확인이 없어, 로그아웃·폐기된 세션의 액세스 토큰도 만료(최대 5분)까지 통과합니다([ADR 0008 「현재 상태」](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md#현재-상태-2026-11-10)).
 - 요청한 회원은 토큰의 `sub`(회원 ID)이고, 역할·세션 ID도 `JwtCurrentMemberProvider.currentPrincipal()`로 읽을 수 있습니다.
 - 설정은 인증 서버와 같은 환경 변수로 넣습니다. 공개키 위치가 없으면 앱이 시작하지 않습니다.

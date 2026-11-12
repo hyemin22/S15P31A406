@@ -187,8 +187,11 @@ tasks.withType<Test> {
 }
 
 // 로컬 실행은 local 프로필로 띄웁니다. SPRING_PROFILES_ACTIVE를 지정하면 그 값을 씁니다.
+// 로컬 개발(bootRun)에서만 API 문서(OpenAPI·Swagger UI)를 켭니다. 기본값은 꺼짐이고, 배포 이미지(java -jar)에는 적용되지 않습니다(S15P31A406-573).
 tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
     systemProperty("spring.profiles.active", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
+    environment("SPRINGDOC_APIDOCS_ENABLED", System.getenv("SPRINGDOC_APIDOCS_ENABLED") ?: "true")
+    environment("SPRINGDOC_SWAGGERUI_ENABLED", System.getenv("SPRINGDOC_SWAGGERUI_ENABLED") ?: "true")
 }
 
 // 통합 테스트 DB는 공통 스키마 원본으로 만듭니다(ADR 0026). 테스트 리소스 db/schema.sql로 복사합니다.

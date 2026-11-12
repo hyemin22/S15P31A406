@@ -37,15 +37,11 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `OpenAPI 문서를 제공한다`() {
-        mockMvc
-            .get("/v3/api-docs")
-            .andExpect {
-                status { isOk() }
-                jsonPath("$.info.title") { value("GSCode 운영 관리 API") }
-                jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
-                jsonPath("$.security[0].bearerAuth") { exists() }
-            }
+    fun `기본 설정에서 API 문서 주소는 열리지 않는다`() {
+        // API 문서는 기본으로 꺼져 있고 로컬 bootRun만 켭니다(S15P31A406-573).
+        listOf("/v3/api-docs", "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/index.html").forEach { path ->
+            mockMvc.get(path).andExpect { status { isNotFound() } }
+        }
     }
 
     @Test

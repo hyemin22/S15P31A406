@@ -43,6 +43,8 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
+        // 사용자 관리 API 문서를 확인하려고 로컬 개발(bootRun)처럼 API 문서를 켭니다. 기본값은 꺼짐입니다(S15P31A406-573).
+        "springdoc.api-docs.enabled=true",
     ],
 )
 @ActiveProfiles("local")
@@ -465,6 +467,8 @@ class UserManagementTests {
     @Test
     fun openApiDocumentsUserManagementWithBearerAuthentication() {
         val admin = privileged("admin")
+        // 문서를 켜도 토큰 없이는 열리지 않습니다.
+        mvc.get("/v3/api-docs").andExpect { status { isUnauthorized() } }
         mvc
             .get("/v3/api-docs") { header("Authorization", "Bearer " + admin.accessToken) }
             .andExpect {
