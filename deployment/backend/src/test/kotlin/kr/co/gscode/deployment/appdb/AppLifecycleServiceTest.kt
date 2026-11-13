@@ -209,6 +209,36 @@ class AppLifecycleServiceTest(
     }
 
     @Test
+    fun `정리기는 Namespace 정리를 마친 앱을 다시 부르지 않고, 아직이면 다음 주기에 다시 부른다`() {
+        val done = app("cleanup-done")
+        val waiting = app("cleanup-waiting")
+        listOf(done, waiting).forEach { id ->
+            jdbc.update("UPDATE app SET status='DISPOSED' WHERE app_id=?", id)
+            jdbc.update(
+                "INSERT INTO lifecycle_event(app_id,event_type,detail) VALUES (?,'PURGED',?)",
+                id,
+                PendingNamespaceCleanup.PROJECT_DELETION,
+            )
+        }
+        val attempts = mutableListOf<Long>()
+        val purgeWaiting =
+            object : AppPurgeResources(AppDbProperties(), jdbc, json, StaticFileProperties(), RuleStorageProperties(), "") {
+                override fun removeNamespace(appId: Long) {
+                    attempts += appId
+                    if (appId == waiting) throw AppLifecyclePendingException("Argo CD가 앱 자원을 아직 제거하고 있습니다")
+                }
+            }
+        val cleanup = PendingNamespaceCleanup(jdbc, purgeWaiting)
+
+        cleanup.cleanup()
+        cleanup.cleanup()
+
+        // 마친 앱은 첫 주기에만, 기다리는 앱은 주기마다 부른다.
+        assertEquals(1, attempts.count { it == done })
+        assertEquals(2, attempts.count { it == waiting })
+    }
+
+    @Test
     fun `최종 삭제는 중단 뒤 새로 생긴 승인 대기 요청도 취소한다`() {
         val id = app("pending-purge")
         jdbc.update("INSERT INTO publish_request(app_id,requester_id,image_name,change_log) VALUES (?,?,'image','test')", id, owner)
