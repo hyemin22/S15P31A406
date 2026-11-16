@@ -40,6 +40,9 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [에이전틱 모의해킹 하네스 설계](05-security/pentest-harness.md): 블랙박스 외부 점검, 격리 VM, 모델 래더, 가드레일 대응
 - [교전 수칙(RoE)](05-security/rules-of-engagement.md): 모의해킹 티어가 매 런 로드하는 인가·범위·킬스위치 규칙
 
+### 06. 인수인계·제출
+- [포팅 매뉴얼](06-delivery/porting-manual.md): 현재 소스 기준의 로컬 설치·실행, 운영 이관·배포, 환경변수와 검증 절차 초안
+
 ### 기타
 - [용어집](glossary.md)
 
