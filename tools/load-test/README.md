@@ -20,7 +20,7 @@
 | `scenarios/st07-notifications.js` | ST-07 포털 알림 수 주기 조회 |
 | `scenarios/st08-soak.js` | ST-08 지속(재방문 300 VU, 30분) |
 | `lib/` | 공통 설정·단계 태그(`common.js`), 앱 방문(`visit.js`), 포털 API(`portal.js`) |
-| `monitor/` | 서버 지표 수집: 로컬 프로세스(`sample-process.ps1`), 쿠버네티스 pod(`sample-k8s.sh`, 읽기만) |
+| `monitor/` | 서버 지표 수집: 로컬 프로세스(`sample-process.ps1`), 쿠버네티스 pod 상태·컨테이너 cgroup CPU·메모리(`sample-k8s.sh`), 운영 측정 감시(`watchdog.sh`). 모두 읽기 명령만 씀 |
 | `report/` | 결과 → 표·CSV·SVG 그래프·`report.md`(`build-report.mjs`) |
 | `run.sh` | 시나리오 실행 + 지표 수집 + 보고서 생성 |
 | `results/` | 실행 결과(커밋하지 않음). 정리한 결과는 `docs/wiki/02-architecture/stress-test-results/`로 옮깁니다 |
@@ -33,6 +33,21 @@
 4. 쿠키·토큰 값은 대화·커밋·보고서에 남기지 않습니다. `run.sh`는 값을 명령줄이 아니라 환경 변수로만 컨테이너에 넘깁니다.
 
 로컬은 [로컬 통합 테스트](../../docs/wiki/03-conventions/local-e2e.md) 3-1절의 로컬 Kubernetes(Envoy·정적 게이트웨이)와 인증 서버가 떠 있어야 합니다. 앱 머리말까지 보려면 `deployment/frontend`에서 `npm run dev:app-shell`을 띄웁니다.
+
+## 운영 측정
+
+계획 8.2·8.6을 따릅니다. 2026-11-17 기준선은 아래 순서로 했습니다.
+
+1. 설정 파일을 따로 둡니다: `LOADTEST_ENV=tools/load-test/.env.loadtest.prod` (`TARGET_NAME=prod`, `INSECURE_TLS` 비움, 앱 주소는 테스트 계정의 **확인용(dev) 주소**).
+2. 부하 발생 서버: us-east-2에 m7g.xlarge를 만들고(태그 `Project=GSCode`, `Purpose=stress-test`, 종료 시 삭제 + 8시간 뒤 자동 종료) Docker와 `grafana/k6:1.3.0`을 받습니다. `REMOTE_HOST=ec2-user@<IP>`, `REMOTE_KEY=<키 파일>`을 주면 `run.sh`가 스크립트를 보내 그 서버에서 k6를 돌리고 결과를 가져옵니다. 값은 권한 600 env 파일로 넘기고 실행 뒤 지웁니다.
+3. ALB 허용 대역: Argo CD Application `gscode-platform`의 Ingress 패치(`inbound-cidrs`)에 그 서버 IP를 측정 시간에만 더하고, 끝나면 백업한 값으로 되돌립니다(공유 인프라 변경, 사람 승인). SSM 파라미터는 바꾸지 않습니다.
+4. 서버 지표: 운영 EKS에는 metrics-server가 없어 `SAMPLE_K8S_TARGETS`의 컨테이너에서 `/sys/fs/cgroup/cpu.stat`·`memory.current`를 `kubectl exec`로 5초마다 읽습니다(`cat`이 없는 Envoy·s3-signer는 빠짐).
+5. 안전장치: 5xx·연결 실패·로그인 끊김(401·403·302)이 한 VU에서 5번 연달아 나오면 k6가 스스로 멈춥니다(`GUARD_CONSECUTIVE`, 0이면 끔). 원격 실행이면 `watchdog.sh`가 노드 수·플랫폼 pod 재시작 수를 10초마다 보고 늘면 원격 k6를 멈춥니다(`WATCHDOG=0`이면 끔).
+6. 끝나면 ALB 허용 대역을 되돌리고 EC2·보안 그룹·키 페어를 지운 뒤, 남은 `Purpose=stress-test` 자원이 없는지 확인합니다.
+
+주의:
+- 앱 쿠키(`__Host-gscode_browser`)는 **앱 주소마다** 따로입니다. fullstack 앱은 `FULLSTACK_COOKIE`에 그 주소의 쿠키를 넣습니다.
+- 측정 중 포털에서 다시 로그인하거나 탭 여러 개가 동시에 토큰을 재발급하면 로그인 세션이 끊겨 앱 쿠키도 무효가 됩니다. 그러면 auth가 요청마다 오류 화면(약 408KB)을 돌려줘 전송량이 크게 늘어납니다(2026-11-17 ST-08에서 30분에 26GB). 포털 토큰이 필요한 ST-06·07은 마지막에 돌립니다.
 
 ## 실행
 

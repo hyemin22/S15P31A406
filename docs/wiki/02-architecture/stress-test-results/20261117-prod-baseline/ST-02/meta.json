@@ -1,0 +1,67 @@
+{
+  "scenario": "ST-02",
+  "target": "prod",
+  "startedAt": "2026-11-17T05:16:05Z",
+  "title": "앱 첫 방문 몰림",
+  "model": "ramping-arrival-rate",
+  "unit": "visit/s",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 5
+    },
+    {
+      "label": "01-5visit/s",
+      "from": 10,
+      "to": 190,
+      "target": 5
+    },
+    {
+      "label": "ramp",
+      "from": 190,
+      "to": 200,
+      "target": 15
+    },
+    {
+      "label": "02-15visit/s",
+      "from": 200,
+      "to": 380,
+      "target": 15
+    },
+    {
+      "label": "ramp",
+      "from": 380,
+      "to": 390,
+      "target": 30
+    },
+    {
+      "label": "03-30visit/s",
+      "from": 390,
+      "to": 570,
+      "target": 30
+    },
+    {
+      "label": "ramp",
+      "from": 570,
+      "to": 580,
+      "target": 50
+    },
+    {
+      "label": "04-50visit/s",
+      "from": 580,
+      "to": 760,
+      "target": 50
+    }
+  ],
+  "totalSec": 760,
+  "host": "learning-guide.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "shell-asset",
+    "app-doc",
+    "app-asset"
+  ]
+}

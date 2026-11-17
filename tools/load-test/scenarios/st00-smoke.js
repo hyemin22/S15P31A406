@@ -32,7 +32,7 @@ export default function () {
     poll(APP_HOST, state, tags);
   }
   if (FULLSTACK_HOST) {
-    const headers = { Cookie: appCookieHeader(), Accept: 'application/json', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'same-origin' };
+    const headers = { Cookie: appCookieHeader(env('FULLSTACK_COOKIE') ? 'FULLSTACK_COOKIE' : 'APP_COOKIE'), Accept: 'application/json', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'same-origin' };
     for (const [name, path] of [['datalake', env('DATALAKE_PATH')], ['app-db', env('APPDB_PATH')]]) {
       if (!path) continue;
       const res = http.get(appUrl(FULLSTACK_HOST, path), { headers, tags: { ...tags, kind: name, name }, timeout: '75s' });

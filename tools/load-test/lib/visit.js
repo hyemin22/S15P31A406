@@ -5,7 +5,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import { parseHTML } from 'k6/html';
-import { appCookieHeader, appUrl, env, NAVIGATE_DOCUMENT, NAVIGATE_IFRAME, SUBRESOURCE } from './common.js';
+import { appCookieHeader, appUrl, env, guard, NAVIGATE_DOCUMENT, NAVIGATE_IFRAME, SUBRESOURCE } from './common.js';
 
 const EXTRA_PATHS = env('EXTRA_PATHS', '')
   .split(',')
@@ -36,6 +36,7 @@ function dest(path) {
 }
 
 function ok(res, kind, expected) {
+  guard(res);
   return check(res, { [`${kind} ${expected.join('/')}`]: (r) => expected.includes(r.status) }, { kind });
 }
 

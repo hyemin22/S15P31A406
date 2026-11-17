@@ -4,7 +4,7 @@
 // Athena 앱 한도(하루 약 500건) 안에 들도록 기본값을 150 VU, 7분(캐시 만료 1번)으로 둡니다(계획 8.7).
 import http from 'k6/http';
 import { check, sleep } from 'k6';
-import { appCookieHeader, appUrl, env, kindThresholds, numberEnv, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
+import { appCookieHeader, appUrl, env, guard, kindThresholds, numberEnv, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 
 const USERS = numberEnv('USERS', 150);
 const DURATION = numberEnv('DURATION_SEC', 420);
@@ -27,16 +27,18 @@ const API = { Accept: 'application/json', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-
 
 export default function () {
   const stage = stageAt(windows);
-  const headers = { Cookie: appCookieHeader(), ...API };
+  const headers = { Cookie: appCookieHeader(env('FULLSTACK_COOKIE') ? 'FULLSTACK_COOKIE' : 'APP_COOKIE'), ...API };
   // 사용자마다 시작 시각을 흩어 첫 요청이 한순간에 몰리지 않게 합니다.
   if (__ITER === 0) sleep(Math.random() * THINK);
   if (DATALAKE_PATH) {
     // DataLake는 결과를 최대 1분 기다리므로 제한 시간을 그보다 길게 둡니다.
     const res = http.get(appUrl(HOST, DATALAKE_PATH), { headers, tags: { stage, kind: 'datalake', name: 'datalake query' }, timeout: '75s' });
+    guard(res);
     check(res, { 'datalake 200': (r) => r.status === 200 }, { kind: 'datalake' });
   }
   if (APPDB_PATH) {
     const res = http.get(appUrl(HOST, APPDB_PATH), { headers, tags: { stage, kind: 'app-db', name: 'app db query' }, timeout: '30s' });
+    guard(res);
     check(res, { 'app-db 200': (r) => r.status === 200 }, { kind: 'app-db' });
   }
   sleep(THINK);

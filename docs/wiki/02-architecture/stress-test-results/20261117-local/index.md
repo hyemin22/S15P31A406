@@ -1,7 +1,7 @@
 # 로컬 보정 측정 2026-11-17
 
 - 환경: 로컬 E2E: 노트북(Intel Core Ultra 7 155H, 16코어·22스레드, 32GB), Docker Desktop Kubernetes의 Envoy Gateway·정적 게이트웨이, auth는 bootRun(local 프로필, HTTPS), k6도 같은 PC
-- 측정: `20261117-local` · 생성 2026-11-17T04:53:54.907Z
+- 측정: `20261117-local` · 생성 2026-11-17T07:36:27.583Z
 
 계획 8.1의 0단계(준비)입니다. 스크립트가 맞게 도는지 확인하고(ST-00), 가장 불확실했던 <b>auth 판정 1건의 CPU 비용</b>을 쟀습니다(ST-01). 로컬은 k6·Envoy·auth가 한 PC의 CPU를 나눠 쓰므로 처리량 한계가 아니라 <b>요청 1건당 CPU 시간</b>만 운영 예측 보정에 씁니다.
 

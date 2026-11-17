@@ -4,7 +4,7 @@
 // ST-09(auth 과부하 연쇄)는 HOLD_LAST_SEC로 마지막 단계를 길게 유지해 같은 스크립트로 돌립니다.
 import http from 'k6/http';
 import { check } from 'k6';
-import { appCookieHeader, appUrl, env, listEnv, numberEnv, plan, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
+import { appCookieHeader, appUrl, env, guard, listEnv, numberEnv, plan, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 
 const RATES = listEnv('RATES', [50, 100, 200, 300, 400, 600, 800]);
 const HOLD = numberEnv('HOLD_SEC', 180);
@@ -48,6 +48,7 @@ export default function () {
     tags: { stage, kind: 'auth-check', name: 'OPTIONS /' },
     timeout: '10s',
   });
+  guard(res);
   check(res, { '405 (auth 통과)': (r) => r.status === 405 }, { stage });
 }
 

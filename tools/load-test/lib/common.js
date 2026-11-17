@@ -29,8 +29,9 @@ export function appUrl(host, path) {
   return `https://${host}${path}`;
 }
 
-export function appCookieHeader() {
-  return `__Host-gscode_browser=${required('APP_COOKIE')}`;
+// __Host- 쿠키는 앱 주소마다 따로 있어서, fullstack 앱은 FULLSTACK_COOKIE를 씁니다.
+export function appCookieHeader(name = 'APP_COOKIE') {
+  return `__Host-gscode_browser=${required(name)}`;
 }
 
 export function portalHeaders() {
@@ -114,4 +115,22 @@ export function summaryWriter(scenarioId, meta) {
 export function tlsOptions() {
   // 로컬(mkcert)만 인증서 검증을 끕니다. 운영 측정에서는 켜 둡니다.
   return env('INSECURE_TLS', '0') === '1' ? { insecureSkipTLSVerify: true } : {};
+}
+
+// 운영 측정 안전장치(계획 8.6 즉시 중단 조건). 5xx·연결 실패(상태 0)나 로그인이 끊긴 응답(401·403·302)이
+// 이 VU에서 GUARD_CONSECUTIVE번 연달아 나오면 시험 전체를 멈춥니다. 로그인이 끊기면 auth가 요청마다 오류 화면(약 408KB)을
+// 돌려줘 전송량만 늘고 측정은 무의미해지므로 함께 멈춥니다(2026-11-17 운영 ST-08에서 26GB 전송).
+// auth 과부하는 모든 VU에 503·시간 초과로 동시에 나타나므로, 헬스체크 3회 실패(약 90초)로 장애 알림이 나가기 전에 부하를 거둡니다.
+// 한계를 넘기는 것이 목적인 ST-09는 GUARD_CONSECUTIVE=0으로 끕니다.
+const GUARD_LIMIT = Number(__ENV.GUARD_CONSECUTIVE === undefined || __ENV.GUARD_CONSECUTIVE === '' ? 5 : __ENV.GUARD_CONSECUTIVE);
+let guardStreak = 0;
+export function guard(res) {
+  if (!GUARD_LIMIT) return;
+  if (res.status === 0 || res.status >= 500 || res.status === 401 || res.status === 403 || res.status === 302) {
+    guardStreak++;
+    if (guardStreak >= GUARD_LIMIT) {
+      console.error(`안전장치: 5xx·연결 실패·로그인 끊김이 ${guardStreak}번 연달아 나와 시험을 멈춥니다(마지막 상태 ${res.status}).`);
+      exec.test.abort('guard: consecutive 5xx/connection/auth failures');
+    }
+  } else guardStreak = 0;
 }

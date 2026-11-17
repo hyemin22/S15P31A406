@@ -2,7 +2,7 @@
 // 액세스 토큰은 5분이면 만료되므로 한 번 실행을 4분 이내로 나눕니다(계획 8.2).
 import http from 'k6/http';
 import { check } from 'k6';
-import { env, portalHeaders, required } from './common.js';
+import { env, guard, portalHeaders, required } from './common.js';
 
 export const STORE_KINDS = ['store-list', 'thumbnail'];
 
@@ -21,6 +21,7 @@ export function openAppStore(tags) {
     timeout: '30s',
     responseType: 'text',
   });
+  guard(list);
   check(list, { 'store-list 200': (r) => r.status === 200 }, { kind: 'store-list' });
   let urls = [];
   try {
@@ -32,7 +33,7 @@ export function openAppStore(tags) {
     const responses = http.batch(
       urls.map((u) => ['GET', absolute(origin, u), null, { headers: { Authorization: headers.Authorization }, tags: { ...tags, kind: 'thumbnail', name: 'GET thumbnail' }, timeout: '30s', responseType: 'none' }]),
     );
-    responses.forEach((r) => check(r, { 'thumbnail 200': (x) => x.status === 200 }, { kind: 'thumbnail' }));
+    responses.forEach((r) => guard(r) || check(r, { 'thumbnail 200': (x) => x.status === 200 }, { kind: 'thumbnail' }));
   }
   return urls.length;
 }
@@ -46,5 +47,6 @@ export function unreadNotifications(tags) {
     timeout: '30s',
     responseType: 'none',
   });
+  guard(res);
   check(res, { 'notifications 200': (r) => r.status === 200 }, { kind: 'notifications' });
 }

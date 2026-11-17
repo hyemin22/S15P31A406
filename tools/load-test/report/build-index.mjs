@@ -122,6 +122,7 @@ th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: ri
 th { color: var(--fg-2); font-weight: 600; background: var(--bg); position: sticky; top: 0 }
 td:first-child, th:first-child, td.l, th.l { text-align: left }
 tr:last-child td { border-bottom: 0 }
+#prediction th, #prediction td { white-space: normal; min-width: 7em }
 td.bad { color: var(--critical); font-weight: 600 } td.ok { color: var(--good) }
 .scenario { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; gap: 14px; min-width: 0 }
 .scenario .table-wrap { border-radius: 4px }
