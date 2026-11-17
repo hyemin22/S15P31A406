@@ -5,7 +5,7 @@ import { env, kindThresholds, numberEnv, SUMMARY_TREND_STATS, summaryWriter, tls
 import { unreadNotifications } from '../lib/portal.js';
 
 const USERS = numberEnv('USERS', 3000);
-const DURATION = numberEnv('DURATION_SEC', 220);
+const DURATION = numberEnv('DURATION_SEC', 210);
 const RAMP = numberEnv('RAMP_SEC', 30);
 const PERIOD = numberEnv('PERIOD_SEC', 30);
 if (RAMP + DURATION > 240) throw new Error('포털 토큰이 5분이면 만료되므로 RAMP_SEC + DURATION_SEC는 240 이하로 둡니다.');

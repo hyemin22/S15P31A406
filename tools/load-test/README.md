@@ -71,7 +71,7 @@ RATE=17 DURATION_SEC=60 RESULT_SUFFIX=fast bash tools/load-test/run.sh st06
 | `USERS` | ST-03(단계별 VU), ST-04·05·07·08 | 300,1000,2000,3000,5000 / 300 / 150 / 3000 / 300 |
 | `HOLD_SEC`, `RAMP_SEC` | 단계 유지·증가 시간 | 시나리오마다 다름 |
 | `HOLD_LAST_SEC` | ST-09 마지막 단계 추가 유지 | 120 |
-| `DURATION_SEC` | ST-05·06·07·08 실행 시간 | 420 / 230 / 220 / 1800 |
+| `DURATION_SEC` | ST-05·06·07·08 실행 시간 | 420 / 230 / 210 / 1800 |
 | `RATE` | ST-06 초당 앱 스토어 열기 | 1.7 |
 | `PRE_VUS`, `MAX_VUS` | 도착률 실행기의 VU 수 | 시나리오마다 다름 |
 
