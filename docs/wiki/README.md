@@ -20,6 +20,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 가드레일 저장소·사용자 프로젝트 구조, 정책과 검사
 - [스킬 검증 설계](02-architecture/skill-evaluation.md): 트리거·동작·필수 실패 검증 방법, 합격 기준, 실행 규모와 진행 순서
 - [벤치마크 기반 스킬·도구 개발 설계](02-architecture/benchmark-driven-skill-design.md): 업무 성과 중심의 설계 전환 제안, 과제·채점·비교 실험·채택 절차, 기존 실행기에서 시작하는 첫 단계 구조
+- [서버 스트레스 테스트 계획과 병목 예측](02-architecture/stress-test-plan.md): 직원 3,120명(DART) 기준 병목 예측, 수용 규모 추정, 목표 3,000·챌린지 5,000 용량 설계, 테스트 시나리오(ST-00~09)와 예산
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 
