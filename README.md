@@ -90,7 +90,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | 문서 | 내용 |
 | --- | --- |
 | [Wiki 홈](docs/wiki/README.md) | 전체 문서 목차 |
-| [포팅 매뉴얼](porting-manual.md) | 설치·실행·운영 이관 절차 |
+| [포팅 매뉴얼](exec/porting-manual.md) | 설치·실행·운영 이관 절차 |
 | [프로젝트 개요](docs/wiki/01-project/overview.md) | 배경, 목표, 벤치마킹 |
 | [요구사항](docs/wiki/01-project/requirements.md) | GSC 요구명세서, 기능 정의 |
 | [시스템 아키텍처](docs/wiki/02-architecture/system-architecture.md) | 인프라 구성, 배포 흐름 |
