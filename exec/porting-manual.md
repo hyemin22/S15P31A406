@@ -48,16 +48,16 @@
 
 | 경로 | 역할 |
 | --- | --- |
-| [`auth/`](../../../auth/README.md) | Entra OIDC 로그인, 플랫폼 JWT 발급, Redis 인증 세션 |
-| [`deployment/backend/`](../../../deployment/backend/README.md) | 프로젝트·배포·공개 심사·GitLab/Jenkins 연동, `/mcp` |
+| [`auth/`](../auth/README.md) | Entra OIDC 로그인, 플랫폼 JWT 발급, Redis 인증 세션 |
+| [`deployment/backend/`](../deployment/backend/README.md) | 프로젝트·배포·공개 심사·GitLab/Jenkins 연동, `/mcp` |
 | `deployment/frontend/` | 배포 포털과 사용자 앱의 플랫폼 머리말 |
-| [`ops/backend/`](../../../ops/backend/README.md), `ops/frontend/` | 운영 관리 API와 관리자 화면 |
+| [`ops/backend/`](../ops/backend/README.md), `ops/frontend/` | 운영 관리 API와 관리자 화면 |
 | `common/` | JWT 검증, 규칙 저장, 알림 웹훅, 공통 DB 스키마 |
 | `rag/` | 정책 검색·기획서 보안 검토 라이브러리. 배포 백엔드에 포함되며 독립 서버로 실행하지 않음 |
-| [`development-guardrail/`](../../../development-guardrail/README.md) | GSCode 플러그인, 정책, 표준 템플릿, 로컬 검사 |
+| [`development-guardrail/`](../development-guardrail/README.md) | GSCode 플러그인, 정책, 표준 템플릿, 로컬 검사 |
 | `infra/` | Terraform, Ansible, Jenkins, Kubernetes, Helm |
-| [`compose.yml`](../../../compose.yml), [`.env.example`](../../../.env.example) | 플랫폼 로컬 통합 인프라와 설정 항목 |
-| [`tools/start-launcher/`](../../../tools/start-launcher/README.md) | 사용자 PC용 시작 도우미. 플랫폼 개발 서버 기동과 별도 |
+| [`compose.yml`](../compose.yml), [`.env.example`](../.env.example) | 플랫폼 로컬 통합 인프라와 설정 항목 |
+| [`tools/start-launcher/`](../tools/start-launcher/README.md) | 사용자 PC용 시작 도우미. 플랫폼 개발 서버 기동과 별도 |
 
 백엔드 Gradle 모듈 이름은 디렉터리와 다릅니다. 예를 들어 `deployment/backend`는 `:deployment`, `ops/backend`는 `:ops`입니다. Gradle 명령은 저장소 루트에서 실행합니다.
 
@@ -76,19 +76,19 @@
 
 | 구분 | 기준 | 확인한 소스 |
 | --- | --- | --- |
-| JDK | 21 | [`build.gradle.kts`](../../../build.gradle.kts), 백엔드 Dockerfile |
+| JDK | 21 | [`build.gradle.kts`](../build.gradle.kts), 백엔드 Dockerfile |
 | Kotlin / Spring Boot | 2.3.21 / 4.1.2 | `build.gradle.kts` |
-| Gradle | 9.8.1, Wrapper 사용 | [`gradle-wrapper.properties`](../../../gradle/wrapper/gradle-wrapper.properties) |
-| Node.js / npm | 팀 기준 Node 24 LTS, 24.12.0 이상 / npm 11.x | 프론트 `package.json`, [개발 환경](../03-conventions/dev-environment.md) |
+| Gradle | 9.8.1, Wrapper 사용 | [`gradle-wrapper.properties`](../gradle/wrapper/gradle-wrapper.properties) |
+| Node.js / npm | 팀 기준 Node 24 LTS, 24.12.0 이상 / npm 11.x | 프론트 `package.json`, [개발 환경](../docs/wiki/03-conventions/dev-environment.md) |
 | Vue / Vue Router / Pinia | 3.5.44 / 5.4.0 / 4.1.0 | 두 프론트의 `package-lock.json` |
 | TypeScript / Vite / Vitest | 6.0.3 / 8.3.4 / 4.1.11 | 두 프론트의 `package-lock.json` |
 | 로컬 PostgreSQL | 16, 이미지 `pgvector/pgvector:0.8.1-pg16` | `compose.yml` |
 | Redis / SeaweedFS | `redis:7.4-alpine` / `chrislusf/seaweedfs:4.48` | `compose.yml` |
-| Jenkins | `jenkins/jenkins:2.580.1-lts-jdk21` | [`infra/jenkins/Dockerfile`](../../../infra/jenkins/Dockerfile) |
+| Jenkins | `jenkins/jenkins:2.580.1-lts-jdk21` | [`infra/jenkins/Dockerfile`](../infra/jenkins/Dockerfile) |
 | 프론트 실행 이미지 | `nginxinc/nginx-unprivileged:1.30-alpine` | 두 프론트의 Dockerfile |
-| 로컬 Helm 차트 | Harbor 1.19.4 / Envoy Gateway 1.9.2 / Argo CD 10.10.5 | [`local/bootstrap.sh`](../../../infra/k8s/local/bootstrap.sh). 애플리케이션 버전과 구분 |
-| 운영 IaC | Terraform ≥ 1.10, AWS Provider `~> 6.0` | [`versions.tf`](../../../infra/terraform/platform/versions.tf) |
-| 운영 EKS | Kubernetes 기본값 1.36, AWS 리전 기본값 `us-east-2` | [`variables.tf`](../../../infra/terraform/platform/variables.tf). 실제 클러스터 상태 미조회 |
+| 로컬 Helm 차트 | Harbor 1.19.4 / Envoy Gateway 1.9.2 / Argo CD 10.10.5 | [`local/bootstrap.sh`](../infra/k8s/local/bootstrap.sh). 애플리케이션 버전과 구분 |
+| 운영 IaC | Terraform ≥ 1.10, AWS Provider `~> 6.0` | [`versions.tf`](../infra/terraform/platform/versions.tf) |
+| 운영 EKS | Kubernetes 기본값 1.36, AWS 리전 기본값 `us-east-2` | [`variables.tf`](../infra/terraform/platform/variables.tf). 실제 클러스터 상태 미조회 |
 
 추가 도구는 Git, Docker Desktop, Docker Compose v2, mkcert, OpenSSL, kubectl, Helm입니다. Compose의 `include`를 지원하는 버전이 필요합니다. 로컬 Kubernetes까지 실행할 경우 기존 통합 실행 문서는 Docker Desktop 메모리 8GB 이상을 기준으로 안내합니다.
 
@@ -123,7 +123,7 @@ git rev-parse HEAD
 
 ### 4.2 루트 `.env`
 
-새 환경에서 [`.env.example`](../../../.env.example)을 `.env`로 복사합니다. 기존 `.env`가 있으면 덮어쓰지 않고 예제와 차이를 확인합니다.
+새 환경에서 [`.env.example`](../.env.example)을 `.env`로 복사합니다. 기존 `.env`가 있으면 덮어쓰지 않고 예제와 차이를 확인합니다.
 
 ```powershell
 Copy-Item -LiteralPath .env.example -Destination .env
@@ -183,7 +183,7 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .local-certs/j
 openssl pkey -in .local-certs/jwt-private.pem -pubout -out .local-certs/jwt-public.pem
 ```
 
-`localhost.pem`은 인증 서버의 local 프로필과 임시 로그인 도구가, `gscode-localhost.pem`은 포털·운영 관리 프론트와 로컬 Gateway가 사용합니다. 브라우저와 실행 JDK가 mkcert CA를 신뢰하는지도 확인합니다. 인증서 파일은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
+`localhost.pem`은 인증 서버의 local 프로필과 임시 로그인 도구가, `gscode-localhost.pem`은 포털·운영 관리 프론트와 로컬 Gateway가 사용합니다. 브라우저와 실행 JDK가 mkcert CA를 신뢰하는지도 확인합니다. 인증서 파일은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md)를 따릅니다.
 
 Entra 앱의 Web Redirect URI는 다음 값과 일치해야 합니다.
 
@@ -204,10 +204,10 @@ docker compose ps
 
 PostgreSQL은 **새 데이터 볼륨을 처음 초기화할 때만** 다음 순서로 SQL을 적용합니다.
 
-1. [`common/db/schema.sql`](../../../common/db/schema.sql): 인증·배포·운영의 공통 스키마와 `vector` 확장.
-2. [`deployment/backend/db/local-seed.sql`](../../../deployment/backend/db/local-seed.sql): 로컬 확인용 데이터.
+1. [`common/db/schema.sql`](../common/db/schema.sql): 인증·배포·운영의 공통 스키마와 `vector` 확장.
+2. [`deployment/backend/db/local-seed.sql`](../deployment/backend/db/local-seed.sql): 로컬 확인용 데이터.
 
-기존 DB가 있는 환경에는 초기화 SQL이 다시 실행되지 않습니다. 기존 DB를 유지할 때는 [DB 변경 이력](../02-architecture/db-changes/README.md)의 적용 상태·선행 조건을 확인해 필요한 `up` SQL을 적용합니다. 애플리케이션은 DDL을 자동 실행하지 않고, 배포·운영 백엔드는 Hibernate `validate`로 스키마를 검사합니다.
+기존 DB가 있는 환경에는 초기화 SQL이 다시 실행되지 않습니다. 기존 DB를 유지할 때는 [DB 변경 이력](../docs/wiki/02-architecture/db-changes/README.md)의 적용 상태·선행 조건을 확인해 필요한 `up` SQL을 적용합니다. 애플리케이션은 DDL을 자동 실행하지 않고, 배포·운영 백엔드는 Hibernate `validate`로 스키마를 검사합니다.
 
 ```powershell
 docker compose exec -T postgres pg_isready -U gscode -d gscode
@@ -217,7 +217,7 @@ docker compose exec -T postgres psql -U gscode -d gscode -c "SELECT to_regclass(
 
 기대 결과는 DB 연결 성공, `vector` 확장 한 행, 세 테이블 이름이 모두 조회되는 것입니다. 일반 `postgres:16` 이미지로 바꾸면 `vector` 확장 초기화가 실패할 수 있으므로 현재 Compose의 pgvector 이미지를 사용합니다.
 
-Jenkins가 뜨면 `gscode-platform` 계정으로 로그인해 **사용자 메뉴 → Security → API Token → Add new Token**에서 토큰을 발급하고 `.env`의 `JENKINS_API_TOKEN`에 저장합니다. 웹훅 토큰은 `JENKINS_WEBHOOK_TOKEN=${PLATFORM_WEBHOOK_TOKEN}` 관계를 유지합니다. 상세는 [Jenkins 연결 절차](../../../infra/jenkins/README.md#배포-플랫폼-연결)를 참고합니다.
+Jenkins가 뜨면 `gscode-platform` 계정으로 로그인해 **사용자 메뉴 → Security → API Token → Add new Token**에서 토큰을 발급하고 `.env`의 `JENKINS_API_TOKEN`에 저장합니다. 웹훅 토큰은 `JENKINS_WEBHOOK_TOKEN=${PLATFORM_WEBHOOK_TOKEN}` 관계를 유지합니다. 상세는 [Jenkins 연결 절차](../infra/jenkins/README.md#배포-플랫폼-연결)를 참고합니다.
 
 ## 6. 로컬 Gateway와 앱 배포 환경
 
@@ -250,7 +250,7 @@ bash infra/k8s/local/check-harbor.sh
 
 bootstrap은 Harbor, Envoy Gateway, Argo CD를 설치하고 로컬 인증서·CA, Harbor 로봇 계정과 Argo CD 연결 값을 준비합니다. 플랫폼 공용 매니페스트는 Argo CD가 원격 플랫폼 저장소에서 읽습니다. 로컬 파일만 수정한 상태로 원격 내용까지 바뀌지는 않습니다.
 
-[`infra/k8s/local/kustomization.yaml`](../../../infra/k8s/local/kustomization.yaml)에는 중앙 인증용 `auth-oidc-route.yaml`과 MCP 브라우저 동의용 `auth-mcp-route.yaml`이 포함되어 있습니다. Gateway가 준비되고 인증 서버를 실행한 뒤 중앙 인증 주소로 접근되는지 확인합니다.
+[`infra/k8s/local/kustomization.yaml`](../infra/k8s/local/kustomization.yaml)에는 중앙 인증용 `auth-oidc-route.yaml`과 MCP 브라우저 동의용 `auth-mcp-route.yaml`이 포함되어 있습니다. Gateway가 준비되고 인증 서버를 실행한 뒤 중앙 인증 주소로 접근되는지 확인합니다.
 
 실제 사용자 앱 빌드·배포까지 확인하려면 `.env.example`의 **Jenkins 파이프라인** 묶음 주석을 풀고 다음 설정을 맞춥니다.
 
@@ -265,7 +265,7 @@ bootstrap은 Harbor, Envoy Gateway, Argo CD를 설치하고 로컬 인증서·CA
 docker compose up -d --build --wait jenkins
 ```
 
-전체 절차와 로컬 클러스터 문제 해결은 [로컬 통합 실행 3-1절](../03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)을 참고합니다.
+전체 절차와 로컬 클러스터 문제 해결은 [로컬 통합 실행 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)을 참고합니다.
 
 ## 7. 백엔드와 프론트엔드 실행
 
@@ -371,7 +371,7 @@ MCP_PORTAL_URL=https://gscode.localhost:5173
 
 ### 8.2 앱 전용 DB와 RAG
 
-앱 전용 DB를 사용할 경우 루트 예제의 `APP_DB_*` 설정과 [로컬 앱 DB 준비 절차](../03-conventions/local-e2e.md#앱-전용-db-s15p31a406-343)를 따라 `infra/k8s/local/app-db-setup.sh`를 실행합니다. 로컬은 `APP_DB_AUTH=password`, 운영은 RDS IAM 인증을 사용합니다. 회사 공용 데이터 대신 가상 샘플데이터를 사용합니다.
+앱 전용 DB를 사용할 경우 루트 예제의 `APP_DB_*` 설정과 [로컬 앱 DB 준비 절차](../docs/wiki/03-conventions/local-e2e.md#앱-전용-db-s15p31a406-343)를 따라 `infra/k8s/local/app-db-setup.sh`를 실행합니다. 로컬은 `APP_DB_AUTH=password`, 운영은 RDS IAM 인증을 사용합니다. 회사 공용 데이터 대신 가상 샘플데이터를 사용합니다.
 
 RAG를 로컬에서 켤 경우 다음 태스크로 모델을 준비합니다.
 
@@ -456,7 +456,7 @@ ADMIN·REVIEWER 등 확인용 권한은 승인된 계정으로 준비합니다. 
 
 1. 인증 서버와 포털을 먼저 기동하고, 최초 관리자가 될 계정으로 한 번 로그인해 회원을 생성합니다.
 2. 로그인한 브라우저의 `/api/v1/users/me` 응답에서 본인의 `data.memberId`를 확인합니다. 회원 ID·개인정보·액세스 토큰을 공유 문서에 기록하지 않습니다.
-3. 대상 DB와 회원 ID를 확인하고 psql에 접속합니다. 로컬은 아래 명령, 운영은 [운영 RDS 연결 절차](../../../infra/terraform/README.md#임시-psql-파드로-조회하기)를 사용합니다. 운영 변경은 사람의 확인 후 쓰기 가능한 세션으로 진행합니다. 원본 조회 명령의 `PGOPTIONS`는 읽기 전용이므로 변경 작업에 그대로 사용하지 않습니다.
+3. 대상 DB와 회원 ID를 확인하고 psql에 접속합니다. 로컬은 아래 명령, 운영은 [운영 RDS 연결 절차](../infra/terraform/README.md#임시-psql-파드로-조회하기)를 사용합니다. 운영 변경은 사람의 확인 후 쓰기 가능한 세션으로 진행합니다. 원본 조회 명령의 `PGOPTIONS`는 읽기 전용이므로 변경 작업에 그대로 사용하지 않습니다.
 
 ```powershell
 docker compose exec postgres psql -U gscode -d gscode -v ON_ERROR_STOP=1
@@ -529,19 +529,19 @@ COMMIT;
           → 포털·운영 관리·인증 서버 / 사용자 앱·정적 게이트웨이
 ```
 
-Jenkins는 사용자 앱 검사·빌드·산출물 업로드를 담당하고, 클러스터 반영은 Argo CD가 담당합니다. 플랫폼 자체 CI 설정은 [`.gitlab-ci.yml`](../../../.gitlab-ci.yml)에 있습니다. 운영 변경은 MR·승인 절차를 따르며 `master` 직접 push나 force push를 하지 않습니다.
+Jenkins는 사용자 앱 검사·빌드·산출물 업로드를 담당하고, 클러스터 반영은 Argo CD가 담당합니다. 플랫폼 자체 CI 설정은 [`.gitlab-ci.yml`](../.gitlab-ci.yml)에 있습니다. 운영 변경은 MR·승인 절차를 따르며 `master` 직접 push나 force push를 하지 않습니다.
 
 ### 11.2 대상 환경 준비 순서
 
-공유 인프라 변경은 저장소 규칙에 따라 사람이 확인한 뒤 수행합니다. **이 문서는 실행 절차를 정리한 초안이며 운영 변경을 수행한 기록이 아닙니다.** 세부 명령은 [AWS 인프라 구축 매뉴얼](../03-conventions/aws-infra-setup.md)과 아래 원본을 함께 확인합니다.
+공유 인프라 변경은 저장소 규칙에 따라 사람이 확인한 뒤 수행합니다. **이 문서는 실행 절차를 정리한 초안이며 운영 변경을 수행한 기록이 아닙니다.** 세부 명령은 [AWS 인프라 구축 매뉴얼](../docs/wiki/03-conventions/aws-infra-setup.md)과 아래 원본을 함께 확인합니다.
 
 | 순서 | 작업 | 원본·완료 조건 |
 | --- | --- | --- |
 | 1 | 대상 계정·도메인·네트워크·외부 연동 확정 | AWS 권한, Entra Redirect URI, GitLab 저장소·Runner, Jenkins 서버, DNS 권한 확보 |
-| 2 | Terraform state 저장소와 플랫폼 자원 준비 | [`infra/terraform/`](../../../infra/terraform/README.md). `backend.hcl`·`terraform.tfvars` 설정 후 plan 검토. VPC·EKS·ECR·RDS·S3·IAM·DNS·ACM |
-| 3 | Jenkins·CI·이미지 준비 | [`infra/ansible/`](../../../infra/ansible/README.md), [`infra/jenkins/`](../../../infra/jenkins/README.md), `.gitlab-ci.yml`. 대상 ECR·S3 권한과 필요한 플랫폼 이미지 태그 준비 |
+| 2 | Terraform state 저장소와 플랫폼 자원 준비 | [`infra/terraform/`](../infra/terraform/README.md). `backend.hcl`·`terraform.tfvars` 설정 후 plan 검토. VPC·EKS·ECR·RDS·S3·IAM·DNS·ACM |
+| 3 | Jenkins·CI·이미지 준비 | [`infra/ansible/`](../infra/ansible/README.md), [`infra/jenkins/`](../infra/jenkins/README.md), `.gitlab-ci.yml`. 대상 ECR·S3 권한과 필요한 플랫폼 이미지 태그 준비 |
 | 4 | 기본 SSM과 최초 기동 값 준비 | DB·JWT·Redis·사용할 Entra, GitLab/Jenkins 값을 등록. **서비스 JWT는 아직 발급하지 않음**. 11.5절에 따라 앱을 0대로 두고 미준비 선택 Secret 참조를 끈 값 준비 |
-| 5 | EKS 컨트롤러·Gateway·Argo CD·External Secrets 구성 | [`infra/k8s/`](../../../infra/k8s/README.md), `infra/k8s/eks/bootstrap.sh`. 먼저 `--yes` 없이 대상 확인. 앱·수집기 Application도 등록하는 일괄 스크립트이므로 최초 기동 값을 먼저 준비 |
+| 5 | EKS 컨트롤러·Gateway·Argo CD·External Secrets 구성 | [`infra/k8s/`](../infra/k8s/README.md), `infra/k8s/eks/bootstrap.sh`. 먼저 `--yes` 없이 대상 확인. 앱·수집기 Application도 등록하는 일괄 스크립트이므로 최초 기동 값을 먼저 준비 |
 | 6 | 운영 DB 초기화 또는 기존 DB 복원 | **11.6절**. 빈 DB는 마스터로 `vector` 준비 → `db-init.sh`로 스키마·`prod-seed.sql` 적용. 기존 DB는 복원·변경 이력에 따라 분기 |
 | 7 | 인증·포털 기동, DNS·TLS, 첫 관리자 준비 | Argo CD 연결 토큰 준비. 11.5절에서 인증·포털을 1대로 바꾸고, 로그인 후 **10.3절**에서 최초 ADMIN 지정. 인증·포털의 HTTP·SSO 확인 |
 | 8 | 서비스 JWT 발급·SSM 등록 | **11.7절**. 기동한 인증 서버의 ADMIN JWT로 발급. 같은 토큰을 검증자·사용자에 등록한 뒤 해당 Secret 참조를 켬 |
@@ -549,7 +549,7 @@ Jenkins는 사용자 앱 검사·빌드·산출물 업로드를 담당하고, �
 | 10 | 기능별 준비·규칙·템플릿 발행 | 앱 DB 제공 계정·샘플·RAG·알림은 준비한 범위에서 활성화. `upload-rules`·`sync-templates`와 템플릿 등록 정보 확인 |
 | 11 | 인프라·기능 인수 검증과 전환 | Secret 동기화, Argo CD `Synced / Healthy`, 로그인·권한·확인용 배포·공개 승인·복원 결과를 **10.4절**에 기록 |
 
-운영 DB의 `vector` 확장처럼 관리자 권한이 필요한 준비와 일반 앱 계정의 스키마 적용을 구분합니다. 마이그레이션 순서와 적용 이력은 [DB 변경 이력](../02-architecture/db-changes/README.md)을 따릅니다.
+운영 DB의 `vector` 확장처럼 관리자 권한이 필요한 준비와 일반 앱 계정의 스키마 적용을 구분합니다. 마이그레이션 순서와 적용 이력은 [DB 변경 이력](../docs/wiki/02-architecture/db-changes/README.md)을 따릅니다.
 
 도메인을 변경할 경우 Terraform의 도메인뿐 아니라 Helm의 `global.hosts`·JWT issuer·허용 출처, Entra 콜백, 프론트 빌드 인자, Gateway와 배포 정의 저장소도 함께 점검합니다. 리전·계정·버킷·IAM 역할도 대상 값으로 맞춥니다. 기존 환경의 Terraform state를 새 계정에 그대로 적용하지 않습니다.
 
@@ -676,7 +676,7 @@ DB 작업 전에 대상 AWS 계정, EKS 컨텍스트, RDS와 DB 이름을 확인
 | 기존 DB 복원본 | 백업의 역할·소유권·확장·스키마 버전을 확인해 복원 → 인계 커밋에 필요한 미적용 변경만 적용 |
 | 이미 운영 중인 DB | 백업과 적용 이력 확인 → 필요한 버전의 `up` SQL을 적용. 공통 스키마 전체 재실행으로 대신하지 않음 |
 
-신규 RDS에서는 **마스터 계정의 대상 `gscode` DB 세션**에서 다음을 먼저 확인·실행합니다. 앱 계정은 `vector` 확장을 만들 권한이 없을 수 있습니다. 운영 적용 사례와 권한 조건은 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md#up)에 있습니다.
+신규 RDS에서는 **마스터 계정의 대상 `gscode` DB 세션**에서 다음을 먼저 확인·실행합니다. 앱 계정은 `vector` 확장을 만들 권한이 없을 수 있습니다. 운영 적용 사례와 권한 조건은 [DB 변경 0023](../docs/wiki/02-architecture/db-changes/0023-2026-11-03-governance-rag.md#up)에 있습니다.
 
 ```sql
 SELECT current_database(), current_user;
@@ -693,7 +693,7 @@ bash infra/k8s/eks/db-init.sh --context <운영 EKS 컨텍스트> --seed deploym
 bash infra/k8s/eks/db-init.sh --context <운영 EKS 컨텍스트> --seed deployment/backend/db/prod-seed.sql --yes
 ```
 
-이 스크립트는 클러스터 안 임시 Job을 사용하므로 EKS 노드·접속 권한·SSM의 DB 비밀번호가 먼저 필요합니다. `gscode_app`을 준비하고, `app` 테이블이 없을 때만 [`common/db/schema.sql`](../../../common/db/schema.sql)을 앱 계정 소유로 적용한 뒤 [`prod-seed.sql`](../../../deployment/backend/db/prod-seed.sql)을 실행합니다.
+이 스크립트는 클러스터 안 임시 Job을 사용하므로 EKS 노드·접속 권한·SSM의 DB 비밀번호가 먼저 필요합니다. `gscode_app`을 준비하고, `app` 테이블이 없을 때만 [`common/db/schema.sql`](../common/db/schema.sql)을 앱 계정 소유로 적용한 뒤 [`prod-seed.sql`](../deployment/backend/db/prod-seed.sql)을 실행합니다.
 
 운영 시드는 표준 템플릿과 앱 전용 DB 데이터 소스를 등록하며, 신규 로그인 회원이나 ADMIN을 만들지 않습니다. 같은 이름의 항목은 중복 삽입하지 않지만 기존 템플릿의 URL을 새 주소로 갱신하지도 않습니다. 대상 GitLab이 달라졌다면 원본 파일의 저장소 주소를 검토하고, 기존 행의 수정은 별도 확인 후 진행합니다. **`local-seed.sql`을 운영에 적용하지 않습니다.**
 
@@ -708,7 +708,7 @@ SELECT count(*) FROM data_source
 WHERE target = 'SHARED_RDBMS' AND key IS NULL;
 ```
 
-기대 결과는 네 테이블 이름, `vector` 확장, 템플릿 두 종류와 해당 데이터 소스입니다. 스크립트는 스키마 버전 관리 도구가 아니므로 기존 DB의 `app` 테이블이 있다는 사실만으로 최신 버전이라고 판단하지 않습니다. [DB 변경 이력](../02-architecture/db-changes/README.md)의 필요한 `up` SQL은 같은 스크립트의 `--seed <검토한 SQL 파일>`로 별도 적용합니다. 빈 DB에 최신 공통 스키마를 적용한 경우에는 과거 `up` SQL을 일괄 재실행하지 않습니다.
+기대 결과는 네 테이블 이름, `vector` 확장, 템플릿 두 종류와 해당 데이터 소스입니다. 스크립트는 스키마 버전 관리 도구가 아니므로 기존 DB의 `app` 테이블이 있다는 사실만으로 최신 버전이라고 판단하지 않습니다. [DB 변경 이력](../docs/wiki/02-architecture/db-changes/README.md)의 필요한 `up` SQL은 같은 스크립트의 `--seed <검토한 SQL 파일>`로 별도 적용합니다. 빈 DB에 최신 공통 스키마를 적용한 경우에는 과거 `up` SQL을 일괄 재실행하지 않습니다.
 
 ### 11.7 최초 관리자 이후 서비스 토큰 연결
 
@@ -728,7 +728,7 @@ node auth/scripts/issue-instrumentation-token.mjs --auth-origin <HTTPS 인증 or
 | `OPS_DEPLOYMENT_INTERNAL` | `ops-deployment-internal` | 배포 백엔드의 검증값, 운영 관리의 내부 호출값 |
 | `DEPLOYMENT_OPS_INTERNAL` | `deployment-ops-internal` | 운영 관리의 검증값, 배포 백엔드의 내부 호출값 |
 
-각 purpose를 발급해 해당 SecureString 경로에 등록합니다. 토큰을 검증자와 사용자별로 다시 발급하면 서로 다른 JWT가 되어 검증이 실패하므로 **한 번 발급한 같은 파일**을 연결합니다. SSM 등록·서버 파일 배치 방법과 Secret 활성화 항목은 [인증 서버의 발급·등록 도구](../../../auth/README.md#관리자-발급-api와-파일-저장), [운영 비밀값 등록 절차](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)를 따릅니다. 토큰 만료·교체 시에도 양쪽 값을 함께 교체하고 재시작합니다.
+각 purpose를 발급해 해당 SecureString 경로에 등록합니다. 토큰을 검증자와 사용자별로 다시 발급하면 서로 다른 JWT가 되어 검증이 실패하므로 **한 번 발급한 같은 파일**을 연결합니다. SSM 등록·서버 파일 배치 방법과 Secret 활성화 항목은 [인증 서버의 발급·등록 도구](../auth/README.md#관리자-발급-api와-파일-저장), [운영 비밀값 등록 절차](../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)를 따릅니다. 토큰 만료·교체 시에도 양쪽 값을 함께 교체하고 재시작합니다.
 
 SSM에 값이 준비된 항목만 11.5절의 대응 값을 `true`로 바꿉니다. 헬스체크 토큰은 `secrets.auth.healthCheckToken`과 `secrets.ops.healthCheckToken`을 함께, 내부 호출 JWT는 `opsDeploymentInternal.enabled`와 `deploymentOpsInternal.enabled`를 각각 연결합니다. 썸네일 공유 키·Argo CD 웹훅 토큰·LLM 키는 위 purpose로 발급하는 JWT가 아니므로 해당 기능별 절차로 따로 준비합니다.
 
@@ -768,7 +768,7 @@ Redis는 영속화하지 않으므로 재시작하면 로그인 세션과 MCP �
 | 로그·지표가 비어 있음 | 실제 수집기와 조회 주소·토큰 미설정 여부 확인. 데이터 없음과 수집 실패 구분 |
 | RAG 공개 요청이 `ERR-RAG-06` | 모델 경로, LLM 모델·주소·인증값·네트워크 연결 확인 |
 
-추가 사례는 [로컬 통합 실행 문제 해결](../03-conventions/local-e2e.md#7-다시-로그인해야-하는-경우와-문제-해결)과 [AWS 인프라 문제 해결](../03-conventions/aws-infra-troubleshooting.md)을 참고합니다.
+추가 사례는 [로컬 통합 실행 문제 해결](../docs/wiki/03-conventions/local-e2e.md#7-다시-로그인해야-하는-경우와-문제-해결)과 [AWS 인프라 문제 해결](../docs/wiki/03-conventions/aws-infra-troubleshooting.md)을 참고합니다.
 
 ## 13. 최종 제출 전 보완할 항목
 
@@ -784,8 +784,8 @@ Redis는 영속화하지 않으므로 재시작하면 로그인 세션과 MCP �
 
 ## 참고 문서
 
-- [개발 환경](../03-conventions/dev-environment.md), [로컬 통합 실행](../03-conventions/local-e2e.md)
-- [인증 개발 가이드](../03-conventions/auth-sso-development.md), [로컬 도메인 규칙](../03-conventions/local-domains.md)
-- [시스템 아키텍처](../02-architecture/system-architecture.md), [DB 변경 이력](../02-architecture/db-changes/README.md)
-- [AWS 인프라 구축 매뉴얼](../03-conventions/aws-infra-setup.md), [플랫폼 Helm 차트](../../../infra/helm/platform-apps/README.md)
-- [Jenkins](../../../infra/jenkins/README.md), [Terraform](../../../infra/terraform/README.md), [Ansible](../../../infra/ansible/README.md)
+- [개발 환경](../docs/wiki/03-conventions/dev-environment.md), [로컬 통합 실행](../docs/wiki/03-conventions/local-e2e.md)
+- [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md), [로컬 도메인 규칙](../docs/wiki/03-conventions/local-domains.md)
+- [시스템 아키텍처](../docs/wiki/02-architecture/system-architecture.md), [DB 변경 이력](../docs/wiki/02-architecture/db-changes/README.md)
+- [AWS 인프라 구축 매뉴얼](../docs/wiki/03-conventions/aws-infra-setup.md), [플랫폼 Helm 차트](../infra/helm/platform-apps/README.md)
+- [Jenkins](../infra/jenkins/README.md), [Terraform](../infra/terraform/README.md), [Ansible](../infra/ansible/README.md)
