@@ -1,0 +1,96 @@
+{
+  "scenario": "ST-01",
+  "target": "prod",
+  "startedAt": "2026-11-19T16:14:21Z",
+  "title": "auth 판정 한계",
+  "model": "ramping-arrival-rate",
+  "unit": "rps",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 300
+    },
+    {
+      "label": "01-300rps",
+      "from": 10,
+      "to": 130,
+      "target": 300
+    },
+    {
+      "label": "ramp",
+      "from": 130,
+      "to": 140,
+      "target": 600
+    },
+    {
+      "label": "02-600rps",
+      "from": 140,
+      "to": 260,
+      "target": 600
+    },
+    {
+      "label": "ramp",
+      "from": 260,
+      "to": 270,
+      "target": 1000
+    },
+    {
+      "label": "03-1000rps",
+      "from": 270,
+      "to": 390,
+      "target": 1000
+    },
+    {
+      "label": "ramp",
+      "from": 390,
+      "to": 400,
+      "target": 1500
+    },
+    {
+      "label": "04-1500rps",
+      "from": 400,
+      "to": 520,
+      "target": 1500
+    },
+    {
+      "label": "ramp",
+      "from": 520,
+      "to": 530,
+      "target": 2000
+    },
+    {
+      "label": "05-2000rps",
+      "from": 530,
+      "to": 650,
+      "target": 2000
+    },
+    {
+      "label": "ramp",
+      "from": 650,
+      "to": 660,
+      "target": 2500
+    },
+    {
+      "label": "06-2500rps",
+      "from": 660,
+      "to": 780,
+      "target": 2500
+    },
+    {
+      "label": "ramp",
+      "from": 780,
+      "to": 790,
+      "target": 3000
+    },
+    {
+      "label": "07-3000rps",
+      "from": 790,
+      "to": 910,
+      "target": 3000
+    }
+  ],
+  "totalSec": 910,
+  "host": "stress-static.dev.gscode.co.kr"
+}

@@ -1,0 +1,46 @@
+{
+  "scenario": "ST-04",
+  "target": "prod",
+  "startedAt": "2026-11-19T17:09:33Z",
+  "title": "정적 앱 새 버전 공개 직후 (동시 접속)",
+  "model": "per-vu-iterations (wave)",
+  "unit": "users",
+  "windows": [
+    {
+      "label": "01-50users",
+      "from": 0,
+      "to": 40,
+      "target": 50
+    },
+    {
+      "label": "02-100users",
+      "from": 40,
+      "to": 80,
+      "target": 100
+    },
+    {
+      "label": "03-200users",
+      "from": 80,
+      "to": 120,
+      "target": 200
+    },
+    {
+      "label": "04-400users",
+      "from": 120,
+      "to": 160,
+      "target": 400
+    }
+  ],
+  "totalSec": 160,
+  "host": "stress-static.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "shell-asset",
+    "app-doc",
+    "app-asset",
+    "large-asset"
+  ],
+  "waves": 2,
+  "waveSec": 20
+}
