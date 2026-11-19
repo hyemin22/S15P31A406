@@ -937,7 +937,7 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 ### 10-16. 인증 서버 여러 pod 켜기 (S15P31A406-599)
 
-> 운영 상태(2026-11-19): 코드·차트만 병합했습니다. SSM 값은 아직 등록하지 않았고 `secrets.auth.loginStateKey: false`, `replicas.auth: 1`입니다. auth CPU 요청(700m)은 다음 릴리스에 함께 나갑니다.
+> 운영 상태(2026-11-20, S15P31A406-609): 1단계 이미지는 2026-11-19 릴리스(!568)로 나갔고, SSM `auth/login-state-key`를 등록했으며, 차트 기본값을 `secrets.auth.loginStateKey: true`, `replicas.auth: 3`으로 바꿨습니다.
 
 Entra 로그인 진행 정보를 JWE 쿠키로 옮겨([ADR 0060](../02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)) 인증 서버를 pod 3개로 띄웁니다. 모든 pod가 같은 키를 써야 하므로 순서를 지킵니다.
 
