@@ -938,6 +938,8 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 ### 10-16. 인증 서버 여러 pod 켜기 (S15P31A406-599)
 
 > 운영 상태(2026-11-20, S15P31A406-609): 1단계 이미지는 2026-11-19 릴리스(!568)로 나갔고, SSM `auth/login-state-key`를 등록했으며, 차트 기본값을 `secrets.auth.loginStateKey: true`, `replicas.auth: 3`으로 바꿨습니다.
+>
+> 처음 켤 때(!570) platform 노드가 최대 3대라 롤아웃이 멈췄습니다. 새 pod를 먼저 더 띄우는 기본 롤아웃은 여분 자리가 없었고, auth 메모리 요청(640Mi)으로는 노드 하나에 들어가지 못했습니다. 그사이 이전 버전 pod가 3개로 늘며 2개가 키 없이(임시 키) 떠 로그인이 실패할 수 있어, 그 2개를 지워 키를 읽게 했습니다. 그 뒤 auth 롤아웃을 하나씩 내리고 띄우는 방식(`maxSurge: 0`, `maxUnavailable: 1`), 분산 배치는 같은 버전끼리만 세기(`matchLabelKeys: [pod-template-hash]`), 메모리 요청 512Mi(실사용 약 390~480MiB)로 고쳤습니다.
 
 Entra 로그인 진행 정보를 JWE 쿠키로 옮겨([ADR 0060](../02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)) 인증 서버를 pod 3개로 띄웁니다. 모든 pod가 같은 키를 써야 하므로 순서를 지킵니다.
 
