@@ -159,7 +159,7 @@
 | --- | --- |
 | 큰 파일 처리량: `/assets/` 밖 파일 캐시 검토와 사이드카 자원 | S15P31A406-611 |
 | Envoy Gateway 컨트롤러 재시작 원인·자원·프로브, 감시 종료 직전 확인 | S15P31A406-612 |
-| 챌린지 전 auth 여유 확보(pod 추가 또는 metrics-server + HPA) | S15P31A406-606 준비 |
+| 챌린지 전 auth 여유 확보(pod 추가 또는 metrics-server + HPA) | S15P31A406-606 → 측정 없이 [용량 계획](stress-test-capacity-plan-5000.md)으로 정리 |
 | 측정 앱 regional-oil-price에 템플릿 DataLake 개선을 반영한 뒤 ST-05 재측정 | 606 또는 별도 |
 | 정적 게이트웨이 pod를 노드에 고르게 두기(지금 `ScheduleAnyway`로 한 노드에 2개), 측정에 노드 네트워크 지표 추가 | 다음 측정 준비 때 |
 | 요청량·pod 수를 바꾸는 MR에 노드별 여유 계산을 적는 것을 점검표에 추가 | 다음 측정 준비 때 |
