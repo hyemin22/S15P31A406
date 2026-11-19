@@ -94,6 +94,14 @@ redis:
 - SSM 값 없이 켜면 ExternalSecret이 실패해 Redis와 인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다. 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 - 켜거나 비밀번호를 바꾸면 Redis가 다시 떠서 로그인 세션·MCP 등록이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 SSM 값을 바꾸고 `secretName` 버전을 올려 Redis와 인증 서버가 함께 새 Secret으로 다시 뜨게 합니다.
 
+## 챌린지 측정 구성
+
+`values-challenge.yaml`은 챌린지 5,000명 측정 때만 기본 값 위에 더하는 파일입니다(S15P31A406-603). 운영 관리 백엔드 pod 2, Redis AOF(`redis.appendOnly`, `/data` emptyDir에 1초마다 기록)와 Redis 메모리 한도 384Mi만 바꿉니다. `infra/k8s/eks/challenge-mode.sh`가 Argo CD Application `gscode-platform-apps`의 valueFiles 끝에 더하거나 빼고, 켜고 끌 때 Redis가 다시 떠서 전원 로그아웃됩니다. 순서·비용은 [챌린지 측정 구성 켜고 끄기](../../../docs/wiki/03-conventions/challenge-capacity-runbook.md)에 있습니다.
+
+```sh
+helm template v infra/helm/platform-apps -f infra/helm/platform-apps/values-challenge.yaml ...   # 바뀌는 값 보기
+```
+
 ## 거버넌스 RAG
 
 배포 플랫폼의 공개 요청 보안 검사([ADR 0044](../../../docs/wiki/02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md)·[0047](../../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md)·[0048](../../../docs/wiki/02-architecture/adr/0048-governance-rag-openai-compatible-llm.md))는 기본값이 꺼짐입니다. 켜는 순서(DB 변경 0023·0025, SSM 등록, 노드 여유 확인)는 [운영 인프라 매뉴얼 10-14](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-14-거버넌스-rag-켜기-s15p31a406-447)에 있습니다.

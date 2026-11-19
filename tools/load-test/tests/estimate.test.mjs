@@ -29,7 +29,7 @@ test('ST-08 기본값은 2026-11-17 실측(6.89GB)과 10% 안에서 맞는다', 
 
 test('ST-04는 동시 사용자 단계 × 묶음 수만큼 첫 방문과 큰 파일을 받는다', () => {
   const e = estimate('st04', {});
-  assert.equal(e.units, (25 + 50 + 100 + 200) * 3);
+  assert.equal(e.units, (50 + 100 + 200 + 400) * 3);
   assert.equal(e.durationSec, 4 * 3 * 20);
   near(e.bytes / e.units, 5.3e6, 0.02);
   // 큰 파일이 없다고 정하면(빈 값) 첫 방문만 셉니다.

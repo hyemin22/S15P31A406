@@ -75,6 +75,8 @@ export default function () {
       if (NEEDS.includes('large') && present('LARGE_PATH')) {
         const large = http.get(appUrl(env('APP_HOST'), env('LARGE_PATH')), { headers: { Cookie: cookie, ...SUBRESOURCE('image') }, tags: { ...PRECHECK_TAGS, kind: 'precheck', name: 'large asset' }, redirects: 0, timeout: '60s', responseType: 'none' });
         verify(`LARGE_PATH 200(받은 상태 ${large.status})`, large.status === 200);
+        // /assets/ 파일은 정적 게이트웨이 캐시를 거칩니다(S15P31A406-595). 헤더가 없으면 사이드카로 바로 가는 파일입니다.
+        console.log(`사전 확인: LARGE_PATH 캐시 상태 ${large.headers['X-Cache-Status'] || '없음(서버 캐시 안 함, 매번 사이드카)'}`);
       }
     }
   }

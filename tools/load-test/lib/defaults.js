@@ -7,8 +7,9 @@ export const DEFAULTS = {
   st02: { RATES: [5, 15, 30, 50], HOLD_SEC: 180, RAMP_SEC: 10, PRE_VUS: 100, MAX_VUS: 3000 },
   st03: { USERS: [300, 1000, 2000, 3000, 5000], HOLD_SEC: 300, RAMP_SEC: 30, POLLS: 6, THINK_SEC: 10 },
   // ST-04는 같은 순간에 첫 방문을 시작하는 사용자 수(동시 큰 파일 수)를 단계로 올립니다(S15P31A406-604).
-  // 사이드카 한도 256Mi ÷ 큰 파일 4MB ≈ pod당 64개, pod 2개라 100~200명 단계에서 한도를 넘는지 봅니다.
-  st04: { USERS: [25, 50, 100, 200], WAVES: 3, WAVE_SEC: 20 },
+  // 사이드카(S15P31A406-595 뒤 한도 512Mi, pod 3개)는 진행 중 요청 × 파일 크기 × 최대 약 4배(추정)를 메모리에 둡니다.
+  // 큰 파일 4MB면 pod당 동시 약 32~128개, 전체 약 100~380개라 그 앞뒤를 지나도록 50 → 400명으로 올립니다.
+  st04: { USERS: [50, 100, 200, 400], WAVES: 3, WAVE_SEC: 20 },
   st05: { USERS: 150, DURATION_SEC: 420, THINK_SEC: 10 },
   st06: { RATE: 1.7, DURATION_SEC: 230, PRE_VUS: 50, MAX_VUS: 1000 },
   st07: { USERS: 3000, DURATION_SEC: 210, RAMP_SEC: 30, PERIOD_SEC: 30 },
