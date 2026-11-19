@@ -1,0 +1,1187 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict acXdIUBRod4mhiBa8vxUV87MMhATD0zsnhjhc8ziNfaVtid7DXaXFMstzEs4cdM
+
+-- Dumped from database version 16.13
+-- Dumped by pg_dump version 16.16
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: gscode_data; Type: DATABASE; Schema: -; Owner: gscode_data_owner
+--
+
+CREATE DATABASE gscode_data WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = libc LOCALE = 'en_US.UTF-8';
+
+
+ALTER DATABASE gscode_data OWNER TO gscode_data_owner;
+
+\unrestrict acXdIUBRod4mhiBa8vxUV87MMhATD0zsnhjhc8ziNfaVtid7DXaXFMstzEs4cdM
+\connect gscode_data
+\restrict acXdIUBRod4mhiBa8vxUV87MMhATD0zsnhjhc8ziNfaVtid7DXaXFMstzEs4cdM
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: gscode_data_owner
+--
+
+-- *not* creating schema, since initdb creates it
+
+
+ALTER SCHEMA public OWNER TO gscode_data_owner;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: crude_import_monthly; Type: TABLE; Schema: public; Owner: gscode_data_owner
+--
+
+CREATE TABLE public.crude_import_monthly (
+    import_month date NOT NULL,
+    country_code character(2) NOT NULL,
+    origin_country character varying(50) NOT NULL,
+    crude_grade character varying(50) NOT NULL,
+    volume_kbbl numeric(10,1) NOT NULL,
+    avg_price_usd_per_bbl numeric(6,2) NOT NULL,
+    amount_kusd numeric(12,1) NOT NULL
+);
+
+
+ALTER TABLE public.crude_import_monthly OWNER TO gscode_data_owner;
+
+--
+-- Name: TABLE crude_import_monthly; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON TABLE public.crude_import_monthly IS '원산지·유종별 월별 원유 도입 실적(예시, 지어낸 값). 2025-11 ~ 2026-10';
+
+
+--
+-- Name: COLUMN crude_import_monthly.import_month; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.import_month IS '도입 월(그달 1일)';
+
+
+--
+-- Name: COLUMN crude_import_monthly.country_code; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.country_code IS '원산지 국가 코드(ISO 3166-1 alpha-2)';
+
+
+--
+-- Name: COLUMN crude_import_monthly.origin_country; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.origin_country IS '원산지 국가 이름';
+
+
+--
+-- Name: COLUMN crude_import_monthly.crude_grade; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.crude_grade IS '유종';
+
+
+--
+-- Name: COLUMN crude_import_monthly.volume_kbbl; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.volume_kbbl IS '도입량(천 배럴)';
+
+
+--
+-- Name: COLUMN crude_import_monthly.avg_price_usd_per_bbl; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.avg_price_usd_per_bbl IS '평균 도입 단가(달러/배럴)';
+
+
+--
+-- Name: COLUMN crude_import_monthly.amount_kusd; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.crude_import_monthly.amount_kusd IS '도입 금액(천 달러) = 도입량 × 단가';
+
+
+--
+-- Name: refinery_unit_daily; Type: TABLE; Schema: public; Owner: gscode_data_owner
+--
+
+CREATE TABLE public.refinery_unit_daily (
+    operation_date date NOT NULL,
+    plant_code character varying(10) NOT NULL,
+    plant_name character varying(50) NOT NULL,
+    unit_code character varying(10) NOT NULL,
+    unit_name character varying(50) NOT NULL,
+    capacity_bpd integer NOT NULL,
+    throughput_bbl integer NOT NULL,
+    utilization_pct numeric(5,1) NOT NULL,
+    status character varying(20) NOT NULL
+);
+
+
+ALTER TABLE public.refinery_unit_daily OWNER TO gscode_data_owner;
+
+--
+-- Name: TABLE refinery_unit_daily; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON TABLE public.refinery_unit_daily IS '정유 공정별 일별 가동 실적(예시, 지어낸 값). 2026-08-01 ~ 2026-10-31';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.operation_date; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.operation_date IS '가동 날짜';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.plant_code; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.plant_code IS '공장 코드(P1, P2)';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.plant_name; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.plant_name IS '공장 이름';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.unit_code; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.unit_code IS '공정 코드(CDU, VDU, RFCC, HCK, REF, HDS)';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.unit_name; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.unit_name IS '공정 이름';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.capacity_bpd; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.capacity_bpd IS '설계 처리 능력(배럴/일)';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.throughput_bbl; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.throughput_bbl IS '그날 처리량(배럴)';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.utilization_pct; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.utilization_pct IS '가동률(%) = 처리량 / 처리 능력';
+
+
+--
+-- Name: COLUMN refinery_unit_daily.status; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.refinery_unit_daily.status IS 'RUNNING(가동) 또는 MAINTENANCE(정기 보수)';
+
+
+--
+-- Name: station_master; Type: TABLE; Schema: public; Owner: gscode_data_owner
+--
+
+CREATE TABLE public.station_master (
+    station_id character varying(10) NOT NULL,
+    station_name character varying(100) NOT NULL,
+    region character varying(20) NOT NULL,
+    city character varying(30) NOT NULL,
+    operation_type character varying(10) NOT NULL,
+    is_self boolean NOT NULL,
+    has_ev_charger boolean NOT NULL,
+    has_car_wash boolean NOT NULL,
+    pump_count smallint NOT NULL,
+    opened_on date NOT NULL,
+    status character varying(10) NOT NULL
+);
+
+
+ALTER TABLE public.station_master OWNER TO gscode_data_owner;
+
+--
+-- Name: TABLE station_master; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON TABLE public.station_master IS '주유소 기본 정보(예시, 지어낸 값). 20개 시군구에 2곳씩 40곳';
+
+
+--
+-- Name: COLUMN station_master.station_id; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.station_id IS '주유소 ID(ST0001 ~ ST0040)';
+
+
+--
+-- Name: COLUMN station_master.station_name; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.station_name IS '주유소 이름';
+
+
+--
+-- Name: COLUMN station_master.region; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.region IS '시도';
+
+
+--
+-- Name: COLUMN station_master.city; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.city IS '시군구';
+
+
+--
+-- Name: COLUMN station_master.operation_type; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.operation_type IS '운영 형태(직영, 자영)';
+
+
+--
+-- Name: COLUMN station_master.is_self; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.is_self IS '셀프 주유소 여부';
+
+
+--
+-- Name: COLUMN station_master.has_ev_charger; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.has_ev_charger IS '전기차 충전기 여부';
+
+
+--
+-- Name: COLUMN station_master.has_car_wash; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.has_car_wash IS '세차장 여부';
+
+
+--
+-- Name: COLUMN station_master.pump_count; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.pump_count IS '주유기 수';
+
+
+--
+-- Name: COLUMN station_master.opened_on; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.opened_on IS '개업일';
+
+
+--
+-- Name: COLUMN station_master.status; Type: COMMENT; Schema: public; Owner: gscode_data_owner
+--
+
+COMMENT ON COLUMN public.station_master.status IS 'OPEN(영업) 또는 CLOSED(휴업)';
+
+
+--
+-- Data for Name: crude_import_monthly; Type: TABLE DATA; Schema: public; Owner: gscode_data_owner
+--
+
+COPY public.crude_import_monthly (import_month, country_code, origin_country, crude_grade, volume_kbbl, avg_price_usd_per_bbl, amount_kusd) FROM stdin;
+2025-11-01	SA	사우디아라비아	Arab Light	9764.1	71.27	695887.4
+2025-11-01	KW	쿠웨이트	Kuwait Export	4432.5	70.24	311338.8
+2025-11-01	AE	아랍에미리트	Murban	3269.0	71.47	233635.4
+2025-11-01	IQ	이라크	Basrah Medium	2634.6	67.88	178836.6
+2025-11-01	US	미국	WTI Midland	2655.3	69.20	183746.8
+2025-11-01	KZ	카자흐스탄	CPC Blend	1379.6	68.19	94074.9
+2025-12-01	SA	사우디아라비아	Arab Light	10252.8	70.27	720464.3
+2025-12-01	KW	쿠웨이트	Kuwait Export	4246.2	68.92	292648.1
+2025-12-01	AE	아랍에미리트	Murban	3884.3	70.87	275280.3
+2025-12-01	IQ	이라크	Basrah Medium	2671.5	66.74	178295.9
+2025-12-01	US	미국	WTI Midland	2533.8	67.85	171918.3
+2025-12-01	KZ	카자흐스탄	CPC Blend	1025.4	66.02	67696.9
+2026-01-01	SA	사우디아라비아	Arab Light	9540.0	69.72	665128.8
+2026-01-01	KW	쿠웨이트	Kuwait Export	5119.7	69.28	354692.8
+2026-01-01	AE	아랍에미리트	Murban	3576.7	70.30	251442.0
+2026-01-01	IQ	이라크	Basrah Medium	3268.2	67.12	219361.6
+2026-01-01	US	미국	WTI Midland	2572.8	67.62	173972.7
+2026-01-01	KZ	카자흐스탄	CPC Blend	1123.0	66.01	74129.2
+2026-02-01	SA	사우디아라비아	Arab Light	8446.5	70.01	591339.5
+2026-02-01	KW	쿠웨이트	Kuwait Export	5026.5	69.91	351402.6
+2026-02-01	AE	아랍에미리트	Murban	3530.5	70.94	250453.7
+2026-02-01	IQ	이라크	Basrah Medium	2829.0	67.33	190476.6
+2026-02-01	US	미국	WTI Midland	2732.5	68.53	187258.2
+2026-02-01	KZ	카자흐스탄	CPC Blend	1244.3	67.04	83417.9
+2026-03-01	SA	사우디아라비아	Arab Light	8932.5	71.69	640370.9
+2026-03-01	KW	쿠웨이트	Kuwait Export	4801.1	71.23	341982.4
+2026-03-01	AE	아랍에미리트	Murban	3623.9	72.53	262841.5
+2026-03-01	IQ	이라크	Basrah Medium	2964.0	68.97	204427.1
+2026-03-01	US	미국	WTI Midland	2641.0	69.90	184605.9
+2026-03-01	KZ	카자흐스탄	CPC Blend	1072.6	68.06	73001.2
+2026-04-01	SA	사우디아라비아	Arab Light	8071.2	73.30	591619.0
+2026-04-01	KW	쿠웨이트	Kuwait Export	4872.6	73.22	356771.8
+2026-04-01	AE	아랍에미리트	Murban	3090.5	73.96	228573.4
+2026-04-01	IQ	이라크	Basrah Medium	2864.1	70.79	202749.6
+2026-04-01	US	미국	WTI Midland	2743.0	71.97	197413.7
+2026-04-01	KZ	카자흐스탄	CPC Blend	1092.4	70.05	76522.6
+2026-05-01	SA	사우디아라비아	Arab Light	8252.1	75.27	621135.6
+2026-05-01	KW	쿠웨이트	Kuwait Export	5171.0	75.34	389583.1
+2026-05-01	AE	아랍에미리트	Murban	3122.0	75.88	236897.4
+2026-05-01	IQ	이라크	Basrah Medium	2856.0	72.68	207574.1
+2026-05-01	US	미국	WTI Midland	2379.3	73.38	174593.0
+2026-05-01	KZ	카자흐스탄	CPC Blend	1194.2	72.23	86257.1
+2026-06-01	SA	사우디아라비아	Arab Light	9680.4	77.19	747230.1
+2026-06-01	KW	쿠웨이트	Kuwait Export	5080.5	76.67	389521.9
+2026-06-01	AE	아랍에미리트	Murban	2984.5	77.15	230254.2
+2026-06-01	IQ	이라크	Basrah Medium	3017.1	74.26	224049.8
+2026-06-01	US	미국	WTI Midland	2399.5	74.81	179506.6
+2026-06-01	KZ	카자흐스탄	CPC Blend	1274.2	73.85	94099.7
+2026-07-01	SA	사우디아라비아	Arab Light	8546.4	77.33	660893.1
+2026-07-01	KW	쿠웨이트	Kuwait Export	4986.0	77.16	384719.8
+2026-07-01	AE	아랍에미리트	Murban	3975.7	78.65	312688.8
+2026-07-01	IQ	이라크	Basrah Medium	3102.6	74.91	232415.8
+2026-07-01	US	미국	WTI Midland	2332.0	75.27	175529.6
+2026-07-01	KZ	카자흐스탄	CPC Blend	1340.4	74.59	99980.4
+2026-08-01	SA	사우디아라비아	Arab Light	8705.7	76.97	670077.7
+2026-08-01	KW	쿠웨이트	Kuwait Export	3848.0	75.89	292024.7
+2026-08-01	AE	아랍에미리트	Murban	3494.8	77.77	271790.6
+2026-08-01	IQ	이라크	Basrah Medium	2703.9	74.05	200223.8
+2026-08-01	US	미국	WTI Midland	2403.3	74.95	180127.3
+2026-08-01	KZ	카자흐스탄	CPC Blend	1357.0	74.21	100703.0
+2026-09-01	SA	사우디아라비아	Arab Light	8365.5	75.54	631929.9
+2026-09-01	KW	쿠웨이트	Kuwait Export	4320.5	74.94	323778.3
+2026-09-01	AE	아랍에미리트	Murban	3664.9	76.63	280841.3
+2026-09-01	IQ	이라크	Basrah Medium	2556.3	72.58	185536.3
+2026-09-01	US	미국	WTI Midland	2650.0	73.98	196047.0
+2026-09-01	KZ	카자흐스탄	CPC Blend	1067.2	72.11	76955.8
+2026-10-01	SA	사우디아라비아	Arab Light	9583.2	74.14	710498.4
+2026-10-01	KW	쿠웨이트	Kuwait Export	4282.7	73.06	312894.1
+2026-10-01	AE	아랍에미리트	Murban	4019.8	75.11	301927.2
+2026-10-01	IQ	이라크	Basrah Medium	2842.5	71.04	201931.2
+2026-10-01	US	미국	WTI Midland	2761.8	72.27	199595.3
+2026-10-01	KZ	카자흐스탄	CPC Blend	1058.5	70.23	74338.5
+\.
+
+
+--
+-- Data for Name: refinery_unit_daily; Type: TABLE DATA; Schema: public; Owner: gscode_data_owner
+--
+
+COPY public.refinery_unit_daily (operation_date, plant_code, plant_name, unit_code, unit_name, capacity_bpd, throughput_bbl, utilization_pct, status) FROM stdin;
+2026-08-01	P1	제1공장	CDU	상압 증류	400000	361200	90.3	RUNNING
+2026-08-01	P1	제1공장	RFCC	중질유 유동상 분해	90000	86760	96.4	RUNNING
+2026-08-01	P1	제1공장	HCK	수소 첨가 분해	60000	55920	93.2	RUNNING
+2026-08-01	P1	제1공장	REF	접촉 개질	50000	46350	92.7	RUNNING
+2026-08-01	P2	제2공장	CDU	상압 증류	350000	303100	86.6	RUNNING
+2026-08-01	P2	제2공장	VDU	감압 증류	150000	141750	94.5	RUNNING
+2026-08-01	P2	제2공장	HDS	수소 첨가 탈황	120000	104160	86.8	RUNNING
+2026-08-02	P1	제1공장	CDU	상압 증류	400000	342000	85.5	RUNNING
+2026-08-02	P1	제1공장	RFCC	중질유 유동상 분해	90000	79830	88.7	RUNNING
+2026-08-02	P1	제1공장	HCK	수소 첨가 분해	60000	54300	90.5	RUNNING
+2026-08-02	P1	제1공장	REF	접촉 개질	50000	47800	95.6	RUNNING
+2026-08-02	P2	제2공장	CDU	상압 증류	350000	329700	94.2	RUNNING
+2026-08-02	P2	제2공장	VDU	감압 증류	150000	139650	93.1	RUNNING
+2026-08-02	P2	제2공장	HDS	수소 첨가 탈황	120000	102480	85.4	RUNNING
+2026-08-03	P1	제1공장	CDU	상압 증류	400000	351200	87.8	RUNNING
+2026-08-03	P1	제1공장	RFCC	중질유 유동상 분해	90000	75150	83.5	RUNNING
+2026-08-03	P1	제1공장	HCK	수소 첨가 분해	60000	54000	90.0	RUNNING
+2026-08-03	P1	제1공장	REF	접촉 개질	50000	47200	94.4	RUNNING
+2026-08-03	P2	제2공장	CDU	상압 증류	350000	325500	93.0	RUNNING
+2026-08-03	P2	제2공장	VDU	감압 증류	150000	123750	82.5	RUNNING
+2026-08-03	P2	제2공장	HDS	수소 첨가 탈황	120000	111720	93.1	RUNNING
+2026-08-04	P1	제1공장	CDU	상압 증류	400000	354000	88.5	RUNNING
+2026-08-04	P1	제1공장	RFCC	중질유 유동상 분해	90000	77310	85.9	RUNNING
+2026-08-04	P1	제1공장	HCK	수소 첨가 분해	60000	50100	83.5	RUNNING
+2026-08-04	P1	제1공장	REF	접촉 개질	50000	45400	90.8	RUNNING
+2026-08-04	P2	제2공장	CDU	상압 증류	350000	299950	85.7	RUNNING
+2026-08-04	P2	제2공장	VDU	감압 증류	150000	137700	91.8	RUNNING
+2026-08-04	P2	제2공장	HDS	수소 첨가 탈황	120000	98400	82.0	RUNNING
+2026-08-05	P1	제1공장	CDU	상압 증류	400000	387200	96.8	RUNNING
+2026-08-05	P1	제1공장	RFCC	중질유 유동상 분해	90000	77490	86.1	RUNNING
+2026-08-05	P1	제1공장	HCK	수소 첨가 분해	60000	57780	96.3	RUNNING
+2026-08-05	P1	제1공장	REF	접촉 개질	50000	46350	92.7	RUNNING
+2026-08-05	P2	제2공장	CDU	상압 증류	350000	298550	85.3	RUNNING
+2026-08-05	P2	제2공장	VDU	감압 증류	150000	123750	82.5	RUNNING
+2026-08-05	P2	제2공장	HDS	수소 첨가 탈황	120000	100440	83.7	RUNNING
+2026-08-06	P1	제1공장	CDU	상압 증류	400000	335600	83.9	RUNNING
+2026-08-06	P1	제1공장	RFCC	중질유 유동상 분해	90000	81450	90.5	RUNNING
+2026-08-06	P1	제1공장	HCK	수소 첨가 분해	60000	52740	87.9	RUNNING
+2026-08-06	P1	제1공장	REF	접촉 개질	50000	43150	86.3	RUNNING
+2026-08-06	P2	제2공장	CDU	상압 증류	350000	292600	83.6	RUNNING
+2026-08-06	P2	제2공장	VDU	감압 증류	150000	127350	84.9	RUNNING
+2026-08-06	P2	제2공장	HDS	수소 첨가 탈황	120000	102000	85.0	RUNNING
+2026-08-07	P1	제1공장	CDU	상압 증류	400000	384800	96.2	RUNNING
+2026-08-07	P1	제1공장	RFCC	중질유 유동상 분해	90000	84060	93.4	RUNNING
+2026-08-07	P1	제1공장	HCK	수소 첨가 분해	60000	49680	82.8	RUNNING
+2026-08-07	P1	제1공장	REF	접촉 개질	50000	47600	95.2	RUNNING
+2026-08-07	P2	제2공장	CDU	상압 증류	350000	289100	82.6	RUNNING
+2026-08-07	P2	제2공장	VDU	감압 증류	150000	127200	84.8	RUNNING
+2026-08-07	P2	제2공장	HDS	수소 첨가 탈황	120000	105360	87.8	RUNNING
+2026-08-08	P1	제1공장	CDU	상압 증류	400000	340000	85.0	RUNNING
+2026-08-08	P1	제1공장	RFCC	중질유 유동상 분해	90000	75960	84.4	RUNNING
+2026-08-08	P1	제1공장	HCK	수소 첨가 분해	60000	56160	93.6	RUNNING
+2026-08-08	P1	제1공장	REF	접촉 개질	50000	44750	89.5	RUNNING
+2026-08-08	P2	제2공장	CDU	상압 증류	350000	335650	95.9	RUNNING
+2026-08-08	P2	제2공장	VDU	감압 증류	150000	123750	82.5	RUNNING
+2026-08-08	P2	제2공장	HDS	수소 첨가 탈황	120000	109800	91.5	RUNNING
+2026-08-09	P1	제1공장	CDU	상압 증류	400000	345600	86.4	RUNNING
+2026-08-09	P1	제1공장	RFCC	중질유 유동상 분해	90000	82530	91.7	RUNNING
+2026-08-09	P1	제1공장	HCK	수소 첨가 분해	60000	57900	96.5	RUNNING
+2026-08-09	P1	제1공장	REF	접촉 개질	50000	47700	95.4	RUNNING
+2026-08-09	P2	제2공장	CDU	상압 증류	350000	296100	84.6	RUNNING
+2026-08-09	P2	제2공장	VDU	감압 증류	150000	133500	89.0	RUNNING
+2026-08-09	P2	제2공장	HDS	수소 첨가 탈황	120000	116040	96.7	RUNNING
+2026-08-10	P1	제1공장	CDU	상압 증류	400000	330000	82.5	RUNNING
+2026-08-10	P1	제1공장	RFCC	중질유 유동상 분해	90000	75960	84.4	RUNNING
+2026-08-10	P1	제1공장	HCK	수소 첨가 분해	60000	50040	83.4	RUNNING
+2026-08-10	P1	제1공장	REF	접촉 개질	50000	41900	83.8	RUNNING
+2026-08-10	P2	제2공장	CDU	상압 증류	350000	332150	94.9	RUNNING
+2026-08-10	P2	제2공장	VDU	감압 증류	150000	129300	86.2	RUNNING
+2026-08-10	P2	제2공장	HDS	수소 첨가 탈황	120000	108240	90.2	RUNNING
+2026-08-11	P1	제1공장	CDU	상압 증류	400000	376800	94.2	RUNNING
+2026-08-11	P1	제1공장	RFCC	중질유 유동상 분해	90000	75690	84.1	RUNNING
+2026-08-11	P1	제1공장	HCK	수소 첨가 분해	60000	52200	87.0	RUNNING
+2026-08-11	P1	제1공장	REF	접촉 개질	50000	44500	89.0	RUNNING
+2026-08-11	P2	제2공장	CDU	상압 증류	350000	318850	91.1	RUNNING
+2026-08-11	P2	제2공장	VDU	감압 증류	150000	129000	86.0	RUNNING
+2026-08-11	P2	제2공장	HDS	수소 첨가 탈황	120000	105480	87.9	RUNNING
+2026-08-12	P1	제1공장	CDU	상압 증류	400000	387600	96.9	RUNNING
+2026-08-12	P1	제1공장	RFCC	중질유 유동상 분해	90000	84780	94.2	RUNNING
+2026-08-12	P1	제1공장	HCK	수소 첨가 분해	60000	51360	85.6	RUNNING
+2026-08-12	P1	제1공장	REF	접촉 개질	50000	42850	85.7	RUNNING
+2026-08-12	P2	제2공장	CDU	상압 증류	350000	323400	92.4	RUNNING
+2026-08-12	P2	제2공장	VDU	감압 증류	150000	137100	91.4	RUNNING
+2026-08-12	P2	제2공장	HDS	수소 첨가 탈황	120000	110760	92.3	RUNNING
+2026-08-13	P1	제1공장	CDU	상압 증류	400000	359600	89.9	RUNNING
+2026-08-13	P1	제1공장	RFCC	중질유 유동상 분해	90000	76950	85.5	RUNNING
+2026-08-13	P1	제1공장	HCK	수소 첨가 분해	60000	57060	95.1	RUNNING
+2026-08-13	P1	제1공장	REF	접촉 개질	50000	41250	82.5	RUNNING
+2026-08-13	P2	제2공장	CDU	상압 증류	350000	312200	89.2	RUNNING
+2026-08-13	P2	제2공장	VDU	감압 증류	150000	132300	88.2	RUNNING
+2026-08-13	P2	제2공장	HDS	수소 첨가 탈황	120000	115800	96.5	RUNNING
+2026-08-14	P1	제1공장	CDU	상압 증류	400000	381600	95.4	RUNNING
+2026-08-14	P1	제1공장	RFCC	중질유 유동상 분해	90000	80010	88.9	RUNNING
+2026-08-14	P1	제1공장	HCK	수소 첨가 분해	60000	57120	95.2	RUNNING
+2026-08-14	P1	제1공장	REF	접촉 개질	50000	44550	89.1	RUNNING
+2026-08-14	P2	제2공장	CDU	상압 증류	350000	322000	92.0	RUNNING
+2026-08-14	P2	제2공장	VDU	감압 증류	150000	129450	86.3	RUNNING
+2026-08-14	P2	제2공장	HDS	수소 첨가 탈황	120000	105240	87.7	RUNNING
+2026-08-15	P1	제1공장	CDU	상압 증류	400000	346800	86.7	RUNNING
+2026-08-15	P1	제1공장	RFCC	중질유 유동상 분해	90000	80730	89.7	RUNNING
+2026-08-15	P1	제1공장	HCK	수소 첨가 분해	60000	50820	84.7	RUNNING
+2026-08-15	P1	제1공장	REF	접촉 개질	50000	46500	93.0	RUNNING
+2026-08-15	P2	제2공장	CDU	상압 증류	350000	290150	82.9	RUNNING
+2026-08-15	P2	제2공장	VDU	감압 증류	150000	140100	93.4	RUNNING
+2026-08-15	P2	제2공장	HDS	수소 첨가 탈황	120000	100560	83.8	RUNNING
+2026-08-16	P1	제1공장	CDU	상압 증류	400000	348000	87.0	RUNNING
+2026-08-16	P1	제1공장	RFCC	중질유 유동상 분해	90000	82080	91.2	RUNNING
+2026-08-16	P1	제1공장	HCK	수소 첨가 분해	60000	55320	92.2	RUNNING
+2026-08-16	P1	제1공장	REF	접촉 개질	50000	43000	86.0	RUNNING
+2026-08-16	P2	제2공장	CDU	상압 증류	350000	315000	90.0	RUNNING
+2026-08-16	P2	제2공장	VDU	감압 증류	150000	129750	86.5	RUNNING
+2026-08-16	P2	제2공장	HDS	수소 첨가 탈황	120000	105000	87.5	RUNNING
+2026-08-17	P1	제1공장	CDU	상압 증류	400000	381200	95.3	RUNNING
+2026-08-17	P1	제1공장	RFCC	중질유 유동상 분해	90000	80190	89.1	RUNNING
+2026-08-17	P1	제1공장	HCK	수소 첨가 분해	60000	50040	83.4	RUNNING
+2026-08-17	P1	제1공장	REF	접촉 개질	50000	45550	91.1	RUNNING
+2026-08-17	P2	제2공장	CDU	상압 증류	350000	337400	96.4	RUNNING
+2026-08-17	P2	제2공장	VDU	감압 증류	150000	131400	87.6	RUNNING
+2026-08-17	P2	제2공장	HDS	수소 첨가 탈황	120000	99480	82.9	RUNNING
+2026-08-18	P1	제1공장	CDU	상압 증류	400000	374000	93.5	RUNNING
+2026-08-18	P1	제1공장	RFCC	중질유 유동상 분해	90000	75510	83.9	RUNNING
+2026-08-18	P1	제1공장	HCK	수소 첨가 분해	60000	50280	83.8	RUNNING
+2026-08-18	P1	제1공장	REF	접촉 개질	50000	48200	96.4	RUNNING
+2026-08-18	P2	제2공장	CDU	상압 증류	350000	337750	96.5	RUNNING
+2026-08-18	P2	제2공장	VDU	감압 증류	150000	128550	85.7	RUNNING
+2026-08-18	P2	제2공장	HDS	수소 첨가 탈황	120000	105720	88.1	RUNNING
+2026-08-19	P1	제1공장	CDU	상압 증류	400000	354800	88.7	RUNNING
+2026-08-19	P1	제1공장	RFCC	중질유 유동상 분해	90000	83610	92.9	RUNNING
+2026-08-19	P1	제1공장	HCK	수소 첨가 분해	60000	53700	89.5	RUNNING
+2026-08-19	P1	제1공장	REF	접촉 개질	50000	45900	91.8	RUNNING
+2026-08-19	P2	제2공장	CDU	상압 증류	350000	290500	83.0	RUNNING
+2026-08-19	P2	제2공장	VDU	감압 증류	150000	145200	96.8	RUNNING
+2026-08-19	P2	제2공장	HDS	수소 첨가 탈황	120000	106080	88.4	RUNNING
+2026-08-20	P1	제1공장	CDU	상압 증류	400000	350000	87.5	RUNNING
+2026-08-20	P1	제1공장	RFCC	중질유 유동상 분해	90000	76590	85.1	RUNNING
+2026-08-20	P1	제1공장	HCK	수소 첨가 분해	60000	56340	93.9	RUNNING
+2026-08-20	P1	제1공장	REF	접촉 개질	50000	47500	95.0	RUNNING
+2026-08-20	P2	제2공장	CDU	상압 증류	350000	311850	89.1	RUNNING
+2026-08-20	P2	제2공장	VDU	감압 증류	150000	143250	95.5	RUNNING
+2026-08-20	P2	제2공장	HDS	수소 첨가 탈황	120000	102120	85.1	RUNNING
+2026-08-21	P1	제1공장	CDU	상압 증류	400000	343600	85.9	RUNNING
+2026-08-21	P1	제1공장	RFCC	중질유 유동상 분해	90000	86670	96.3	RUNNING
+2026-08-21	P1	제1공장	HCK	수소 첨가 분해	60000	55860	93.1	RUNNING
+2026-08-21	P1	제1공장	REF	접촉 개질	50000	44050	88.1	RUNNING
+2026-08-21	P2	제2공장	CDU	상압 증류	350000	336000	96.0	RUNNING
+2026-08-21	P2	제2공장	VDU	감압 증류	150000	126450	84.3	RUNNING
+2026-08-21	P2	제2공장	HDS	수소 첨가 탈황	120000	105360	87.8	RUNNING
+2026-08-22	P1	제1공장	CDU	상압 증류	400000	346000	86.5	RUNNING
+2026-08-22	P1	제1공장	RFCC	중질유 유동상 분해	90000	74520	82.8	RUNNING
+2026-08-22	P1	제1공장	HCK	수소 첨가 분해	60000	50580	84.3	RUNNING
+2026-08-22	P1	제1공장	REF	접촉 개질	50000	44500	89.0	RUNNING
+2026-08-22	P2	제2공장	CDU	상압 증류	350000	309750	88.5	RUNNING
+2026-08-22	P2	제2공장	VDU	감압 증류	150000	128850	85.9	RUNNING
+2026-08-22	P2	제2공장	HDS	수소 첨가 탈황	120000	111600	93.0	RUNNING
+2026-08-23	P1	제1공장	CDU	상압 증류	400000	343600	85.9	RUNNING
+2026-08-23	P1	제1공장	RFCC	중질유 유동상 분해	90000	74520	82.8	RUNNING
+2026-08-23	P1	제1공장	HCK	수소 첨가 분해	60000	49680	82.8	RUNNING
+2026-08-23	P1	제1공장	REF	접촉 개질	50000	47100	94.2	RUNNING
+2026-08-23	P2	제2공장	CDU	상압 증류	350000	315700	90.2	RUNNING
+2026-08-23	P2	제2공장	VDU	감압 증류	150000	134250	89.5	RUNNING
+2026-08-23	P2	제2공장	HDS	수소 첨가 탈황	120000	108720	90.6	RUNNING
+2026-08-24	P1	제1공장	CDU	상압 증류	400000	379600	94.9	RUNNING
+2026-08-24	P1	제1공장	RFCC	중질유 유동상 분해	90000	85410	94.9	RUNNING
+2026-08-24	P1	제1공장	HCK	수소 첨가 분해	60000	54420	90.7	RUNNING
+2026-08-24	P1	제1공장	REF	접촉 개질	50000	46550	93.1	RUNNING
+2026-08-24	P2	제2공장	CDU	상압 증류	350000	316400	90.4	RUNNING
+2026-08-24	P2	제2공장	VDU	감압 증류	150000	145050	96.7	RUNNING
+2026-08-24	P2	제2공장	HDS	수소 첨가 탈황	120000	109080	90.9	RUNNING
+2026-08-25	P1	제1공장	CDU	상압 증류	400000	354800	88.7	RUNNING
+2026-08-25	P1	제1공장	RFCC	중질유 유동상 분해	90000	77310	85.9	RUNNING
+2026-08-25	P1	제1공장	HCK	수소 첨가 분해	60000	50160	83.6	RUNNING
+2026-08-25	P1	제1공장	REF	접촉 개질	50000	46900	93.8	RUNNING
+2026-08-25	P2	제2공장	CDU	상압 증류	350000	301700	86.2	RUNNING
+2026-08-25	P2	제2공장	VDU	감압 증류	150000	139800	93.2	RUNNING
+2026-08-25	P2	제2공장	HDS	수소 첨가 탈황	120000	101520	84.6	RUNNING
+2026-08-26	P1	제1공장	CDU	상압 증류	400000	357200	89.3	RUNNING
+2026-08-26	P1	제1공장	RFCC	중질유 유동상 분해	90000	84510	93.9	RUNNING
+2026-08-26	P1	제1공장	HCK	수소 첨가 분해	60000	58200	97.0	RUNNING
+2026-08-26	P1	제1공장	REF	접촉 개질	50000	44100	88.2	RUNNING
+2026-08-26	P2	제2공장	CDU	상압 증류	350000	329000	94.0	RUNNING
+2026-08-26	P2	제2공장	VDU	감압 증류	150000	140100	93.4	RUNNING
+2026-08-26	P2	제2공장	HDS	수소 첨가 탈황	120000	109800	91.5	RUNNING
+2026-08-27	P1	제1공장	CDU	상압 증류	400000	347200	86.8	RUNNING
+2026-08-27	P1	제1공장	RFCC	중질유 유동상 분해	90000	81000	90.0	RUNNING
+2026-08-27	P1	제1공장	HCK	수소 첨가 분해	60000	54720	91.2	RUNNING
+2026-08-27	P1	제1공장	REF	접촉 개질	50000	44300	88.6	RUNNING
+2026-08-27	P2	제2공장	CDU	상압 증류	350000	338800	96.8	RUNNING
+2026-08-27	P2	제2공장	VDU	감압 증류	150000	131250	87.5	RUNNING
+2026-08-27	P2	제2공장	HDS	수소 첨가 탈황	120000	98640	82.2	RUNNING
+2026-08-28	P1	제1공장	CDU	상압 증류	400000	338000	84.5	RUNNING
+2026-08-28	P1	제1공장	RFCC	중질유 유동상 분해	90000	74700	83.0	RUNNING
+2026-08-28	P1	제1공장	HCK	수소 첨가 분해	60000	57420	95.7	RUNNING
+2026-08-28	P1	제1공장	REF	접촉 개질	50000	45750	91.5	RUNNING
+2026-08-28	P2	제2공장	CDU	상압 증류	350000	297850	85.1	RUNNING
+2026-08-28	P2	제2공장	VDU	감압 증류	150000	140850	93.9	RUNNING
+2026-08-28	P2	제2공장	HDS	수소 첨가 탈황	120000	105240	87.7	RUNNING
+2026-08-29	P1	제1공장	CDU	상압 증류	400000	335200	83.8	RUNNING
+2026-08-29	P1	제1공장	RFCC	중질유 유동상 분해	90000	84690	94.1	RUNNING
+2026-08-29	P1	제1공장	HCK	수소 첨가 분해	60000	49800	83.0	RUNNING
+2026-08-29	P1	제1공장	REF	접촉 개질	50000	43100	86.2	RUNNING
+2026-08-29	P2	제2공장	CDU	상압 증류	350000	308350	88.1	RUNNING
+2026-08-29	P2	제2공장	VDU	감압 증류	150000	145200	96.8	RUNNING
+2026-08-29	P2	제2공장	HDS	수소 첨가 탈황	120000	109920	91.6	RUNNING
+2026-08-30	P1	제1공장	CDU	상압 증류	400000	344400	86.1	RUNNING
+2026-08-30	P1	제1공장	RFCC	중질유 유동상 분해	90000	87120	96.8	RUNNING
+2026-08-30	P1	제1공장	HCK	수소 첨가 분해	60000	49740	82.9	RUNNING
+2026-08-30	P1	제1공장	REF	접촉 개질	50000	45150	90.3	RUNNING
+2026-08-30	P2	제2공장	CDU	상압 증류	350000	312200	89.2	RUNNING
+2026-08-30	P2	제2공장	VDU	감압 증류	150000	130350	86.9	RUNNING
+2026-08-30	P2	제2공장	HDS	수소 첨가 탈황	120000	110160	91.8	RUNNING
+2026-08-31	P1	제1공장	CDU	상압 증류	400000	354800	88.7	RUNNING
+2026-08-31	P1	제1공장	RFCC	중질유 유동상 분해	90000	87120	96.8	RUNNING
+2026-08-31	P1	제1공장	HCK	수소 첨가 분해	60000	58140	96.9	RUNNING
+2026-08-31	P1	제1공장	REF	접촉 개질	50000	47700	95.4	RUNNING
+2026-08-31	P2	제2공장	CDU	상압 증류	350000	312200	89.2	RUNNING
+2026-08-31	P2	제2공장	VDU	감압 증류	150000	128700	85.8	RUNNING
+2026-08-31	P2	제2공장	HDS	수소 첨가 탈황	120000	116160	96.8	RUNNING
+2026-09-01	P1	제1공장	CDU	상압 증류	400000	383600	95.9	RUNNING
+2026-09-01	P1	제1공장	RFCC	중질유 유동상 분해	90000	80370	89.3	RUNNING
+2026-09-01	P1	제1공장	HCK	수소 첨가 분해	60000	49380	82.3	RUNNING
+2026-09-01	P1	제1공장	REF	접촉 개질	50000	44450	88.9	RUNNING
+2026-09-01	P2	제2공장	CDU	상압 증류	350000	319900	91.4	RUNNING
+2026-09-01	P2	제2공장	VDU	감압 증류	150000	128100	85.4	RUNNING
+2026-09-01	P2	제2공장	HDS	수소 첨가 탈황	120000	111480	92.9	RUNNING
+2026-09-02	P1	제1공장	CDU	상압 증류	400000	337600	84.4	RUNNING
+2026-09-02	P1	제1공장	RFCC	중질유 유동상 분해	90000	75240	83.6	RUNNING
+2026-09-02	P1	제1공장	HCK	수소 첨가 분해	60000	51720	86.2	RUNNING
+2026-09-02	P1	제1공장	REF	접촉 개질	50000	47750	95.5	RUNNING
+2026-09-02	P2	제2공장	CDU	상압 증류	350000	299250	85.5	RUNNING
+2026-09-02	P2	제2공장	VDU	감압 증류	150000	131250	87.5	RUNNING
+2026-09-02	P2	제2공장	HDS	수소 첨가 탈황	120000	113760	94.8	RUNNING
+2026-09-03	P1	제1공장	CDU	상압 증류	400000	352800	88.2	RUNNING
+2026-09-03	P1	제1공장	RFCC	중질유 유동상 분해	90000	74430	82.7	RUNNING
+2026-09-03	P1	제1공장	HCK	수소 첨가 분해	60000	54720	91.2	RUNNING
+2026-09-03	P1	제1공장	REF	접촉 개질	50000	41550	83.1	RUNNING
+2026-09-03	P2	제2공장	CDU	상압 증류	350000	290500	83.0	RUNNING
+2026-09-03	P2	제2공장	VDU	감압 증류	150000	138150	92.1	RUNNING
+2026-09-03	P2	제2공장	HDS	수소 첨가 탈황	120000	105600	88.0	RUNNING
+2026-09-04	P1	제1공장	CDU	상압 증류	400000	345200	86.3	RUNNING
+2026-09-04	P1	제1공장	RFCC	중질유 유동상 분해	90000	82890	92.1	RUNNING
+2026-09-04	P1	제1공장	HCK	수소 첨가 분해	60000	53160	88.6	RUNNING
+2026-09-04	P1	제1공장	REF	접촉 개질	50000	42850	85.7	RUNNING
+2026-09-04	P2	제2공장	CDU	상압 증류	350000	296800	84.8	RUNNING
+2026-09-04	P2	제2공장	VDU	감압 증류	150000	131400	87.6	RUNNING
+2026-09-04	P2	제2공장	HDS	수소 첨가 탈황	120000	104640	87.2	RUNNING
+2026-09-05	P1	제1공장	CDU	상압 증류	400000	368800	92.2	RUNNING
+2026-09-05	P1	제1공장	RFCC	중질유 유동상 분해	90000	86670	96.3	RUNNING
+2026-09-05	P1	제1공장	HCK	수소 첨가 분해	60000	49380	82.3	RUNNING
+2026-09-05	P1	제1공장	REF	접촉 개질	50000	42550	85.1	RUNNING
+2026-09-05	P2	제2공장	CDU	상압 증류	350000	333550	95.3	RUNNING
+2026-09-05	P2	제2공장	VDU	감압 증류	150000	134100	89.4	RUNNING
+2026-09-05	P2	제2공장	HDS	수소 첨가 탈황	120000	105240	87.7	RUNNING
+2026-09-06	P1	제1공장	CDU	상압 증류	400000	340000	85.0	RUNNING
+2026-09-06	P1	제1공장	RFCC	중질유 유동상 분해	90000	85230	94.7	RUNNING
+2026-09-06	P1	제1공장	HCK	수소 첨가 분해	60000	56280	93.8	RUNNING
+2026-09-06	P1	제1공장	REF	접촉 개질	50000	48400	96.8	RUNNING
+2026-09-06	P2	제2공장	CDU	상압 증류	350000	310100	88.6	RUNNING
+2026-09-06	P2	제2공장	VDU	감압 증류	150000	127050	84.7	RUNNING
+2026-09-06	P2	제2공장	HDS	수소 첨가 탈황	120000	99480	82.9	RUNNING
+2026-09-07	P1	제1공장	CDU	상압 증류	400000	340000	85.0	RUNNING
+2026-09-07	P1	제1공장	RFCC	중질유 유동상 분해	90000	76320	84.8	RUNNING
+2026-09-07	P1	제1공장	HCK	수소 첨가 분해	60000	49920	83.2	RUNNING
+2026-09-07	P1	제1공장	REF	접촉 개질	50000	43050	86.1	RUNNING
+2026-09-07	P2	제2공장	CDU	상압 증류	350000	288050	82.3	RUNNING
+2026-09-07	P2	제2공장	VDU	감압 증류	150000	141300	94.2	RUNNING
+2026-09-07	P2	제2공장	HDS	수소 첨가 탈황	120000	108360	90.3	RUNNING
+2026-09-08	P1	제1공장	CDU	상압 증류	400000	372400	93.1	RUNNING
+2026-09-08	P1	제1공장	RFCC	중질유 유동상 분해	90000	87210	96.9	RUNNING
+2026-09-08	P1	제1공장	HCK	수소 첨가 분해	60000	49260	82.1	RUNNING
+2026-09-08	P1	제1공장	REF	접촉 개질	50000	46000	92.0	RUNNING
+2026-09-08	P2	제2공장	CDU	상압 증류	350000	294000	84.0	RUNNING
+2026-09-08	P2	제2공장	VDU	감압 증류	150000	145200	96.8	RUNNING
+2026-09-08	P2	제2공장	HDS	수소 첨가 탈황	120000	111000	92.5	RUNNING
+2026-09-09	P1	제1공장	CDU	상압 증류	400000	381600	95.4	RUNNING
+2026-09-09	P1	제1공장	RFCC	중질유 유동상 분해	90000	77040	85.6	RUNNING
+2026-09-09	P1	제1공장	HCK	수소 첨가 분해	60000	57120	95.2	RUNNING
+2026-09-09	P1	제1공장	REF	접촉 개질	50000	46550	93.1	RUNNING
+2026-09-09	P2	제2공장	CDU	상압 증류	350000	337750	96.5	RUNNING
+2026-09-09	P2	제2공장	VDU	감압 증류	150000	136350	90.9	RUNNING
+2026-09-09	P2	제2공장	HDS	수소 첨가 탈황	120000	98520	82.1	RUNNING
+2026-09-10	P1	제1공장	CDU	상압 증류	400000	352800	88.2	RUNNING
+2026-09-10	P1	제1공장	RFCC	중질유 유동상 분해	90000	86310	95.9	RUNNING
+2026-09-10	P1	제1공장	HCK	수소 첨가 분해	60000	54180	90.3	RUNNING
+2026-09-10	P1	제1공장	REF	접촉 개질	50000	44850	89.7	RUNNING
+2026-09-10	P2	제2공장	CDU	상압 증류	350000	300300	85.8	RUNNING
+2026-09-10	P2	제2공장	VDU	감압 증류	150000	126450	84.3	RUNNING
+2026-09-10	P2	제2공장	HDS	수소 첨가 탈황	120000	114600	95.5	RUNNING
+2026-09-11	P1	제1공장	CDU	상압 증류	400000	366800	91.7	RUNNING
+2026-09-11	P1	제1공장	RFCC	중질유 유동상 분해	90000	78390	87.1	RUNNING
+2026-09-11	P1	제1공장	HCK	수소 첨가 분해	60000	55740	92.9	RUNNING
+2026-09-11	P1	제1공장	REF	접촉 개질	50000	47600	95.2	RUNNING
+2026-09-11	P2	제2공장	CDU	상압 증류	350000	287000	82.0	RUNNING
+2026-09-11	P2	제2공장	VDU	감압 증류	150000	135600	90.4	RUNNING
+2026-09-11	P2	제2공장	HDS	수소 첨가 탈황	120000	114720	95.6	RUNNING
+2026-09-12	P1	제1공장	CDU	상압 증류	400000	330400	82.6	RUNNING
+2026-09-12	P1	제1공장	RFCC	중질유 유동상 분해	90000	74970	83.3	RUNNING
+2026-09-12	P1	제1공장	HCK	수소 첨가 분해	60000	51300	85.5	RUNNING
+2026-09-12	P1	제1공장	REF	접촉 개질	50000	46300	92.6	RUNNING
+2026-09-12	P2	제2공장	CDU	상압 증류	350000	297850	85.1	RUNNING
+2026-09-12	P2	제2공장	VDU	감압 증류	150000	130800	87.2	RUNNING
+2026-09-12	P2	제2공장	HDS	수소 첨가 탈황	120000	106440	88.7	RUNNING
+2026-09-13	P1	제1공장	CDU	상압 증류	400000	360800	90.2	RUNNING
+2026-09-13	P1	제1공장	RFCC	중질유 유동상 분해	90000	80460	89.4	RUNNING
+2026-09-13	P1	제1공장	HCK	수소 첨가 분해	60000	49620	82.7	RUNNING
+2026-09-13	P1	제1공장	REF	접촉 개질	50000	47250	94.5	RUNNING
+2026-09-13	P2	제2공장	CDU	상압 증류	350000	297150	84.9	RUNNING
+2026-09-13	P2	제2공장	VDU	감압 증류	150000	125550	83.7	RUNNING
+2026-09-13	P2	제2공장	HDS	수소 첨가 탈황	120000	112920	94.1	RUNNING
+2026-09-14	P1	제1공장	CDU	상압 증류	400000	357600	89.4	RUNNING
+2026-09-14	P1	제1공장	RFCC	중질유 유동상 분해	90000	79560	88.4	RUNNING
+2026-09-14	P1	제1공장	HCK	수소 첨가 분해	60000	57480	95.8	RUNNING
+2026-09-14	P1	제1공장	REF	접촉 개질	50000	41000	82.0	RUNNING
+2026-09-14	P2	제2공장	CDU	상압 증류	350000	301350	86.1	RUNNING
+2026-09-14	P2	제2공장	VDU	감압 증류	150000	132600	88.4	RUNNING
+2026-09-14	P2	제2공장	HDS	수소 첨가 탈황	120000	110520	92.1	RUNNING
+2026-09-15	P1	제1공장	CDU	상압 증류	400000	347600	86.9	RUNNING
+2026-09-15	P1	제1공장	RFCC	중질유 유동상 분해	90000	85050	94.5	RUNNING
+2026-09-15	P1	제1공장	HCK	수소 첨가 분해	60000	55620	92.7	RUNNING
+2026-09-15	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-15	P2	제2공장	CDU	상압 증류	350000	339150	96.9	RUNNING
+2026-09-15	P2	제2공장	VDU	감압 증류	150000	143250	95.5	RUNNING
+2026-09-15	P2	제2공장	HDS	수소 첨가 탈황	120000	111120	92.6	RUNNING
+2026-09-16	P1	제1공장	CDU	상압 증류	400000	336000	84.0	RUNNING
+2026-09-16	P1	제1공장	RFCC	중질유 유동상 분해	90000	73800	82.0	RUNNING
+2026-09-16	P1	제1공장	HCK	수소 첨가 분해	60000	56220	93.7	RUNNING
+2026-09-16	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-16	P2	제2공장	CDU	상압 증류	350000	309750	88.5	RUNNING
+2026-09-16	P2	제2공장	VDU	감압 증류	150000	123150	82.1	RUNNING
+2026-09-16	P2	제2공장	HDS	수소 첨가 탈황	120000	113280	94.4	RUNNING
+2026-09-17	P1	제1공장	CDU	상압 증류	400000	329200	82.3	RUNNING
+2026-09-17	P1	제1공장	RFCC	중질유 유동상 분해	90000	85320	94.8	RUNNING
+2026-09-17	P1	제1공장	HCK	수소 첨가 분해	60000	51180	85.3	RUNNING
+2026-09-17	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-17	P2	제2공장	CDU	상압 증류	350000	306950	87.7	RUNNING
+2026-09-17	P2	제2공장	VDU	감압 증류	150000	134400	89.6	RUNNING
+2026-09-17	P2	제2공장	HDS	수소 첨가 탈황	120000	101160	84.3	RUNNING
+2026-09-18	P1	제1공장	CDU	상압 증류	400000	356400	89.1	RUNNING
+2026-09-18	P1	제1공장	RFCC	중질유 유동상 분해	90000	74070	82.3	RUNNING
+2026-09-18	P1	제1공장	HCK	수소 첨가 분해	60000	50880	84.8	RUNNING
+2026-09-18	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-18	P2	제2공장	CDU	상압 증류	350000	311850	89.1	RUNNING
+2026-09-18	P2	제2공장	VDU	감압 증류	150000	138600	92.4	RUNNING
+2026-09-18	P2	제2공장	HDS	수소 첨가 탈황	120000	111000	92.5	RUNNING
+2026-09-19	P1	제1공장	CDU	상압 증류	400000	357600	89.4	RUNNING
+2026-09-19	P1	제1공장	RFCC	중질유 유동상 분해	90000	78120	86.8	RUNNING
+2026-09-19	P1	제1공장	HCK	수소 첨가 분해	60000	56280	93.8	RUNNING
+2026-09-19	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-19	P2	제2공장	CDU	상압 증류	350000	288750	82.5	RUNNING
+2026-09-19	P2	제2공장	VDU	감압 증류	150000	127950	85.3	RUNNING
+2026-09-19	P2	제2공장	HDS	수소 첨가 탈황	120000	98880	82.4	RUNNING
+2026-09-20	P1	제1공장	CDU	상압 증류	400000	366400	91.6	RUNNING
+2026-09-20	P1	제1공장	RFCC	중질유 유동상 분해	90000	83340	92.6	RUNNING
+2026-09-20	P1	제1공장	HCK	수소 첨가 분해	60000	51840	86.4	RUNNING
+2026-09-20	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-20	P2	제2공장	CDU	상압 증류	350000	327950	93.7	RUNNING
+2026-09-20	P2	제2공장	VDU	감압 증류	150000	129450	86.3	RUNNING
+2026-09-20	P2	제2공장	HDS	수소 첨가 탈황	120000	102840	85.7	RUNNING
+2026-09-21	P1	제1공장	CDU	상압 증류	400000	380000	95.0	RUNNING
+2026-09-21	P1	제1공장	RFCC	중질유 유동상 분해	90000	79470	88.3	RUNNING
+2026-09-21	P1	제1공장	HCK	수소 첨가 분해	60000	56220	93.7	RUNNING
+2026-09-21	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-21	P2	제2공장	CDU	상압 증류	350000	324450	92.7	RUNNING
+2026-09-21	P2	제2공장	VDU	감압 증류	150000	139500	93.0	RUNNING
+2026-09-21	P2	제2공장	HDS	수소 첨가 탈황	120000	107280	89.4	RUNNING
+2026-09-22	P1	제1공장	CDU	상압 증류	400000	346800	86.7	RUNNING
+2026-09-22	P1	제1공장	RFCC	중질유 유동상 분해	90000	80010	88.9	RUNNING
+2026-09-22	P1	제1공장	HCK	수소 첨가 분해	60000	56400	94.0	RUNNING
+2026-09-22	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-22	P2	제2공장	CDU	상압 증류	350000	337050	96.3	RUNNING
+2026-09-22	P2	제2공장	VDU	감압 증류	150000	127650	85.1	RUNNING
+2026-09-22	P2	제2공장	HDS	수소 첨가 탈황	120000	112080	93.4	RUNNING
+2026-09-23	P1	제1공장	CDU	상압 증류	400000	384800	96.2	RUNNING
+2026-09-23	P1	제1공장	RFCC	중질유 유동상 분해	90000	80190	89.1	RUNNING
+2026-09-23	P1	제1공장	HCK	수소 첨가 분해	60000	54060	90.1	RUNNING
+2026-09-23	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-23	P2	제2공장	CDU	상압 증류	350000	330050	94.3	RUNNING
+2026-09-23	P2	제2공장	VDU	감압 증류	150000	139950	93.3	RUNNING
+2026-09-23	P2	제2공장	HDS	수소 첨가 탈황	120000	115320	96.1	RUNNING
+2026-09-24	P1	제1공장	CDU	상압 증류	400000	382800	95.7	RUNNING
+2026-09-24	P1	제1공장	RFCC	중질유 유동상 분해	90000	84960	94.4	RUNNING
+2026-09-24	P1	제1공장	HCK	수소 첨가 분해	60000	57420	95.7	RUNNING
+2026-09-24	P1	제1공장	REF	접촉 개질	50000	0	0.0	MAINTENANCE
+2026-09-24	P2	제2공장	CDU	상압 증류	350000	338800	96.8	RUNNING
+2026-09-24	P2	제2공장	VDU	감압 증류	150000	134700	89.8	RUNNING
+2026-09-24	P2	제2공장	HDS	수소 첨가 탈황	120000	106800	89.0	RUNNING
+2026-09-25	P1	제1공장	CDU	상압 증류	400000	385200	96.3	RUNNING
+2026-09-25	P1	제1공장	RFCC	중질유 유동상 분해	90000	86310	95.9	RUNNING
+2026-09-25	P1	제1공장	HCK	수소 첨가 분해	60000	53160	88.6	RUNNING
+2026-09-25	P1	제1공장	REF	접촉 개질	50000	46950	93.9	RUNNING
+2026-09-25	P2	제2공장	CDU	상압 증류	350000	318150	90.9	RUNNING
+2026-09-25	P2	제2공장	VDU	감압 증류	150000	141900	94.6	RUNNING
+2026-09-25	P2	제2공장	HDS	수소 첨가 탈황	120000	108960	90.8	RUNNING
+2026-09-26	P1	제1공장	CDU	상압 증류	400000	387200	96.8	RUNNING
+2026-09-26	P1	제1공장	RFCC	중질유 유동상 분해	90000	76230	84.7	RUNNING
+2026-09-26	P1	제1공장	HCK	수소 첨가 분해	60000	54900	91.5	RUNNING
+2026-09-26	P1	제1공장	REF	접촉 개질	50000	48200	96.4	RUNNING
+2026-09-26	P2	제2공장	CDU	상압 증류	350000	330750	94.5	RUNNING
+2026-09-26	P2	제2공장	VDU	감압 증류	150000	142800	95.2	RUNNING
+2026-09-26	P2	제2공장	HDS	수소 첨가 탈황	120000	102720	85.6	RUNNING
+2026-09-27	P1	제1공장	CDU	상압 증류	400000	361200	90.3	RUNNING
+2026-09-27	P1	제1공장	RFCC	중질유 유동상 분해	90000	86220	95.8	RUNNING
+2026-09-27	P1	제1공장	HCK	수소 첨가 분해	60000	51000	85.0	RUNNING
+2026-09-27	P1	제1공장	REF	접촉 개질	50000	47950	95.9	RUNNING
+2026-09-27	P2	제2공장	CDU	상압 증류	350000	338450	96.7	RUNNING
+2026-09-27	P2	제2공장	VDU	감압 증류	150000	125700	83.8	RUNNING
+2026-09-27	P2	제2공장	HDS	수소 첨가 탈황	120000	115440	96.2	RUNNING
+2026-09-28	P1	제1공장	CDU	상압 증류	400000	370400	92.6	RUNNING
+2026-09-28	P1	제1공장	RFCC	중질유 유동상 분해	90000	79650	88.5	RUNNING
+2026-09-28	P1	제1공장	HCK	수소 첨가 분해	60000	57600	96.0	RUNNING
+2026-09-28	P1	제1공장	REF	접촉 개질	50000	45900	91.8	RUNNING
+2026-09-28	P2	제2공장	CDU	상압 증류	350000	304150	86.9	RUNNING
+2026-09-28	P2	제2공장	VDU	감압 증류	150000	128550	85.7	RUNNING
+2026-09-28	P2	제2공장	HDS	수소 첨가 탈황	120000	114720	95.6	RUNNING
+2026-09-29	P1	제1공장	CDU	상압 증류	400000	366000	91.5	RUNNING
+2026-09-29	P1	제1공장	RFCC	중질유 유동상 분해	90000	84510	93.9	RUNNING
+2026-09-29	P1	제1공장	HCK	수소 첨가 분해	60000	54960	91.6	RUNNING
+2026-09-29	P1	제1공장	REF	접촉 개질	50000	44350	88.7	RUNNING
+2026-09-29	P2	제2공장	CDU	상압 증류	350000	320600	91.6	RUNNING
+2026-09-29	P2	제2공장	VDU	감압 증류	150000	130650	87.1	RUNNING
+2026-09-29	P2	제2공장	HDS	수소 첨가 탈황	120000	108360	90.3	RUNNING
+2026-09-30	P1	제1공장	CDU	상압 증류	400000	365200	91.3	RUNNING
+2026-09-30	P1	제1공장	RFCC	중질유 유동상 분해	90000	83790	93.1	RUNNING
+2026-09-30	P1	제1공장	HCK	수소 첨가 분해	60000	58020	96.7	RUNNING
+2026-09-30	P1	제1공장	REF	접촉 개질	50000	42100	84.2	RUNNING
+2026-09-30	P2	제2공장	CDU	상압 증류	350000	337750	96.5	RUNNING
+2026-09-30	P2	제2공장	VDU	감압 증류	150000	142500	95.0	RUNNING
+2026-09-30	P2	제2공장	HDS	수소 첨가 탈황	120000	109800	91.5	RUNNING
+2026-10-01	P1	제1공장	CDU	상압 증류	400000	337600	84.4	RUNNING
+2026-10-01	P1	제1공장	RFCC	중질유 유동상 분해	90000	80640	89.6	RUNNING
+2026-10-01	P1	제1공장	HCK	수소 첨가 분해	60000	51060	85.1	RUNNING
+2026-10-01	P1	제1공장	REF	접촉 개질	50000	45050	90.1	RUNNING
+2026-10-01	P2	제2공장	CDU	상압 증류	350000	327600	93.6	RUNNING
+2026-10-01	P2	제2공장	VDU	감압 증류	150000	131100	87.4	RUNNING
+2026-10-01	P2	제2공장	HDS	수소 첨가 탈황	120000	109320	91.1	RUNNING
+2026-10-02	P1	제1공장	CDU	상압 증류	400000	388000	97.0	RUNNING
+2026-10-02	P1	제1공장	RFCC	중질유 유동상 분해	90000	78750	87.5	RUNNING
+2026-10-02	P1	제1공장	HCK	수소 첨가 분해	60000	51960	86.6	RUNNING
+2026-10-02	P1	제1공장	REF	접촉 개질	50000	42550	85.1	RUNNING
+2026-10-02	P2	제2공장	CDU	상압 증류	350000	330400	94.4	RUNNING
+2026-10-02	P2	제2공장	VDU	감압 증류	150000	137550	91.7	RUNNING
+2026-10-02	P2	제2공장	HDS	수소 첨가 탈황	120000	115920	96.6	RUNNING
+2026-10-03	P1	제1공장	CDU	상압 증류	400000	372000	93.0	RUNNING
+2026-10-03	P1	제1공장	RFCC	중질유 유동상 분해	90000	75690	84.1	RUNNING
+2026-10-03	P1	제1공장	HCK	수소 첨가 분해	60000	53940	89.9	RUNNING
+2026-10-03	P1	제1공장	REF	접촉 개질	50000	46250	92.5	RUNNING
+2026-10-03	P2	제2공장	CDU	상압 증류	350000	324100	92.6	RUNNING
+2026-10-03	P2	제2공장	VDU	감압 증류	150000	123900	82.6	RUNNING
+2026-10-03	P2	제2공장	HDS	수소 첨가 탈황	120000	102840	85.7	RUNNING
+2026-10-04	P1	제1공장	CDU	상압 증류	400000	356800	89.2	RUNNING
+2026-10-04	P1	제1공장	RFCC	중질유 유동상 분해	90000	84510	93.9	RUNNING
+2026-10-04	P1	제1공장	HCK	수소 첨가 분해	60000	56940	94.9	RUNNING
+2026-10-04	P1	제1공장	REF	접촉 개질	50000	45450	90.9	RUNNING
+2026-10-04	P2	제2공장	CDU	상압 증류	350000	330050	94.3	RUNNING
+2026-10-04	P2	제2공장	VDU	감압 증류	150000	135900	90.6	RUNNING
+2026-10-04	P2	제2공장	HDS	수소 첨가 탈황	120000	101160	84.3	RUNNING
+2026-10-05	P1	제1공장	CDU	상압 증류	400000	380400	95.1	RUNNING
+2026-10-05	P1	제1공장	RFCC	중질유 유동상 분해	90000	86670	96.3	RUNNING
+2026-10-05	P1	제1공장	HCK	수소 첨가 분해	60000	49980	83.3	RUNNING
+2026-10-05	P1	제1공장	REF	접촉 개질	50000	45950	91.9	RUNNING
+2026-10-05	P2	제2공장	CDU	상압 증류	350000	290500	83.0	RUNNING
+2026-10-05	P2	제2공장	VDU	감압 증류	150000	132150	88.1	RUNNING
+2026-10-05	P2	제2공장	HDS	수소 첨가 탈황	120000	99600	83.0	RUNNING
+2026-10-06	P1	제1공장	CDU	상압 증류	400000	366800	91.7	RUNNING
+2026-10-06	P1	제1공장	RFCC	중질유 유동상 분해	90000	80190	89.1	RUNNING
+2026-10-06	P1	제1공장	HCK	수소 첨가 분해	60000	50880	84.8	RUNNING
+2026-10-06	P1	제1공장	REF	접촉 개질	50000	47250	94.5	RUNNING
+2026-10-06	P2	제2공장	CDU	상압 증류	350000	329700	94.2	RUNNING
+2026-10-06	P2	제2공장	VDU	감압 증류	150000	123450	82.3	RUNNING
+2026-10-06	P2	제2공장	HDS	수소 첨가 탈황	120000	100080	83.4	RUNNING
+2026-10-07	P1	제1공장	CDU	상압 증류	400000	370800	92.7	RUNNING
+2026-10-07	P1	제1공장	RFCC	중질유 유동상 분해	90000	73980	82.2	RUNNING
+2026-10-07	P1	제1공장	HCK	수소 첨가 분해	60000	50400	84.0	RUNNING
+2026-10-07	P1	제1공장	REF	접촉 개질	50000	44350	88.7	RUNNING
+2026-10-07	P2	제2공장	CDU	상압 증류	350000	310800	88.8	RUNNING
+2026-10-07	P2	제2공장	VDU	감압 증류	150000	129900	86.6	RUNNING
+2026-10-07	P2	제2공장	HDS	수소 첨가 탈황	120000	100320	83.6	RUNNING
+2026-10-08	P1	제1공장	CDU	상압 증류	400000	381600	95.4	RUNNING
+2026-10-08	P1	제1공장	RFCC	중질유 유동상 분해	90000	78300	87.0	RUNNING
+2026-10-08	P1	제1공장	HCK	수소 첨가 분해	60000	51780	86.3	RUNNING
+2026-10-08	P1	제1공장	REF	접촉 개질	50000	41200	82.4	RUNNING
+2026-10-08	P2	제2공장	CDU	상압 증류	350000	310800	88.8	RUNNING
+2026-10-08	P2	제2공장	VDU	감압 증류	150000	140400	93.6	RUNNING
+2026-10-08	P2	제2공장	HDS	수소 첨가 탈황	120000	114120	95.1	RUNNING
+2026-10-09	P1	제1공장	CDU	상압 증류	400000	336000	84.0	RUNNING
+2026-10-09	P1	제1공장	RFCC	중질유 유동상 분해	90000	85050	94.5	RUNNING
+2026-10-09	P1	제1공장	HCK	수소 첨가 분해	60000	55860	93.1	RUNNING
+2026-10-09	P1	제1공장	REF	접촉 개질	50000	46000	92.0	RUNNING
+2026-10-09	P2	제2공장	CDU	상압 증류	350000	337050	96.3	RUNNING
+2026-10-09	P2	제2공장	VDU	감압 증류	150000	123450	82.3	RUNNING
+2026-10-09	P2	제2공장	HDS	수소 첨가 탈황	120000	104280	86.9	RUNNING
+2026-10-10	P1	제1공장	CDU	상압 증류	400000	366400	91.6	RUNNING
+2026-10-10	P1	제1공장	RFCC	중질유 유동상 분해	90000	79740	88.6	RUNNING
+2026-10-10	P1	제1공장	HCK	수소 첨가 분해	60000	51240	85.4	RUNNING
+2026-10-10	P1	제1공장	REF	접촉 개질	50000	41650	83.3	RUNNING
+2026-10-10	P2	제2공장	CDU	상압 증류	350000	338450	96.7	RUNNING
+2026-10-10	P2	제2공장	VDU	감압 증류	150000	128100	85.4	RUNNING
+2026-10-10	P2	제2공장	HDS	수소 첨가 탈황	120000	114840	95.7	RUNNING
+2026-10-11	P1	제1공장	CDU	상압 증류	400000	332800	83.2	RUNNING
+2026-10-11	P1	제1공장	RFCC	중질유 유동상 분해	90000	77130	85.7	RUNNING
+2026-10-11	P1	제1공장	HCK	수소 첨가 분해	60000	54600	91.0	RUNNING
+2026-10-11	P1	제1공장	REF	접촉 개질	50000	47650	95.3	RUNNING
+2026-10-11	P2	제2공장	CDU	상압 증류	350000	300300	85.8	RUNNING
+2026-10-11	P2	제2공장	VDU	감압 증류	150000	144000	96.0	RUNNING
+2026-10-11	P2	제2공장	HDS	수소 첨가 탈황	120000	113040	94.2	RUNNING
+2026-10-12	P1	제1공장	CDU	상압 증류	400000	349200	87.3	RUNNING
+2026-10-12	P1	제1공장	RFCC	중질유 유동상 분해	90000	76950	85.5	RUNNING
+2026-10-12	P1	제1공장	HCK	수소 첨가 분해	60000	51060	85.1	RUNNING
+2026-10-12	P1	제1공장	REF	접촉 개질	50000	48050	96.1	RUNNING
+2026-10-12	P2	제2공장	CDU	상압 증류	350000	288050	82.3	RUNNING
+2026-10-12	P2	제2공장	VDU	감압 증류	150000	143550	95.7	RUNNING
+2026-10-12	P2	제2공장	HDS	수소 첨가 탈황	120000	110520	92.1	RUNNING
+2026-10-13	P1	제1공장	CDU	상압 증류	400000	368000	92.0	RUNNING
+2026-10-13	P1	제1공장	RFCC	중질유 유동상 분해	90000	83790	93.1	RUNNING
+2026-10-13	P1	제1공장	HCK	수소 첨가 분해	60000	57480	95.8	RUNNING
+2026-10-13	P1	제1공장	REF	접촉 개질	50000	45050	90.1	RUNNING
+2026-10-13	P2	제2공장	CDU	상압 증류	350000	315700	90.2	RUNNING
+2026-10-13	P2	제2공장	VDU	감압 증류	150000	127050	84.7	RUNNING
+2026-10-13	P2	제2공장	HDS	수소 첨가 탈황	120000	107760	89.8	RUNNING
+2026-10-14	P1	제1공장	CDU	상압 증류	400000	329600	82.4	RUNNING
+2026-10-14	P1	제1공장	RFCC	중질유 유동상 분해	90000	76050	84.5	RUNNING
+2026-10-14	P1	제1공장	HCK	수소 첨가 분해	60000	50940	84.9	RUNNING
+2026-10-14	P1	제1공장	REF	접촉 개질	50000	46300	92.6	RUNNING
+2026-10-14	P2	제2공장	CDU	상압 증류	350000	316400	90.4	RUNNING
+2026-10-14	P2	제2공장	VDU	감압 증류	150000	127800	85.2	RUNNING
+2026-10-14	P2	제2공장	HDS	수소 첨가 탈황	120000	108600	90.5	RUNNING
+2026-10-15	P1	제1공장	CDU	상압 증류	400000	330000	82.5	RUNNING
+2026-10-15	P1	제1공장	RFCC	중질유 유동상 분해	90000	75150	83.5	RUNNING
+2026-10-15	P1	제1공장	HCK	수소 첨가 분해	60000	55080	91.8	RUNNING
+2026-10-15	P1	제1공장	REF	접촉 개질	50000	47600	95.2	RUNNING
+2026-10-15	P2	제2공장	CDU	상압 증류	350000	288750	82.5	RUNNING
+2026-10-15	P2	제2공장	VDU	감압 증류	150000	145050	96.7	RUNNING
+2026-10-15	P2	제2공장	HDS	수소 첨가 탈황	120000	105000	87.5	RUNNING
+2026-10-16	P1	제1공장	CDU	상압 증류	400000	334000	83.5	RUNNING
+2026-10-16	P1	제1공장	RFCC	중질유 유동상 분해	90000	75330	83.7	RUNNING
+2026-10-16	P1	제1공장	HCK	수소 첨가 분해	60000	51840	86.4	RUNNING
+2026-10-16	P1	제1공장	REF	접촉 개질	50000	47100	94.2	RUNNING
+2026-10-16	P2	제2공장	CDU	상압 증류	350000	298550	85.3	RUNNING
+2026-10-16	P2	제2공장	VDU	감압 증류	150000	129000	86.0	RUNNING
+2026-10-16	P2	제2공장	HDS	수소 첨가 탈황	120000	109200	91.0	RUNNING
+2026-10-17	P1	제1공장	CDU	상압 증류	400000	336800	84.2	RUNNING
+2026-10-17	P1	제1공장	RFCC	중질유 유동상 분해	90000	85320	94.8	RUNNING
+2026-10-17	P1	제1공장	HCK	수소 첨가 분해	60000	49800	83.0	RUNNING
+2026-10-17	P1	제1공장	REF	접촉 개질	50000	41250	82.5	RUNNING
+2026-10-17	P2	제2공장	CDU	상압 증류	350000	339500	97.0	RUNNING
+2026-10-17	P2	제2공장	VDU	감압 증류	150000	136800	91.2	RUNNING
+2026-10-17	P2	제2공장	HDS	수소 첨가 탈황	120000	109560	91.3	RUNNING
+2026-10-18	P1	제1공장	CDU	상압 증류	400000	374000	93.5	RUNNING
+2026-10-18	P1	제1공장	RFCC	중질유 유동상 분해	90000	77850	86.5	RUNNING
+2026-10-18	P1	제1공장	HCK	수소 첨가 분해	60000	49740	82.9	RUNNING
+2026-10-18	P1	제1공장	REF	접촉 개질	50000	43200	86.4	RUNNING
+2026-10-18	P2	제2공장	CDU	상압 증류	350000	287350	82.1	RUNNING
+2026-10-18	P2	제2공장	VDU	감압 증류	150000	133500	89.0	RUNNING
+2026-10-18	P2	제2공장	HDS	수소 첨가 탈황	120000	98760	82.3	RUNNING
+2026-10-19	P1	제1공장	CDU	상압 증류	400000	341200	85.3	RUNNING
+2026-10-19	P1	제1공장	RFCC	중질유 유동상 분해	90000	80820	89.8	RUNNING
+2026-10-19	P1	제1공장	HCK	수소 첨가 분해	60000	53280	88.8	RUNNING
+2026-10-19	P1	제1공장	REF	접촉 개질	50000	43900	87.8	RUNNING
+2026-10-19	P2	제2공장	CDU	상압 증류	350000	310100	88.6	RUNNING
+2026-10-19	P2	제2공장	VDU	감압 증류	150000	136950	91.3	RUNNING
+2026-10-19	P2	제2공장	HDS	수소 첨가 탈황	120000	104640	87.2	RUNNING
+2026-10-20	P1	제1공장	CDU	상압 증류	400000	380800	95.2	RUNNING
+2026-10-20	P1	제1공장	RFCC	중질유 유동상 분해	90000	79920	88.8	RUNNING
+2026-10-20	P1	제1공장	HCK	수소 첨가 분해	60000	49320	82.2	RUNNING
+2026-10-20	P1	제1공장	REF	접촉 개질	50000	47550	95.1	RUNNING
+2026-10-20	P2	제2공장	CDU	상압 증류	350000	311150	88.9	RUNNING
+2026-10-20	P2	제2공장	VDU	감압 증류	150000	132300	88.2	RUNNING
+2026-10-20	P2	제2공장	HDS	수소 첨가 탈황	120000	112440	93.7	RUNNING
+2026-10-21	P1	제1공장	CDU	상압 증류	400000	347600	86.9	RUNNING
+2026-10-21	P1	제1공장	RFCC	중질유 유동상 분해	90000	79650	88.5	RUNNING
+2026-10-21	P1	제1공장	HCK	수소 첨가 분해	60000	53280	88.8	RUNNING
+2026-10-21	P1	제1공장	REF	접촉 개질	50000	41200	82.4	RUNNING
+2026-10-21	P2	제2공장	CDU	상압 증류	350000	306600	87.6	RUNNING
+2026-10-21	P2	제2공장	VDU	감압 증류	150000	129450	86.3	RUNNING
+2026-10-21	P2	제2공장	HDS	수소 첨가 탈황	120000	105360	87.8	RUNNING
+2026-10-22	P1	제1공장	CDU	상압 증류	400000	330000	82.5	RUNNING
+2026-10-22	P1	제1공장	RFCC	중질유 유동상 분해	90000	80910	89.9	RUNNING
+2026-10-22	P1	제1공장	HCK	수소 첨가 분해	60000	53700	89.5	RUNNING
+2026-10-22	P1	제1공장	REF	접촉 개질	50000	45300	90.6	RUNNING
+2026-10-22	P2	제2공장	CDU	상압 증류	350000	301350	86.1	RUNNING
+2026-10-22	P2	제2공장	VDU	감압 증류	150000	144450	96.3	RUNNING
+2026-10-22	P2	제2공장	HDS	수소 첨가 탈황	120000	112320	93.6	RUNNING
+2026-10-23	P1	제1공장	CDU	상압 증류	400000	347200	86.8	RUNNING
+2026-10-23	P1	제1공장	RFCC	중질유 유동상 분해	90000	86760	96.4	RUNNING
+2026-10-23	P1	제1공장	HCK	수소 첨가 분해	60000	50280	83.8	RUNNING
+2026-10-23	P1	제1공장	REF	접촉 개질	50000	43450	86.9	RUNNING
+2026-10-23	P2	제2공장	CDU	상압 증류	350000	293300	83.8	RUNNING
+2026-10-23	P2	제2공장	VDU	감압 증류	150000	129000	86.0	RUNNING
+2026-10-23	P2	제2공장	HDS	수소 첨가 탈황	120000	107280	89.4	RUNNING
+2026-10-24	P1	제1공장	CDU	상압 증류	400000	345600	86.4	RUNNING
+2026-10-24	P1	제1공장	RFCC	중질유 유동상 분해	90000	78840	87.6	RUNNING
+2026-10-24	P1	제1공장	HCK	수소 첨가 분해	60000	52320	87.2	RUNNING
+2026-10-24	P1	제1공장	REF	접촉 개질	50000	44700	89.4	RUNNING
+2026-10-24	P2	제2공장	CDU	상압 증류	350000	296100	84.6	RUNNING
+2026-10-24	P2	제2공장	VDU	감압 증류	150000	132450	88.3	RUNNING
+2026-10-24	P2	제2공장	HDS	수소 첨가 탈황	120000	112200	93.5	RUNNING
+2026-10-25	P1	제1공장	CDU	상압 증류	400000	337600	84.4	RUNNING
+2026-10-25	P1	제1공장	RFCC	중질유 유동상 분해	90000	80190	89.1	RUNNING
+2026-10-25	P1	제1공장	HCK	수소 첨가 분해	60000	49800	83.0	RUNNING
+2026-10-25	P1	제1공장	REF	접촉 개질	50000	41950	83.9	RUNNING
+2026-10-25	P2	제2공장	CDU	상압 증류	350000	305900	87.4	RUNNING
+2026-10-25	P2	제2공장	VDU	감압 증류	150000	138450	92.3	RUNNING
+2026-10-25	P2	제2공장	HDS	수소 첨가 탈황	120000	113520	94.6	RUNNING
+2026-10-26	P1	제1공장	CDU	상압 증류	400000	338800	84.7	RUNNING
+2026-10-26	P1	제1공장	RFCC	중질유 유동상 분해	90000	81000	90.0	RUNNING
+2026-10-26	P1	제1공장	HCK	수소 첨가 분해	60000	51900	86.5	RUNNING
+2026-10-26	P1	제1공장	REF	접촉 개질	50000	45050	90.1	RUNNING
+2026-10-26	P2	제2공장	CDU	상압 증류	350000	323050	92.3	RUNNING
+2026-10-26	P2	제2공장	VDU	감압 증류	150000	133800	89.2	RUNNING
+2026-10-26	P2	제2공장	HDS	수소 첨가 탈황	120000	105240	87.7	RUNNING
+2026-10-27	P1	제1공장	CDU	상압 증류	400000	348000	87.0	RUNNING
+2026-10-27	P1	제1공장	RFCC	중질유 유동상 분해	90000	86130	95.7	RUNNING
+2026-10-27	P1	제1공장	HCK	수소 첨가 분해	60000	51240	85.4	RUNNING
+2026-10-27	P1	제1공장	REF	접촉 개질	50000	44150	88.3	RUNNING
+2026-10-27	P2	제2공장	CDU	상압 증류	350000	320600	91.6	RUNNING
+2026-10-27	P2	제2공장	VDU	감압 증류	150000	140250	93.5	RUNNING
+2026-10-27	P2	제2공장	HDS	수소 첨가 탈황	120000	110280	91.9	RUNNING
+2026-10-28	P1	제1공장	CDU	상압 증류	400000	350400	87.6	RUNNING
+2026-10-28	P1	제1공장	RFCC	중질유 유동상 분해	90000	84150	93.5	RUNNING
+2026-10-28	P1	제1공장	HCK	수소 첨가 분해	60000	52440	87.4	RUNNING
+2026-10-28	P1	제1공장	REF	접촉 개질	50000	44100	88.2	RUNNING
+2026-10-28	P2	제2공장	CDU	상압 증류	350000	290150	82.9	RUNNING
+2026-10-28	P2	제2공장	VDU	감압 증류	150000	139350	92.9	RUNNING
+2026-10-28	P2	제2공장	HDS	수소 첨가 탈황	120000	111240	92.7	RUNNING
+2026-10-29	P1	제1공장	CDU	상압 증류	400000	337200	84.3	RUNNING
+2026-10-29	P1	제1공장	RFCC	중질유 유동상 분해	90000	75420	83.8	RUNNING
+2026-10-29	P1	제1공장	HCK	수소 첨가 분해	60000	54660	91.1	RUNNING
+2026-10-29	P1	제1공장	REF	접촉 개질	50000	46950	93.9	RUNNING
+2026-10-29	P2	제2공장	CDU	상압 증류	350000	287350	82.1	RUNNING
+2026-10-29	P2	제2공장	VDU	감압 증류	150000	136800	91.2	RUNNING
+2026-10-29	P2	제2공장	HDS	수소 첨가 탈황	120000	114600	95.5	RUNNING
+2026-10-30	P1	제1공장	CDU	상압 증류	400000	360400	90.1	RUNNING
+2026-10-30	P1	제1공장	RFCC	중질유 유동상 분해	90000	76050	84.5	RUNNING
+2026-10-30	P1	제1공장	HCK	수소 첨가 분해	60000	49980	83.3	RUNNING
+2026-10-30	P1	제1공장	REF	접촉 개질	50000	45750	91.5	RUNNING
+2026-10-30	P2	제2공장	CDU	상압 증류	350000	306600	87.6	RUNNING
+2026-10-30	P2	제2공장	VDU	감압 증류	150000	136200	90.8	RUNNING
+2026-10-30	P2	제2공장	HDS	수소 첨가 탈황	120000	111840	93.2	RUNNING
+2026-10-31	P1	제1공장	CDU	상압 증류	400000	359600	89.9	RUNNING
+2026-10-31	P1	제1공장	RFCC	중질유 유동상 분해	90000	86040	95.6	RUNNING
+2026-10-31	P1	제1공장	HCK	수소 첨가 분해	60000	50640	84.4	RUNNING
+2026-10-31	P1	제1공장	REF	접촉 개질	50000	44600	89.2	RUNNING
+2026-10-31	P2	제2공장	CDU	상압 증류	350000	289450	82.7	RUNNING
+2026-10-31	P2	제2공장	VDU	감압 증류	150000	126750	84.5	RUNNING
+2026-10-31	P2	제2공장	HDS	수소 첨가 탈황	120000	108960	90.8	RUNNING
+\.
+
+
+--
+-- Data for Name: station_master; Type: TABLE DATA; Schema: public; Owner: gscode_data_owner
+--
+
+COPY public.station_master (station_id, station_name, region, city, operation_type, is_self, has_ev_charger, has_car_wash, pump_count, opened_on, status) FROM stdin;
+ST0001	강남구 새길주유소	서울	강남구	자영	t	t	f	11	2010-10-07	OPEN
+ST0003	마포구 남부주유소	서울	마포구	자영	t	f	t	4	2009-11-09	OPEN
+ST0005	송파구 동부주유소	서울	송파구	자영	t	f	t	8	2002-06-11	OPEN
+ST0007	성남시 서부주유소	경기	성남시	자영	t	f	f	4	1996-11-19	OPEN
+ST0009	수원시 동부주유소	경기	수원시	자영	t	f	t	7	2014-12-15	OPEN
+ST0011	고양시 동부주유소	경기	고양시	자영	t	f	f	7	2005-06-03	OPEN
+ST0013	연수구 한빛주유소	인천	연수구	직영	t	f	f	8	2001-11-17	CLOSED
+ST0015	해운대구 하나주유소	부산	해운대구	자영	f	f	f	6	2004-05-23	OPEN
+ST0017	수성구 동부주유소	대구	수성구	자영	f	f	f	12	2000-02-29	OPEN
+ST0019	유성구 동부주유소	대전	유성구	자영	f	f	t	12	2020-03-31	OPEN
+ST0021	서구 푸른주유소	광주	서구	직영	t	f	t	5	2003-05-17	OPEN
+ST0023	남구 동부주유소	울산	남구	자영	t	f	f	8	2008-02-20	OPEN
+ST0025	춘천시 남부주유소	강원	춘천시	자영	t	t	t	9	2005-04-24	OPEN
+ST0027	청주시 남부주유소	충북	청주시	자영	f	t	t	10	2009-10-21	OPEN
+ST0029	천안시 남부주유소	충남	천안시	자영	t	f	t	11	2013-01-21	OPEN
+ST0031	전주시 동부주유소	전북	전주시	직영	t	f	f	10	1999-01-06	CLOSED
+ST0033	여수시 서부주유소	전남	여수시	직영	t	t	f	4	2018-11-30	OPEN
+ST0035	포항시 북부주유소	경북	포항시	직영	f	t	t	5	2019-02-25	OPEN
+ST0037	창원시 중앙주유소	경남	창원시	자영	f	t	f	8	2002-01-14	OPEN
+ST0039	제주시 동부주유소	제주	제주시	직영	t	f	t	10	2005-11-20	OPEN
+ST0002	강남구 서부주유소	서울	강남구	자영	f	f	t	12	2018-02-24	OPEN
+ST0004	마포구 새길주유소	서울	마포구	자영	t	f	f	12	2009-02-24	OPEN
+ST0006	송파구 서부주유소	서울	송파구	직영	t	f	t	10	1995-02-26	OPEN
+ST0008	성남시 푸른주유소	경기	성남시	자영	f	f	t	8	1999-10-13	OPEN
+ST0010	수원시 한빛주유소	경기	수원시	자영	f	f	f	7	2007-03-22	OPEN
+ST0012	고양시 서부주유소	경기	고양시	자영	t	f	t	9	2013-10-14	OPEN
+ST0014	연수구 하나주유소	인천	연수구	자영	f	t	t	9	2011-02-16	OPEN
+ST0016	해운대구 서부주유소	부산	해운대구	자영	f	t	f	4	2000-03-08	OPEN
+ST0018	수성구 새길주유소	대구	수성구	자영	f	t	t	11	2005-09-12	OPEN
+ST0020	유성구 남부주유소	대전	유성구	직영	t	t	t	4	2020-10-04	OPEN
+ST0022	서구 중앙주유소	광주	서구	자영	f	f	t	12	2009-11-11	OPEN
+ST0024	남구 중앙주유소	울산	남구	자영	t	f	f	7	2000-02-19	OPEN
+ST0026	춘천시 서부주유소	강원	춘천시	직영	t	t	f	8	2001-03-14	OPEN
+ST0028	청주시 제일주유소	충북	청주시	자영	f	t	t	4	2014-02-05	OPEN
+ST0030	천안시 한빛주유소	충남	천안시	자영	f	f	t	9	1999-06-01	OPEN
+ST0032	전주시 한빛주유소	전북	전주시	자영	t	f	t	5	1998-11-28	OPEN
+ST0034	여수시 한빛주유소	전남	여수시	자영	t	t	t	4	2006-02-17	OPEN
+ST0036	포항시 새길주유소	경북	포항시	직영	f	f	t	10	2016-05-18	OPEN
+ST0038	창원시 중앙주유소	경남	창원시	직영	t	t	t	5	2020-01-03	OPEN
+ST0040	제주시 남부주유소	제주	제주시	자영	f	t	f	8	2018-08-19	OPEN
+\.
+
+
+--
+-- Name: crude_import_monthly crude_import_monthly_pkey; Type: CONSTRAINT; Schema: public; Owner: gscode_data_owner
+--
+
+ALTER TABLE ONLY public.crude_import_monthly
+    ADD CONSTRAINT crude_import_monthly_pkey PRIMARY KEY (import_month, country_code, crude_grade);
+
+
+--
+-- Name: refinery_unit_daily refinery_unit_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: gscode_data_owner
+--
+
+ALTER TABLE ONLY public.refinery_unit_daily
+    ADD CONSTRAINT refinery_unit_daily_pkey PRIMARY KEY (operation_date, plant_code, unit_code);
+
+
+--
+-- Name: station_master station_master_pkey; Type: CONSTRAINT; Schema: public; Owner: gscode_data_owner
+--
+
+ALTER TABLE ONLY public.station_master
+    ADD CONSTRAINT station_master_pkey PRIMARY KEY (station_id);
+
+
+--
+-- Name: DATABASE gscode_data; Type: ACL; Schema: -; Owner: gscode_data_owner
+--
+
+REVOKE CONNECT,TEMPORARY ON DATABASE gscode_data FROM PUBLIC;
+GRANT CONNECT ON DATABASE gscode_data TO gscode_app_provisioner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION gscode_app_provisioner;
+GRANT CONNECT ON DATABASE gscode_data TO "app-29.prod-rw";
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: gscode_data_owner
+--
+
+REVOKE USAGE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION gscode_app_provisioner;
+GRANT USAGE ON SCHEMA public TO "app-29.prod-rw";
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE crude_import_monthly; Type: ACL; Schema: public; Owner: gscode_data_owner
+--
+
+GRANT SELECT ON TABLE public.crude_import_monthly TO gscode_app_provisioner WITH GRANT OPTION;
+
+
+--
+-- Name: TABLE refinery_unit_daily; Type: ACL; Schema: public; Owner: gscode_data_owner
+--
+
+GRANT SELECT ON TABLE public.refinery_unit_daily TO gscode_app_provisioner WITH GRANT OPTION;
+
+
+--
+-- Name: TABLE station_master; Type: ACL; Schema: public; Owner: gscode_data_owner
+--
+
+GRANT SELECT ON TABLE public.station_master TO gscode_app_provisioner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION gscode_app_provisioner;
+GRANT SELECT ON TABLE public.station_master TO "app-29.prod-rw";
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: gscode_data_owner
+--
+
+ALTER DEFAULT PRIVILEGES FOR ROLE gscode_data_owner IN SCHEMA public GRANT SELECT ON TABLES TO gscode_app_provisioner WITH GRANT OPTION;
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict acXdIUBRod4mhiBa8vxUV87MMhATD0zsnhjhc8ziNfaVtid7DXaXFMstzEs4cdM
+

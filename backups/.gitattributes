@@ -1,0 +1,5 @@
+# 백업 파일은 받은 그대로(체크섬 그대로) 보관합니다. 줄바꿈 변환을 하지 않습니다.
+*.sql -text
+*.tsv -text
+SHA256SUMS -text
+aws-final-*/s3/** binary
