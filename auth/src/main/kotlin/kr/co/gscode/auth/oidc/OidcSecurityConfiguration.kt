@@ -2,6 +2,7 @@ package kr.co.gscode.auth.oidc
 
 import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlow
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessService
@@ -169,14 +170,12 @@ class OidcSecurityConfiguration {
                                     )
                                 }
                             cookies.set(response, grant)
-                            val appState = request.getAttribute(ConcurrentOidcRequestRepository.APP_STATE) as? String
+                            val appFlow = request.getAttribute(ConcurrentOidcRequestRepository.APP_FLOW) as? AppLoginFlow
                             response.sendRedirect(
-                                if (appState ==
-                                    null
-                                ) {
+                                if (appFlow == null) {
                                     grant.newMemberId?.let { "${browser.successUrl}?newMember=$it" } ?: browser.successUrl
                                 } else {
-                                    appAccess.login(appState, grant.browserToken)
+                                    appAccess.login(appFlow, grant.browserToken)
                                 },
                             )
                         } catch (failure: AppAccessFailure) {

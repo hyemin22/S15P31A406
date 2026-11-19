@@ -232,6 +232,8 @@ flowchart LR
 
 ### 7.3 Redis가 가득 차는 공격
 
+> 구현(S15P31A406-600, [ADR 0060 보완](adr/0060-oidc-login-state-jwe-cookie.md#보완-앱-로그인-흐름도-로그인-전에는-서버에-두지-않는다-s15p31a406-600-2026-11-19)): 앱 로그인 흐름의 로그인 전 Redis 키를 없앴습니다. 시작은 흐름 쿠키·state(JWE)만 만들고, 중앙 로그인을 확인한 뒤에만 일회용 코드를 Redis에 둡니다. 7.2와 합쳐 로그인 전 경로는 Redis에 쓰지 않습니다. 아래 방어 층 1·2·5(IP 제한, Envoy 요청 제한, Redis 메모리 감시)는 여전히 후속입니다.
+
 - 로그인 전 주소가 Redis에 쓰면, 익명 요청으로 128MB(noeviction)를 채워 모든 사용자의 로그인·세션 쓰기를 실패시킬 수 있습니다.
 - **같은 위험이 지금도 있습니다**: `/_gscode/auth/start`가 로그인 전에 `auth:app-flow:*` 키를 10분 TTL로 만듭니다(`AppLoginFlowRepository.kt`). 브라우저당 8개 제한은 쿠키 개수로 세므로 쿠키를 보내지 않으면 우회됩니다.
 - 방어 층:
@@ -650,7 +652,7 @@ flowchart LR
 | S15P31A406-580 | pod 1개 상태 그대로 스트레스 테스트(기준선), 이 문서의 측정 결과 |
 | S15P31A406-607 | 트러블슈팅·회고 문서([회고](stress-test-retrospective.md)) |
 | S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
-| S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
+| S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3). **병합**([ADR 0060 보완](adr/0060-oidc-login-state-jwe-cookie.md)), 운영은 auth 릴리스만 하면 됨 |
 | S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한·pod 3·머리말 파일 캐시(7.5). 매니페스트 반영, 운영은 master 릴리스 뒤 K에서 재측정 |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한·만료 전 미리 갱신(7.4). 템플릿 반영 완료, 운영 재측정(ST-05 만료 순간 실행 1건)은 릴리스와 측정 앱 반영 뒤 |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |

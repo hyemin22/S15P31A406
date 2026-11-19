@@ -2,6 +2,7 @@ package kr.co.gscode.auth.oidc
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlow
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.loginstate.LoginStateCodec
@@ -16,6 +17,7 @@ import org.springframework.security.oauth2.core.endpoint.PkceParameterNames
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 
 /**
  * state별 로그인 진행 정보(PKCE 검증값, nonce, appState)를 서버에 두지 않고 JWE 쿠키 `__Host-gscode_oidc_<state>`에 담습니다(ADR 0060).
@@ -41,7 +43,7 @@ class ConcurrentOidcRequestRepository(
     ) {
         requireSingle(request, "appState")
         if (pendingCount(request) >= MAX_PENDING) throw AppAccessFailure(429)
-        val appState = request.getParameter("appState")?.also { flows.find(it) }
+        val appFlow = request.getParameter("appState")?.let { flows.find(it) }
         val state = requireNotNull(authorizationRequest.state)
         require(STATE.matches(state)) { "로그인 state 형식이 올바르지 않습니다." }
         val registrationId = requireNotNull(authorizationRequest.getAttribute<String>(OAuth2ParameterNames.REGISTRATION_ID))
@@ -55,7 +57,12 @@ class ConcurrentOidcRequestRepository(
                 // 등록 정보의 Redirect URI가 템플릿이라 요청마다 달라질 때만 담습니다. 보통은 등록 정보에서 다시 만듭니다.
                 val redirectUri = requireNotNull(authorizationRequest.redirectUri)
                 if (redirectUri != registration.redirectUri) put(REDIRECT_CLAIM, redirectUri)
-                appState?.let { put(APP_STATE_CLAIM, it) }
+                // 앱 로그인 state(JWE)를 통째로 넣지 않고 연 값만 담아 쿠키를 작게 둡니다.
+                appFlow?.let {
+                    put(APP_FLOW_ID_CLAIM, it.id)
+                    put(APP_FLOW_HOST_CLAIM, it.host)
+                    put(APP_FLOW_EXPIRY_CLAIM, it.expiresAt.epochSecond.toString())
+                }
             }
         write(response, COOKIE_PREFIX + state, codec.seal(LoginStateType.OIDC_REQUEST, values, TTL), TTL)
         browserId(request) ?: write(response, BROWSER_COOKIE, LoginStateCodec.randomToken(), TTL)
@@ -72,7 +79,7 @@ class ConcurrentOidcRequestRepository(
         if (request.cookies.orEmpty().any { it.name == COOKIE_PREFIX + state }) write(response, COOKIE_PREFIX + state, "", Duration.ZERO)
         val claimed = pending(request) ?: return null
         request.setAttribute(LOGIN_STATE, claimed)
-        claimed.appState?.let { request.setAttribute(APP_STATE, it) }
+        claimed.appFlow?.let { request.setAttribute(APP_FLOW, it) }
         return claimed.authorization
     }
 
@@ -118,7 +125,15 @@ class ConcurrentOidcRequestRepository(
                         OidcParameterNames.NONCE to nonce,
                     ),
                 ).build()
-        return PendingLogin(state, authorization, values[APP_STATE_CLAIM], Duration.between(clock.instant(), opened.expiresAt))
+        val appFlow =
+            values[APP_FLOW_ID_CLAIM]?.let { id ->
+                AppLoginFlow(
+                    id,
+                    values[APP_FLOW_HOST_CLAIM] ?: return null,
+                    Instant.ofEpochSecond(values[APP_FLOW_EXPIRY_CLAIM]?.toLongOrNull() ?: return null),
+                )
+            }
+        return PendingLogin(state, authorization, appFlow, Duration.between(clock.instant(), opened.expiresAt))
     }
 
     private fun pendingCount(request: HttpServletRequest): Int =
@@ -160,7 +175,7 @@ class ConcurrentOidcRequestRepository(
     data class PendingLogin(
         val state: String,
         val authorization: OAuth2AuthorizationRequest,
-        val appState: String?,
+        val appFlow: AppLoginFlow?,
         val remaining: Duration,
     )
 
@@ -174,7 +189,7 @@ class ConcurrentOidcRequestRepository(
         const val MAX_PENDING = 4
         const val COOKIE_PREFIX = "__Host-gscode_oidc_"
         const val BROWSER_COOKIE = "__Host-gscode_login_browser"
-        const val APP_STATE = "gscode.oidc.app-state"
+        const val APP_FLOW = "gscode.oidc.app-flow"
         const val LOGIN_STATE = "gscode.oidc.login-state"
 
         /** state와 브라우저 식별자는 32바이트 난수의 base64url(43자)입니다. 쿠키 이름에 그대로 씁니다. */
@@ -184,6 +199,8 @@ class ConcurrentOidcRequestRepository(
         private const val VERIFIER_CLAIM = "cv"
         private const val NONCE_CLAIM = "n"
         private const val REDIRECT_CLAIM = "ru"
-        private const val APP_STATE_CLAIM = "as"
+        private const val APP_FLOW_ID_CLAIM = "ai"
+        private const val APP_FLOW_HOST_CLAIM = "ah"
+        private const val APP_FLOW_EXPIRY_CLAIM = "ae"
     }
 }

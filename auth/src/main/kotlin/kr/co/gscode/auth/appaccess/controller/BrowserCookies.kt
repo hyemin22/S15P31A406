@@ -30,11 +30,12 @@ class BrowserCookies(
 
     fun clear(response: HttpServletResponse) = write(response, NAME, "", Duration.ZERO)
 
+    /** 앱 로그인 흐름 쿠키. 값은 흐름 ID·앱 호스트·돌아갈 경로를 담은 JWE입니다(AppLoginFlowRepository). */
     fun flow(
         response: HttpServletResponse,
-        state: String,
-        verifier: String,
-    ) = write(response, FLOW_PREFIX + state, verifier, Duration.ofMinutes(5))
+        id: String,
+        value: String,
+    ) = write(response, FLOW_PREFIX + id, value, Duration.ofMinutes(5))
 
     fun clearFlow(
         response: HttpServletResponse,
