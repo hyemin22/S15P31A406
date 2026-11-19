@@ -1,0 +1,42 @@
+{
+  "scenario": "ST-09",
+  "target": "prod",
+  "startedAt": "2026-11-19T17:14:35Z",
+  "title": "auth 판정 한계",
+  "model": "ramping-arrival-rate",
+  "unit": "rps",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 1600
+    },
+    {
+      "label": "01-1600rps",
+      "from": 10,
+      "to": 70,
+      "target": 1600
+    },
+    {
+      "label": "ramp",
+      "from": 70,
+      "to": 80,
+      "target": 2400
+    },
+    {
+      "label": "02-2400rps",
+      "from": 80,
+      "to": 140,
+      "target": 2400
+    },
+    {
+      "label": "hold-2400rps",
+      "from": 140,
+      "to": 260,
+      "target": 2400
+    }
+  ],
+  "totalSec": 260,
+  "host": "stress-static.dev.gscode.co.kr"
+}
