@@ -47,6 +47,7 @@
 │   └── terraform/            #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
 ├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
 ├── tools/
+│   ├── load-test/            #   서버 스트레스 테스트: k6 시나리오 ST-00~09, 사전 확인·전송량 계산·로컬 리허설, 서버 지표 수집, 표·그래프 보고서 생성 (ADR 0058)
 │   ├── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
 │   ├── pglite-probe/         #   PGlite ↔ Spring/JDBC 격리 검증 (-PpgliteProbe로만 포함, ADR 0045)
 │   └── start-launcher/        #   Windows 시작 도우미: 설치·실행 주소·Codex·저장소 인계 (S15P31A406-214)

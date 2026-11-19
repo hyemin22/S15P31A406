@@ -16,7 +16,7 @@ S15P31A406-173에서는 Authorization을 외부 인증 서버에 전달합니다
 - ALB가 HTTPS를 종료하고 Host를 보존하여 Gateway의 8080 포트로 보냅니다. ALB HTTP 리스너는 HTTPS로 이동시킵니다. 인증 서버의 백엔드 포트도 실제 Service와 맞춥니다.
 - auth DB 계정에는 기존 member 권한과 app SELECT 권한에 더해 `app_daily_access`의 SELECT·INSERT·UPDATE 권한이 필요합니다. UPSERT가 기존 `last_accessed_at`을 읽으므로 INSERT·UPDATE만으로는 부족합니다. 공유 스키마를 먼저 적용하고 테이블이 있는 동일 DB를 연결합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
 - `auth.port`는 인증 Service의 포트(기본 8080), `NetworkPolicy`의 포트는 인증 Pod의 수신 포트(기본 8082)입니다. Service의 `targetPort`도 Pod 포트로 맞춥니다. `SERVER_PORT`를 바꾸면 NetworkPolicy·Service targetPort도 함께 맞춰야 합니다.
-- SAML HttpSession은 기존처럼 서버 메모리에 있으므로 auth 다중 replica에서는 시작·ACS의 세션 고정이 필요합니다.
+- 인증 서버는 HttpSession을 쓰지 않습니다. Entra 로그인 진행 정보는 JWE 쿠키에 있어 여러 replica에서도 세션 고정이 필요 없습니다([ADR 0060](../../../docs/wiki/02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)). 운영 replica 수는 `platform-apps` 차트의 `replicas.auth`입니다.
 
 ## 로컬 정적 검증
 
@@ -37,7 +37,7 @@ content HTTPRoute에는 플랫폼 머리말 규칙이 있습니다([ADR 0024](..
 
 ## 인증 장애 화면과 컨테이너 검증
 
-인증 서버의 5xx·연결 실패는 `statusOnError: 503`으로 차단합니다. `source: Local`인 503만 생성된 공통 화면으로 교체하고 권한 거부 403·앱 자체 503은 유지합니다. 화면과 폰트는 ConfigMap에 포함되며 인증 서버·앱·DB·Redis로 추가 요청하지 않습니다.
+인증 서버의 5xx·연결 실패는 `statusOnError: 503`으로 차단합니다. `source: Local`인 503만 생성된 공통 화면으로 교체하고 권한 거부 403·앱 자체 503은 유지합니다. 화면과 스타일은 ConfigMap에 포함되며(글꼴 파일은 넣지 않고 기기 글꼴로 표시, S15P31A406-597) 인증 서버·앱·DB·Redis로 추가 요청하지 않습니다.
 
 - 화면 변경 후 deployment/frontend에서 `npm run build:error-pages`를 실행합니다. 인증 서버 리소스와 차트 `files/503.html`을 함께 커밋하며 `npm run check:error-pages`로 일치 여부를 검사합니다.
 - `platformOrigin`은 플랫폼 홈 링크의 HTTPS origin입니다. 비워 두면 `https://{baseDomain}`이며 경로·사용자 정보·쿼리를 허용하지 않습니다.

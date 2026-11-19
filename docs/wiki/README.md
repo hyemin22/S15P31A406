@@ -21,6 +21,8 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [스킬 검증 설계](02-architecture/skill-evaluation.md): 트리거·동작·필수 실패 검증 방법, 합격 기준, 실행 규모와 진행 순서
 - [벤치마크 기반 스킬·도구 개발 설계](02-architecture/benchmark-driven-skill-design.md): 업무 성과 중심의 설계 전환 제안, 과제·채점·비교 실험·채택 절차, 기존 실행기에서 시작하는 첫 단계 구조
 - [서버 스트레스 테스트 계획과 병목 예측](02-architecture/stress-test-plan.md): 직원 3,120명(DART) 기준 병목 예측, 수용 규모 추정, 목표 3,000·챌린지 5,000 용량 설계, 테스트 시나리오(ST-00~09)와 예산
+- [스트레스 테스트 측정 결과](02-architecture/stress-test-results/README.md): 측정마다 요약·발견 사항·단계별 표·그래프(k6, `tools/load-test/`)
+- [스트레스 테스트 트러블슈팅과 회고](02-architecture/stress-test-retrospective.md): 11-17·11-19 측정 중 겪은 문제와 원인·해결, 회고, 다음 측정 전 점검표
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 

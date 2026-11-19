@@ -10,6 +10,7 @@ import kr.co.gscode.management.health.domain.HealthCheckTarget
 import kr.co.gscode.management.health.repository.HealthCheckTargetRepository
 import kr.co.gscode.management.health.service.ActuatorHealthProbe
 import kr.co.gscode.management.health.service.AppHealthService
+import kr.co.gscode.management.health.service.CommonOutageProperties
 import kr.co.gscode.management.health.service.HealthCheckProperties
 import kr.co.gscode.management.health.service.HealthCheckScheduler
 import org.junit.jupiter.api.AfterEach
@@ -222,6 +223,82 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
     }
 
     @Nested
+    inner class CommonOutage {
+        private val domains = listOf("sales", "stock", "price")
+
+        /** 세 앱을 한 번 정상으로 검사한 뒤 모두 끊고 [checksAfterDown]번 더 검사한다. */
+        private fun allHealthyThenDown(checksAfterDown: Int): HealthCheckScheduler {
+            val scheduler = scheduler()
+            domains.forEach { up[it] = true }
+            scheduler.checkAll()
+            domains.forEach { up[it] = false }
+            repeat(checksAfterDown) { next(scheduler) }
+            return scheduler
+        }
+
+        @Test
+        fun `여러 앱이 함께 장애가 되면 앱별 알림 대신 관리자에게 공통 경로 장애를 한 번 알린다`() {
+            val appIds = domains.map { insertApp(it, AppStatus.OPERATING, prod = true) }
+
+            allHealthyThenDown(checksAfterDown = 6)
+
+            appIds.forEach { assertEquals(AppHealthStatus.UNHEALTHY, appHealthService.healthOf(it, AppEnv.PROD)) }
+            assertEquals(listOf(adminId to "[장애] 앱 공통 경로"), notifications())
+            assertEquals(
+                listOf("앱 3개 중 3개가 2026-10-20 10:00부터 함께 열리지 않습니다. 앱별 장애 알림은 이 알림으로 묶습니다."),
+                jdbcTemplate.queryForList("SELECT content FROM notification", String::class.java),
+            )
+        }
+
+        @Test
+        fun `장애 판정 전에 함께 회복하면 알리지 않는다`() {
+            domains.forEach { insertApp(it, AppStatus.OPERATING, prod = true) }
+            val scheduler = allHealthyThenDown(checksAfterDown = 2)
+            domains.forEach { up[it] = true }
+
+            repeat(12) { next(scheduler) }
+
+            assertEquals(emptyList(), notifications())
+        }
+
+        @Test
+        fun `묶는 시간이 지나면 공통 경로 복구를 알리고 앱별 복구는 보내지 않는다`() {
+            val appIds = domains.map { insertApp(it, AppStatus.OPERATING, prod = true) }
+            val scheduler = allHealthyThenDown(checksAfterDown = 3)
+            domains.forEach { up[it] = true }
+
+            // 마지막으로 함께 실패한 뒤 5분이 되기 전(9회차)까지 묶고, 5분째 검사에서 끝낸다.
+            repeat(9) { next(scheduler) }
+            assertEquals(listOf(adminId to "[장애] 앱 공통 경로"), notifications())
+            next(scheduler)
+
+            appIds.forEach { assertEquals(AppHealthStatus.HEALTHY, appHealthService.healthOf(it, AppEnv.PROD)) }
+            assertEquals(listOf(adminId to "[장애] 앱 공통 경로", adminId to "[복구] 앱 공통 경로"), notifications())
+        }
+
+        @Test
+        fun `공통 경로 장애가 끝난 뒤에도 열리지 않는 앱은 앱별로 알린다`() {
+            domains.forEach { insertApp(it, AppStatus.OPERATING, prod = true) }
+            val scheduler = allHealthyThenDown(checksAfterDown = 3)
+            up["sales"] = false
+            up["stock"] = true
+            up["price"] = true
+
+            repeat(10) { next(scheduler) }
+
+            assertEquals(
+                listOf(
+                    adminId to "[장애] 앱 공통 경로",
+                    adminId to "[복구] 앱 공통 경로",
+                    ownerId to "[장애] 앱-sales (PROD)",
+                    adminId to "[장애] 앱-sales (PROD)",
+                ),
+                notifications(),
+            )
+        }
+    }
+
+    @Nested
     inner class MarkStarting {
         @Test
         fun `한 번도 검사하지 않은 환경도 기동 중으로 만든다`() {
@@ -271,6 +348,7 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
             probe,
             appHealthService,
             HealthCheckProperties(devUrl = url("{domain}-dev"), prodUrl = url("{domain}")),
+            CommonOutageProperties(),
             clock,
         )
 

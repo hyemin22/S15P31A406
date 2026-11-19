@@ -440,6 +440,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
 | `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림), 배포 플랫폼(공개 심사 결과 Teams 알림) | `secrets.ops.teamsWebhookUrl`, `secrets.deployment.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
 | `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림), 배포 플랫폼(공개 심사 결과 메일) | `secrets.ops.outlookWebhookUrl`, `secrets.deployment.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
+| `auth/login-state-key` | `AUTH_LOGIN_STATE_KEY` | 인증 서버(Entra 로그인 진행 정보 JWE 쿠키 암호화, [ADR 0060](../02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)) | `secrets.auth.loginStateKey`(기본 false, 아직 등록 전) | `openssl rand -base64 32`로 만든 32바이트 난수. 등록 후 켜는 순서는 [10-16](#10-16-인증-서버-여러-pod-켜기-s15p31a406-599) |
 | `auth/redis-password` | `AUTH_REDIS_PASSWORD`(인증 서버), `REDIS_PASSWORD`·`REDISCLI_AUTH`(Redis) | 인증 서버 Redis 비밀번호(requirepass). 별도 Secret `redis-auth-v1`로 Redis와 인증 서버에만 넣음 | `redis.auth.enabled`(기본 true, 2026-11-10 등록) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-547). 켜거나 바꾸면 Redis가 다시 떠서 전체 재로그인 |
 | `deployment/argocd-webhook-token` | `ARGOCD_WEBHOOK_TOKEN` | 배포 플랫폼(Argo CD 웹훅 HOOK-04 검증), Argo CD(`argocd-notifications-secret`의 `gscode-webhook-token`, `infra/k8s/eks/argocd-notifications-secret.yaml`) | `secrets.deployment.argocdWebhookToken`(2026-10-28 등록, 켬) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-290) |
 
@@ -934,6 +935,28 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 끄려면 `sampleData.database`·`roleArn`을 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로, 이미 준 샘플 권한은 남습니다(샘플이라 회사 데이터 노출은 없음). 새 확인용 release에는 샘플 값을 적지 않습니다.
 
+### 10-16. 인증 서버 여러 pod 켜기 (S15P31A406-599)
+
+> 운영 상태(2026-11-19): 코드·차트만 병합했습니다. SSM 값은 아직 등록하지 않았고 `secrets.auth.loginStateKey: false`, `replicas.auth: 1`입니다. auth CPU 요청(700m)은 다음 릴리스에 함께 나갑니다.
+
+Entra 로그인 진행 정보를 JWE 쿠키로 옮겨([ADR 0060](../02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)) 인증 서버를 pod 3개로 띄웁니다. 모든 pod가 같은 키를 써야 하므로 순서를 지킵니다.
+
+1. **이미지 릴리스**: 이 변경(S15P31A406-599)이 들어간 auth 이미지를 먼저 master로 릴리스합니다. 키가 없어도 pod 1개에서는 지금처럼 로그인됩니다.
+2. **키 등록**(사람이 한 번): 32바이트 난수를 만들어 SecureString으로 넣습니다. 값은 파일로만 다루고 화면·기록에 남기지 않습니다.
+
+   ```sh
+   openssl rand -base64 32 | tr -d '\n' > /secure/gscode/login-state.key
+   MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --type SecureString \
+     --name /gscode/prod/auth/login-state-key --value file:///secure/gscode/login-state.key --query Version --output text
+   ```
+
+3. **차트 켜기**: `values.yaml`에서 `secrets.auth.loginStateKey: true`와 `replicas.auth: 3`을 같은 MR로 바꿔 릴리스합니다. 키 없이 `replicas.auth`만 올리면 렌더링이 멈춥니다. Argo CD가 `auth-env`를 동기화하고 auth를 3개로 띄웁니다. platform 노드가 모자라면 Cluster Autoscaler가 늘립니다.
+4. **확인**: `kubectl -n gscode get pods -l app.kubernetes.io/name=auth -o wide`로 pod 3개가 서로 다른 노드에 있는지, `kubectl -n gscode get pdb auth`의 `MIN AVAILABLE`이 2인지 봅니다. auth 로그에 `임시 키를 씁니다` 경고가 없어야 합니다. 브라우저로 포털 로그인과 앱 주소 로그인(새 창)을 여러 번 해 보고, 그동안 pod 하나를 지워도(`kubectl delete pod`, 사람 확인 후) 로그인과 앱 접속이 이어지는지 봅니다. 그 뒤 스트레스 테스트 ST-01·ST-03을 다시 측정합니다(계획 9절).
+
+키 바꾸기: 새 키를 `auth/login-state-key`에, 지금 키를 `auth/login-state-previous-key`에 넣고 `secrets.auth.loginStatePreviousKey: true`로 릴리스합니다. auth가 새 값으로 다시 뜬 뒤 10분이 지나면 `loginStatePreviousKey`를 끄고 이전 키 값을 지웁니다. 이전 키 없이 바꾸면 그 순간 진행 중이던 로그인만 처음부터 다시 합니다.
+
+되돌리기: `replicas.auth: 1`로 돌리면 됩니다. 키는 그대로 둬도 됩니다.
+
 ## 11. 확인
 
 | 확인 | 기대 |
@@ -995,6 +1018,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
     --scaling-config minSize=1,maxSize=3,desiredSize=1
   ```
 
+- 챌린지 5,000명 측정 때만 platform 노드 최대 5와 RDS db.t4g.medium을 켜는 값은 `challenge_mode`(기본 `false`)입니다. 클러스터 쪽과 함께 켜고 되돌리는 순서는 [챌린지 측정 구성 켜고 끄기](challenge-capacity-runbook.md)를 따릅니다.
 - 노드 한 대는 pod를 110개까지 받습니다(VPC CNI prefix delegation과 시작 템플릿의 `maxPods`, ADR 0022). `kubectl get nodes -o custom-columns=NAME:.metadata.name,PODS:.status.allocatable.pods`로 확인합니다. 17이 나오면 prefix delegation을 켜기 전 시작 템플릿으로 뜬 노드입니다.
 - 시작 템플릿을 바꾸는 apply(노드 설정 변경)는 노드 그룹의 노드를 차례로 교체합니다. 그동안 노드 수를 두고 엇갈리지 않게 Cluster Autoscaler를 잠시 멈춥니다.
 

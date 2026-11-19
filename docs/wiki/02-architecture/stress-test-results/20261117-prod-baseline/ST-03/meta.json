@@ -1,0 +1,78 @@
+{
+  "scenario": "ST-03",
+  "target": "prod",
+  "startedAt": "2026-11-17T05:38:27Z",
+  "title": "평상시 사용 (load / stress)",
+  "model": "ramping-vus",
+  "unit": "vu",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 30,
+      "target": 300
+    },
+    {
+      "label": "01-300vu",
+      "from": 30,
+      "to": 330,
+      "target": 300
+    },
+    {
+      "label": "ramp",
+      "from": 330,
+      "to": 360,
+      "target": 1000
+    },
+    {
+      "label": "02-1000vu",
+      "from": 360,
+      "to": 660,
+      "target": 1000
+    },
+    {
+      "label": "ramp",
+      "from": 660,
+      "to": 690,
+      "target": 2000
+    },
+    {
+      "label": "03-2000vu",
+      "from": 690,
+      "to": 990,
+      "target": 2000
+    },
+    {
+      "label": "ramp",
+      "from": 990,
+      "to": 1020,
+      "target": 3000
+    },
+    {
+      "label": "04-3000vu",
+      "from": 1020,
+      "to": 1320,
+      "target": 3000
+    },
+    {
+      "label": "ramp",
+      "from": 1320,
+      "to": 1350,
+      "target": 5000
+    },
+    {
+      "label": "05-5000vu",
+      "from": 1350,
+      "to": 1650,
+      "target": 5000
+    }
+  ],
+  "totalSec": 1650,
+  "host": "learning-guide.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "app-doc-304",
+    "poll"
+  ]
+}

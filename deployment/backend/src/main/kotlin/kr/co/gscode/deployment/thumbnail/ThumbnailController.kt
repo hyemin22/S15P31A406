@@ -6,6 +6,7 @@ import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.mcp.McpExcluded
+import org.springframework.core.io.InputStreamResource
 import org.springframework.http.CacheControl
 import org.springframework.http.ContentDisposition
 import org.springframework.http.HttpHeaders
@@ -41,6 +42,7 @@ class ThumbnailController(
      * 오래 캐시하지 않고 쓸 때마다 다시 확인합니다(`private, no-cache`). 버전이 같으면 이미지를 읽지 않고 304로 답합니다(ETag).
      * `v`는 썸네일을 바꾸면 주소가 달라지게 하는 값이라 서버는 읽지 않습니다.
      * 사용자가 올린 파일이므로 다른 형식으로 해석하지 않게 하고(nosniff), 주소를 문서로 열어도 아무것도 실행하지 않게 합니다(CSP).
+     * 이미지는 힙에 다 올리지 않고 저장소에서 읽는 대로 응답으로 흘려 보냅니다. 스트림은 응답을 다 쓴 뒤 Spring이 닫습니다(S15P31A406-602).
      */
     @McpExcluded(FILE_ONLY)
     @GetMapping
@@ -48,13 +50,14 @@ class ThumbnailController(
         @PathVariable projectId: Long,
         @RequestParam(required = false) v: String?,
         request: WebRequest,
-    ): ResponseEntity<ByteArray>? {
+    ): ResponseEntity<InputStreamResource>? {
         val memberId = currentMemberProvider.currentMemberId()
         if (request.checkNotModified(etag(thumbnailService.version(memberId, projectId)))) return null
         val content = thumbnailService.get(memberId, projectId)
         return ResponseEntity
             .ok()
             .contentType(MediaType.parseMediaType(content.type.contentType))
+            .contentLength(content.image.length)
             .cacheControl(CacheControl.noCache().cachePrivate())
             .eTag(etag(content.version))
             .header(
@@ -66,7 +69,7 @@ class ThumbnailController(
                     .toString(),
             ).header("X-Content-Type-Options", "nosniff")
             .header("Content-Security-Policy", "default-src 'none'; sandbox")
-            .body(content.bytes)
+            .body(InputStreamResource(content.image.stream))
     }
 
     private fun etag(version: String) = "\"" + version + "\""

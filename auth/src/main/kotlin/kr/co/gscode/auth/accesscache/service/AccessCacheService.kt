@@ -1,6 +1,7 @@
 package kr.co.gscode.auth.accesscache.service
 
 import kr.co.gscode.auth.accesscache.config.AccessCacheProperties
+import kr.co.gscode.auth.accesscache.repository.AccessCacheEntry
 import kr.co.gscode.auth.accesscache.repository.AccessCacheKind
 import kr.co.gscode.auth.accesscache.repository.RedisAccessCacheStore
 import kr.co.gscode.auth.appaccess.repository.AppAccess
@@ -18,15 +19,16 @@ import java.time.Clock
 import java.util.UUID
 
 /**
- * 앱 정보를 Redis에 캐시합니다. 회원의 역할·활성 여부는 권한을 만드는 값이라 캐시에서 읽지 않고
- * [kr.co.gscode.auth.session.service.SessionService.activeMember]가 DB에서 읽습니다(S15P31A406-548).
- * 회원 캐시 무효화는 배포 중 함께 도는 이전 버전 인증 서버의 캐시를 지우려고 남겨 둡니다.
+ * 앱 정보를 Redis에 캐시합니다. 회원의 역할·활성 여부는 권한을 만드는 값이라 Redis 캐시에서 읽지 않고
+ * [kr.co.gscode.auth.session.service.SessionService.activeMember]가 DB에서 읽어 pod 메모리([MemberMemoryCache])에만 짧게 둡니다
+ * (S15P31A406-548, ADR 0059). 회원 무효화는 pod 메모리를 먼저 지우고, 배포 중 함께 도는 이전 버전 인증 서버를 위해 Redis 회원 캐시 세대도 바꿉니다.
  */
 @Service
 class AccessCacheService(
     private val store: RedisAccessCacheStore,
     private val apps: AppAccessRepository,
     private val members: AuthRepository,
+    private val memberMemory: MemberMemoryCache,
     private val properties: AccessCacheProperties,
     transactions: PlatformTransactionManager,
     private val json: ObjectMapper,
@@ -40,13 +42,28 @@ class AccessCacheService(
             propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
         }
 
-    fun app(domain: String): AppAccess? = lookup(AccessCacheKind.APPS, domain, AppAccess::class.java, false) { apps.find(domain) }
+    fun app(domain: String): AppAccess? = app(domain, null)
+
+    /**
+     * [prefetched]는 판정 경로가 다른 Redis 값과 한 번에 읽어 온 앱 캐시 값입니다(S15P31A406-598).
+     * 첫 읽기를 이 값으로 대신할 뿐, 미스·잠금·세대 규칙은 [app]과 같습니다.
+     */
+    fun app(
+        domain: String,
+        prefetched: AccessCacheEntry?,
+    ): AppAccess? = lookup(AccessCacheKind.APPS, domain, AppAccess::class.java, false, prefetched) { apps.find(domain) }
 
     fun invalidateApps() = store.invalidate(AccessCacheKind.APPS)
 
-    fun invalidateMembers() = store.invalidate(AccessCacheKind.MEMBERS)
+    fun invalidateMembers() {
+        memberMemory.invalidateAll()
+        store.invalidate(AccessCacheKind.MEMBERS)
+    }
 
-    fun invalidateMember(id: Long) = store.invalidateMember(id)
+    fun invalidateMember(id: Long) {
+        memberMemory.invalidate(id)
+        store.invalidateMember(id)
+    }
 
     fun invalidateMembersAfterCommit() = invalidateAfterCommit { invalidateMembers() }
 
@@ -96,12 +113,15 @@ class AccessCacheService(
         key: String,
         type: Class<T>,
         refresh: Boolean,
+        prefetched: AccessCacheEntry? = null,
         load: () -> T?,
     ): T? {
         if (!properties.enabled) return reads.execute { load() }
         val deadline = System.nanoTime() + 250_000_000
+        var first = prefetched
         do {
-            val entry = store.read(kind, key, clock.millis(), !refresh)
+            val entry = first ?: store.read(kind, key, clock.millis(), !refresh)
+            first = null
             if (!refresh && entry.value != null) return decode(entry.value, type)
             val token = UUID.randomUUID().toString()
             if (store.lock(kind, key, token)) {

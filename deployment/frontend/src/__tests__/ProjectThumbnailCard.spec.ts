@@ -96,6 +96,38 @@ describe('AppThumbnail', () => {
     expect(denied.find('img').exists()).toBe(false)
     expect(denied.find('[data-testid=app-thumbnail-placeholder]').exists()).toBe(true)
   })
+
+  it('화면에 닿기 전에는 이미지를 받지 않고, 닿으면 받아서 지연 로딩으로 보여 준다', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => imageResponse())
+    vi.stubGlobal('fetch', fetchMock)
+    let notify: IntersectionObserverCallback = () => {}
+    const disconnect = vi.fn<() => void>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          notify = callback
+        }
+        observe() {}
+        disconnect = disconnect
+      },
+    )
+
+    const wrapper = mount(AppThumbnail, { props: { url: URL_V1, name: '판매량' } })
+    await flushPromises()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid=app-thumbnail-placeholder]').exists()).toBe(true)
+
+    notify([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(disconnect).toHaveBeenCalled()
+    const img = wrapper.find('img')
+    expect(img.attributes('src')).toBe('blob:thumb-1')
+    expect(img.attributes('loading')).toBe('lazy')
+    expect(img.attributes('decoding')).toBe('async')
+  })
 })
 
 describe('ProjectThumbnailCard', () => {

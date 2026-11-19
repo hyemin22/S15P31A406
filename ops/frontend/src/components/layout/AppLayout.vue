@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import {
@@ -11,6 +11,7 @@ import {
   type Profile,
 } from '@/auth/account'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import GscLogo from './GscLogo.vue'
 
 interface NavItem {
@@ -73,11 +74,12 @@ function itemId(item: NavItem): string {
   return `app-lnb${item.to.replace(/\//g, '-')}`
 }
 
-// 헤더 알림 배지. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 화면의 갱신 주기와 같음).
-const UNREAD_REFRESH_MS = 30_000
+// 헤더 알림 배지. 화면이 바뀔 때와, 탭이 보이는 동안 60초마다 읽지 않은 알림 수를 다시 셉니다.
+// 숨긴 탭에서는 세지 않고 다시 보이면 바로 셉니다(S15P31A406-602, 스트레스 테스트 계획 7.6).
+const UNREAD_REFRESH_MS = 60_000
 const MAX_BADGE_COUNT = 99
 const { unreadCount, failed, refreshUnreadCount } = useUnreadNotificationCount()
-let refreshTimer: ReturnType<typeof setInterval> | undefined
+useVisiblePolling(() => void refreshUnreadCount(), UNREAD_REFRESH_MS)
 
 const unreadBadge = computed(() => {
   const count = unreadCount.value
@@ -116,9 +118,7 @@ async function signOut() {
 onMounted(() => {
   void loadProfile().then((value) => (profile.value = value))
   void refreshUnreadCount()
-  refreshTimer = setInterval(() => void refreshUnreadCount(), UNREAD_REFRESH_MS)
 })
-onBeforeUnmount(() => clearInterval(refreshTimer))
 watch(
   () => route.fullPath,
   () => void refreshUnreadCount(),

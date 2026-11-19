@@ -1,0 +1,96 @@
+{
+  "scenario": "ST-01",
+  "target": "local",
+  "startedAt": "2026-11-17T04:35:07Z",
+  "title": "auth 판정 한계",
+  "model": "ramping-arrival-rate",
+  "unit": "rps",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 50
+    },
+    {
+      "label": "01-50rps",
+      "from": 10,
+      "to": 70,
+      "target": 50
+    },
+    {
+      "label": "ramp",
+      "from": 70,
+      "to": 80,
+      "target": 100
+    },
+    {
+      "label": "02-100rps",
+      "from": 80,
+      "to": 140,
+      "target": 100
+    },
+    {
+      "label": "ramp",
+      "from": 140,
+      "to": 150,
+      "target": 200
+    },
+    {
+      "label": "03-200rps",
+      "from": 150,
+      "to": 210,
+      "target": 200
+    },
+    {
+      "label": "ramp",
+      "from": 210,
+      "to": 220,
+      "target": 300
+    },
+    {
+      "label": "04-300rps",
+      "from": 220,
+      "to": 280,
+      "target": 300
+    },
+    {
+      "label": "ramp",
+      "from": 280,
+      "to": 290,
+      "target": 400
+    },
+    {
+      "label": "05-400rps",
+      "from": 290,
+      "to": 350,
+      "target": 400
+    },
+    {
+      "label": "ramp",
+      "from": 350,
+      "to": 360,
+      "target": 600
+    },
+    {
+      "label": "06-600rps",
+      "from": 360,
+      "to": 420,
+      "target": 600
+    },
+    {
+      "label": "ramp",
+      "from": 420,
+      "to": 430,
+      "target": 800
+    },
+    {
+      "label": "07-800rps",
+      "from": 430,
+      "to": 490,
+      "target": 800
+    }
+  ],
+  "totalSec": 490,
+  "host": "fuel-price-dashboard.gscode.localhost"
+}
