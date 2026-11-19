@@ -68,6 +68,10 @@ test('키를 켜고 pod 3개로 두면 노드마다 나눠 배치하고 PodDisru
   const auth = required(yaml, 'Deployment', 'auth')
   assert.match(auth, /\n {2}replicas: 3\n/)
   assert.match(auth, /topologySpreadConstraints:\n\s+- maxSkew: 1\n\s+topologyKey: kubernetes\.io\/hostname\n\s+whenUnsatisfiable: DoNotSchedule\n\s+labelSelector:\n\s+matchLabels: \{app\.kubernetes\.io\/name: auth\}/)
+  // 롤아웃은 같은 버전끼리만 세고, 여분 pod 없이 하나씩 바꿉니다(platform 노드가 최대일 때 멈추지 않게, S15P31A406-609).
+  assert.match(auth, /matchLabelKeys: \[pod-template-hash\]/)
+  assert.match(auth, /strategy:\n\s+type: RollingUpdate\n\s+rollingUpdate: \{maxSurge: 0, maxUnavailable: 1\}/)
+  assert.match(auth, /requests:\n\s+cpu: 700m\n\s+memory: 512Mi/)
   const pdb = required(yaml, 'PodDisruptionBudget', 'auth')
   assert.match(pdb, /apiVersion: policy\/v1/)
   assert.match(pdb, /minAvailable: 2\n/)
@@ -81,8 +85,8 @@ test('키를 켜고 pod 3개로 두면 노드마다 나눠 배치하고 PodDisru
   assert.match(required(render(...keyOn, '--set', 'replicas.auth=2'), 'PodDisruptionBudget', 'auth'), /minAvailable: 1\n/)
 })
 
-test('auth CPU 요청은 계획 7.7의 목표 구성(700m)이고 다른 백엔드는 그대로다', () => {
+test('auth CPU 요청은 계획 7.7의 목표 구성(700m), 메모리 요청은 실사용에 맞춘 512Mi이고 다른 백엔드는 그대로다', () => {
   const yaml = render()
-  assert.match(required(yaml, 'Deployment', 'auth'), /resources:\n\s+limits:\n\s+memory: 1Gi\n\s+requests:\n\s+cpu: 700m\n\s+memory: 640Mi/)
+  assert.match(required(yaml, 'Deployment', 'auth'), /resources:\n\s+limits:\n\s+memory: 1Gi\n\s+requests:\n\s+cpu: 700m\n\s+memory: 512Mi/)
   assert.match(required(yaml, 'Deployment', 'ops-backend'), /requests:\n\s+cpu: 100m\n\s+memory: 640Mi/)
 })
