@@ -97,6 +97,13 @@ metadata:
     app.kubernetes.io/name: {{ .name }}
 spec:
   replicas: {{ .replicas }}
+  {{- if and (eq .name "auth") (gt (int .replicas) 1) }}
+  # 새 pod를 먼저 더 띄우지 않고 하나씩 내리고 띄웁니다. platform 노드가 최대(3대)라 여분 pod 자리가 없고,
+  # 노드마다 하나씩 두므로 먼저 띄우면 자리를 못 찾아 롤아웃이 멈춥니다(2026-11-20, S15P31A406-609). PDB minAvailable과 같습니다.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  {{- end }}
   selector:
     matchLabels: {app.kubernetes.io/name: {{ .name }}}
   template:
@@ -114,6 +121,8 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels: {app.kubernetes.io/name: {{ .name }}}
+          # 롤아웃 중에는 같은 버전 pod끼리만 셉니다. 이전 버전 pod 위치 때문에 새 pod가 막히지 않게 합니다.
+          matchLabelKeys: [pod-template-hash]
       {{- end }}
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
       containers:
