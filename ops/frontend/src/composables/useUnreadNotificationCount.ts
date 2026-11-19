@@ -2,7 +2,7 @@ import { readonly, ref } from 'vue'
 import { getNotifications } from '@/api/notification'
 
 // 헤더 알림 배지의 읽지 않은 알림 수. 모듈에 하나만 둡니다.
-// 서버 값의 사본이 아니라 "마지막으로 센 수"이고, 화면이 바뀔 때와 30초마다 다시 셉니다.
+// 서버 값의 사본이 아니라 "마지막으로 센 수"이고, 화면이 바뀔 때와, 탭이 보이는 동안 60초마다 다시 셉니다.
 const unreadCount = ref<number | null>(null)
 const failed = ref(false)
 

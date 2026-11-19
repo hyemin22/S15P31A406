@@ -18,9 +18,9 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Instant
 
-/** 썸네일 이미지 응답입니다. [version]은 브라우저 캐시 재검증(ETag)에 씁니다. */
+/** 썸네일 이미지 응답입니다. [image]는 저장소에서 읽기 시작한 스트림이고, [version]은 브라우저 캐시 재검증(ETag)에 씁니다. */
 class ThumbnailContent(
-    val bytes: ByteArray,
+    val image: ThumbnailObject,
     val type: ThumbnailImageType,
     val version: String,
 )
@@ -62,8 +62,8 @@ class ThumbnailService(
         projectId: Long,
     ): ThumbnailContent {
         val key = visibleKey(memberId, projectId)
-        val bytes = store.get(key.value) ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
-        return ThumbnailContent(bytes, key.type, key.version)
+        val image = store.open(key.value) ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
+        return ThumbnailContent(image, key.type, key.version)
     }
 
     private fun visibleKey(
