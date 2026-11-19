@@ -24,6 +24,8 @@ const authKeys = {
   prometheusToken: ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', 'service-tokens/prometheus'],
   // 썸네일 자동 촬영 토큰(ADR 0029) 검증 키. 배포 플랫폼과 같은 SSM 값입니다.
   thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
+  // 로그인 진행 정보 JWE 쿠키 키(ADR 0060). 끄면 auth pod를 1개로 둬야 합니다(S15P31A406-609).
+  loginStateKey: ['AUTH_LOGIN_STATE_KEY', 'auth/login-state-key'],
 }
 
 const opsKeys = {
@@ -65,7 +67,7 @@ const deploymentBase = [
 // 운영 기본값은 모두 켜져 있으므로(2026-10-27), 키를 하나씩 켜는 동작은 모두 끈 상태에서 시작해 검사합니다.
 const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.keys(opsKeys).map((key) => 'ops.' + key),
   ...Object.keys(deploymentKeys).map((key) => 'deployment.' + key)]
-  .flatMap((key) => ['--set', 'secrets.' + key + '=false'])
+  .flatMap((key) => ['--set', 'secrets.' + key + '=false']).concat(['--set', 'replicas.auth=1'])
 const renderFromOff = (...options) => render(...allOff, ...options)
 
 test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 개발용·회사 OIDC 값만 읽는다', () => {
@@ -168,7 +170,7 @@ test('Argo CD 웹훅 토큰은 운영 기본값으로 켜져 있고, 하나만 �
 test('썸네일 촬영 비밀키는 인증 서버와 배포 플랫폼이 같은 SSM 경로를 읽고, 하나만 켤 수도 있다', () => {
   const capture = ['THUMBNAIL_CAPTURE_KEY', '/gscode/prod/service-tokens/thumbnail-capture-key']
   const yaml = render()
-  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).at(-1), capture)
+  assert.ok(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).some(([env, path]) => env === capture[0] && path === capture[1]))
   assert.ok(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')).some(([env, path]) => env === capture[0] && path === capture[1]))
 
   const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
