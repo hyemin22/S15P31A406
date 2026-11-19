@@ -28,12 +28,12 @@ const persistence = ['--save', '', '--appendonly', 'no']
 const appendOnly = ['--save', '', '--appendonly', 'yes', '--appendfsync', 'everysec']
 const memory = ['--maxmemory', '128mb', '--maxmemory-policy', 'noeviction']
 
-test('평상시 값은 Redis를 저장하지 않고 모든 플랫폼 앱 pod가 1개다', () => {
+test('평상시 값은 Redis를 저장하지 않고 인증 서버는 pod 3개, 나머지 플랫폼 앱은 1개다', () => {
   const yaml = render()
   const redis = required(yaml, 'Deployment', 'redis')
   assert.deepEqual(args(redis).slice(2), [...persistence, ...memory])
   assert.equal(memoryLimit(redis), '192Mi')
-  for (const name of deployments) assert.equal(replicas(required(yaml, 'Deployment', name)), 1, name)
+  for (const name of deployments) assert.equal(replicas(required(yaml, 'Deployment', name)), name === 'auth' ? 3 : 1, name)
 })
 
 test('챌린지 값을 더하면 운영 관리 백엔드 pod 2, Redis AOF(1초마다 기록)와 메모리 한도 384Mi만 바뀐다', () => {
@@ -46,8 +46,9 @@ test('챌린지 값을 더하면 운영 관리 백엔드 pod 2, Redis AOF(1초�
   assert.match(redis, /volumeMounts: \[\{name: data, mountPath: \/data\}\]/)
   assert.match(redis, /readOnlyRootFilesystem: true/)
   assert.equal(replicas(required(yaml, 'Deployment', 'ops-backend')), 2)
-  // 인증 서버는 로그인 진행 정보가 pod 메모리에 있어 늘리지 않습니다(S15P31A406-599 뒤에 정함). 배포 백엔드는 계획대로 1개입니다.
-  for (const name of ['auth', 'deployment-backend', 'deployment-frontend', 'ops-frontend', 'redis']) {
+  // 인증 서버는 평상시 값(pod 3개, S15P31A406-609) 그대로입니다. 배포 백엔드는 계획대로 1개입니다.
+  assert.equal(replicas(required(yaml, 'Deployment', 'auth')), 3)
+  for (const name of ['deployment-backend', 'deployment-frontend', 'ops-frontend', 'redis']) {
     assert.equal(replicas(required(yaml, 'Deployment', name)), 1, name)
   }
   // 위 세 가지 말고는 렌더링 결과가 같습니다.
