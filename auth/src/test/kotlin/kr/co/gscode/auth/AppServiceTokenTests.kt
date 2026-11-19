@@ -72,6 +72,7 @@ class AppServiceTokenTests {
                 flows,
                 instrumentation,
                 mock(AppAccessRepository::class.java),
+                mock(kr.co.gscode.auth.appaccess.repository.AppAccessSnapshotRepository::class.java),
             )
         return MockMvcBuilders
             .standaloneSetup(AppAccessController(access, policy, flows, BrowserCookies(Clock.systemUTC()), configuration, records))

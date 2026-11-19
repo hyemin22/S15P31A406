@@ -48,7 +48,7 @@ data class OpenedLoginState(
 )
 
 /**
- * 로그인 전 상태를 서버에 두지 않고 브라우저 쿠키에 담기 위한 dir + A256GCM JWE입니다(ADR 0059).
+ * 로그인 전 상태를 서버에 두지 않고 브라우저 쿠키에 담기 위한 dir + A256GCM JWE입니다(ADR 0060).
  * 키 없이는 읽거나 고칠 수 없고, 만료·용도(typ)·키 ID(kid)가 맞지 않으면 열지 않습니다.
  */
 @Component

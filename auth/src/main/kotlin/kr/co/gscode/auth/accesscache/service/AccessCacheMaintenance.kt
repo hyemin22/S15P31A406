@@ -34,7 +34,8 @@ class AccessCacheMaintenance(
     @Scheduled(fixedDelayString = "1s", initialDelayString = "1s")
     @Synchronized
     fun receiveChanges() {
-        if (!properties.enabled) return
+        // 앱 캐시를 꺼도 회원 메모리 캐시(ADR 0059)를 켰으면 members 알림을 받아 바로 지웁니다.
+        if (!properties.enabled && properties.memberTimeToLive.isZero) return
         try {
             val current =
                 connection ?: dataSource.connection.also {

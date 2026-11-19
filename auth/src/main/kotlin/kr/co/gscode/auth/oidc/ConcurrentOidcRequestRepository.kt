@@ -18,7 +18,7 @@ import java.time.Clock
 import java.time.Duration
 
 /**
- * state별 로그인 진행 정보(PKCE 검증값, nonce, appState)를 서버에 두지 않고 JWE 쿠키 `__Host-gscode_oidc_<state>`에 담습니다(ADR 0059).
+ * state별 로그인 진행 정보(PKCE 검증값, nonce, appState)를 서버에 두지 않고 JWE 쿠키 `__Host-gscode_oidc_<state>`에 담습니다(ADR 0060).
  * 시작과 콜백이 다른 인증 서버 pod로 가도 로그인이 이어지고, 로그인 전 요청은 서버에 아무것도 쌓지 않습니다.
  * 탭마다 쿠키가 따로라 다른 탭의 로그인과 앱 복귀 정보를 보존하며, 콜백에서 그 탭의 쿠키만 지웁니다.
  */

@@ -101,6 +101,36 @@ variable "service_node_count" {
 }
 
 # ---------------------------------------------------------------------------
+# 챌린지 5,000명 측정 구성 (S15P31A406-603, 스트레스 테스트 계획 7.7·8.7)
+# ---------------------------------------------------------------------------
+
+# 측정하는 시간에만 true로 켜고 끝나면 false로 되돌립니다. 계속 두면 하루 약 2.7 USD가 늘어 월 신청 금액을 넘습니다.
+# 켜면 platform 노드 그룹의 max와 RDS 등급만 아래 challenge_* 값으로 바뀌고, 나머지(min, service 그룹, 저장공간)는 그대로입니다.
+# RDS 등급 변경은 단일 AZ라 켤 때와 끌 때 각각 몇 분씩 DB가 멈춥니다. 순서·공지·점검은 운영 문서(challenge-capacity-runbook.md)를 따릅니다.
+variable "challenge_mode" {
+  description = "챌린지 5,000명 측정 구성을 켤지. true면 platform 노드 max를 challenge_platform_node_max로, RDS를 challenge_db_instance_class로 바꿉니다."
+  type        = bool
+  default     = false
+}
+
+variable "challenge_platform_node_max" {
+  description = "challenge_mode일 때 platform 노드 그룹 max (계획 7.7: 5)"
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.challenge_platform_node_max >= 1 && var.challenge_platform_node_max <= 10
+    error_message = "challenge_platform_node_max는 1~10 사이여야 합니다. 10대를 넘기려면 예산부터 다시 계산합니다."
+  }
+}
+
+variable "challenge_db_instance_class" {
+  description = "challenge_mode일 때 RDS 인스턴스 클래스 (계획 7.7: db.t4g.medium)"
+  type        = string
+  default     = "db.t4g.medium"
+}
+
+# ---------------------------------------------------------------------------
 # RDS
 # ---------------------------------------------------------------------------
 

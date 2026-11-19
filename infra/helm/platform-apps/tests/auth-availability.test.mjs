@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// 인증 서버 여러 pod(S15P31A406-599, ADR 0059). 로그인 진행 정보 JWE 쿠키의 키를 SSM에서 받아야만 pod를 늘릴 수 있습니다.
+// 인증 서버 여러 pod(S15P31A406-599, ADR 0060). 로그인 진행 정보 JWE 쿠키의 키를 SSM에서 받아야만 pod를 늘릴 수 있습니다.
 const chart = fileURLToPath(new URL('../', import.meta.url))
 const helm = process.env.HELM_BINARY || 'helm'
 const helmArgs = (...options) => ['template', 'verification', chart, '--namespace', 'gscode',

@@ -26,7 +26,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 로그인 진행 정보 JWE(ADR 0059): 위조·변조·만료·다른 용도·키 교체를 확인합니다. 키는 테스트용 합성 값입니다. */
+/** 로그인 진행 정보 JWE(ADR 0060): 위조·변조·만료·다른 용도·키 교체를 확인합니다. 키는 테스트용 합성 값입니다. */
 class LoginStateCodecTests {
     private val now = Instant.parse("2026-11-19T00:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)

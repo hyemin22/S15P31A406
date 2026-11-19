@@ -76,6 +76,7 @@ flowchart LR
 - 포털 API는 플랫폼 JWT 서명만 확인하고 auth·Redis를 거치지 않습니다.
 - 앱 주소는 문서뿐 아니라 JS·CSS·이미지·API까지 **모든 요청**이 auth 외부 인증을 거칩니다. 실패해도 통과시키지 않고(failOpen false), 5초 안에 답이 없으면 503입니다(`infra/helm/app-access/templates/routes.yaml`).
 - 판정 1회는 Redis 4회(브라우저 세션, 로그인 세션, 세션 세대, 앱 캐시)와 DB 1회(`SELECT member`)입니다. `SELECT member`는 권한 변경을 바로 반영하려고 캐시하지 않습니다(`SessionService.activeMember`, S15P31A406-548).
+  - 측정(2026-11-17) 뒤 S15P31A406-598에서 Redis 4회를 Lua 1회로 묶고, `SELECT member`를 pod 메모리에 1초 두도록 바꿨습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)). 이 절의 수치는 바꾸기 전 기준선입니다.
 - 앱 화면 1번은 머리말 문서, 머리말 세션 조회(DB 2회), iframe 문서, 정적 파일을 합쳐 auth 판정 약 15~20회(첫 방문), 약 5회(재방문)입니다(추정).
 - 운영 관리의 앱 헬스체크도 앱의 공개 주소로 가서 같은 경로(ALB → Envoy → auth → 앱)를 지납니다.
 
@@ -97,7 +98,7 @@ flowchart LR
 
 - pod 1개, CPU 요청 100m인데 앱 요청을 정적 파일까지 모두 판정합니다.
 - **고장 방식**: 바쁜 auth가 상태 확인(응답 제한 1초)에 늦게 답합니다. pod가 1개라 연결 대상이 0개가 되어 전면 503이 되고, 재시작·회복·고장이 반복될 수 있습니다. 배포 백엔드도 같은 구조입니다.
-- **로그인 전 요청의 오류 화면이 무거움(로컬 측정으로 발견)**: auth가 401·403·503 등 앱 오류 화면에 글꼴 4종을 base64로 넣은 CSS(387KB)를 매번 붙여 응답 1건이 약 408KB입니다(`auth/src/main/resources/app-errors/error.css`, `Cache-Control: no-store`). 로컬에서 요청 1건에 auth CPU 18~25ms로 로그인한 판정(약 3ms)의 약 7배였고, 초당 40건에서 p95가 1.7초가 됐습니다([측정](stress-test-results/20261117-local/ST-01-anon/report.md)). 세션 만료 사용자·봇·토큰 없는 요청이 몰리면 auth가 먼저 막히고, 로그인 전이라 익명으로 키울 수 있습니다(DoS 증폭).
+- **로그인 전 요청의 오류 화면이 무거움(로컬 측정으로 발견)**: auth가 401·403·503 등 앱 오류 화면에 글꼴 4종을 base64로 넣은 CSS(387KB)를 매번 붙여 응답 1건이 약 408KB입니다(`auth/src/main/resources/app-errors/error.css`, `Cache-Control: no-store`). 로컬에서 요청 1건에 auth CPU 18~25ms로 로그인한 판정(약 3ms)의 약 7배였고, 초당 40건에서 p95가 1.7초가 됐습니다([측정](stress-test-results/20261117-local/ST-01-anon/report.md)). 세션 만료 사용자·봇·토큰 없는 요청이 몰리면 auth가 먼저 막히고, 로그인 전이라 익명으로 키울 수 있습니다(DoS 증폭). → S15P31A406-597에서 오류 화면의 내장 글꼴을 빼 응답이 약 43KB가 됐습니다(9.1).
 - **조용한 데이터 누락**: 앱 접속 기록은 스레드 1개·큐 256칸으로 처리합니다(`AppDailyAccessConfiguration.kt`). 큐가 차면 기록을 버려 서비스 활용도가 적게 집계되고, 수집 상태가 실패로 남아 미사용 앱 자동 정리가 보류됩니다.
 
 ### 5.3 공용 정적 게이트웨이
@@ -171,6 +172,7 @@ flowchart LR
 ### 5.7 공용 RDS·노드·Redis
 
 - **RDS**: 연결 수는 플랫폼 풀 3 × 10과 앱 DB마다 1개라 여유가 있습니다. 하지만 auth의 `SELECT member`가 앱 요청 수만큼 늘고, 앱 DB와 CPU를 함께 씁니다. 다른 곳을 모두 늘린 뒤 남는 한계입니다.
+  - S15P31A406-598 이후 `SELECT member`는 활동 중인 사용자당 pod마다 1초에 한 번으로 줄었고, auth 풀은 10에서 5가 됐습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)).
 - **노드**: pod를 늘리면 platform·service 그룹이 각각 최대 3대에 닿습니다. 노드 1대가 늘 때마다 월 약 28.6 USD가 듭니다([예산](../04-team/budget.md)).
 - **Redis**: 3,000명 세션으로는 여유가 있습니다(추정). 다만 재시작되면 전원이 로그아웃되고, 다시 로그인하는 요청이 auth로 몰립니다.
 
@@ -194,7 +196,7 @@ flowchart LR
 
 ### 7.1 auth pod 여러 개
 
-> 구현(S15P31A406-599, [ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)): 7.2의 JWE 쿠키와 함께 차트에 `replicas.auth`, 노드 분산(`topologySpreadConstraints`), PodDisruptionBudget(`minAvailable` = pod 수 - 1), auth CPU 요청 700m를 넣었습니다. 키(SSM `auth/login-state-key`)를 등록하고 켜야 pod를 늘릴 수 있게 렌더링에서 막습니다. 운영 반영 순서는 [운영 인프라 매뉴얼 10-16](../03-conventions/aws-infra-setup.md#10-16-인증-서버-여러-pod-켜기-s15p31a406-599)에 있고, HPA는 metrics-server가 없어 후속입니다.
+> 구현(S15P31A406-599, [ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)): 7.2의 JWE 쿠키와 함께 차트에 `replicas.auth`, 노드 분산(`topologySpreadConstraints`), PodDisruptionBudget(`minAvailable` = pod 수 - 1), auth CPU 요청 700m를 넣었습니다. 키(SSM `auth/login-state-key`)를 등록하고 켜야 pod를 늘릴 수 있게 렌더링에서 막습니다. 운영 반영 순서는 [운영 인프라 매뉴얼 10-16](../03-conventions/aws-infra-setup.md#10-16-인증-서버-여러-pod-켜기-s15p31a406-599)에 있고, HPA는 metrics-server가 없어 후속입니다.
 
 - 효과(추정): pod 3개를 노드에 나눠 배치하면 평상시 약 2,500~3,000명, 출근 직후 분당 약 2,500~4,000명을 받습니다. pod 하나가 재시작돼도 전면 장애가 되지 않습니다.
 - **막는 문제**: Entra 로그인 진행 정보가 pod 메모리(HttpSession)에 있습니다. 로그인 시작과 콜백이 다른 pod로 가면 로그인이 실패합니다(`ConcurrentOidcRequestRepository.kt`).
@@ -210,7 +212,7 @@ flowchart LR
 
 ### 7.2 로그인 전 상태를 JWE 쿠키로
 
-> 구현(S15P31A406-599, [ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)): 아래 설계대로 옮겼습니다. 쿠키 하나는 약 0.55KB(이름 포함)였고, 8개면 긴 Entra 인가 코드를 더한 콜백 요청이 8KB를 넘을 수 있어 **상한을 4개로** 줄였습니다. 성공한 쿠키의 재사용은 로그인 성공 뒤에만 쓰는 Redis 표시(`SET NX`)로 한 번 더 막습니다.
+> 구현(S15P31A406-599, [ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)): 아래 설계대로 옮겼습니다. 쿠키 하나는 약 0.55KB(이름 포함)였고, 8개면 긴 Entra 인가 코드를 더한 콜백 요청이 8KB를 넘을 수 있어 **상한을 4개로** 줄였습니다. 성공한 쿠키의 재사용은 로그인 성공 뒤에만 쓰는 Redis 표시(`SET NX`)로 한 번 더 막습니다.
 
 로그인 진행 정보를 서버에 저장하지 않고 암호화한 쿠키에 담아 콜백 때 받습니다. 로그인 전 단계에서 서버에 쌓이는 것이 없어 Redis가 가득 차는 공격(7.3)도 이 경로에서는 생기지 않습니다.
 
@@ -270,6 +272,20 @@ flowchart LR
 | 머리말 파일 `immutable` 캐시 | 포털 프론트로 가는 반복 요청 감소 |
 | 인기 정적 앱 공개는 업무 시간 밖에 | 배포 직후 몰림 회피(운영 안내) |
 
+**반영(S15P31A406-595)**: 위 표의 앞 네 줄을 매니페스트에 반영했습니다. 운영 반영은 master 릴리스(Argo CD `gscode-platform`)이고, 효과는 재측정(S15P31A406-605)에서 확인합니다. 적용 확인 명령은 [`infra/k8s/README.md`](../../../infra/k8s/README.md)에 있습니다.
+
+| 항목 | 값 |
+| --- | --- |
+| `/assets/` 서버 캐시 | pod마다 emptyDir(1Gi 한도, Nginx `max_size=512m`), 200만 7일, 키 = 정적 루트(`/<앱>/sha256-<digest>`) + 경로, 처음 받는 파일은 pod마다 한 번만 S3로(`proxy_cache_lock`), 사이드카 실패 때 저장한 파일 사용. 응답 헤더 `X-Cache-Status` |
+| 캐시하지 않는 것 | `index.html`·SPA 경로·`/assets/` 밖의 파일(이름이 버전마다 같음). 브라우저도 매번 확인(`no-cache`) |
+| 서명 사이드카 | CPU 상한 250m → 500m, 메모리 한도 256Mi → 512Mi, `GOMEMLIMIT=400MiB`, 요청 CPU 50m·메모리 64Mi |
+| pod | 2 → 3, 노드별 분산(`ScheduleAnyway`), PodDisruptionBudget `maxUnavailable: 1` |
+| 머리말 파일 | 정적 게이트웨이 8082에서 `/_gscode/shell/assets/`에 `immutable`(1년), 그 밖의 머리말 파일은 `no-cache` |
+
+- **캐시와 인증**: 정적 루트 헤더는 앱 HTTPRoute가 외부 인증(`failOpen: false`)을 통과한 요청에만 덮어써 넣고, NetworkPolicy가 Envoy 프록시 밖의 요청을 막습니다. 캐시 응답을 받는 조건이 S3를 읽는 조건과 같으므로 캐시가 접근 범위를 넓히지 않습니다. S3 요청에는 쿠키·인증 헤더를 넘기지 않아 저장한 응답은 사용자와 상관없습니다.
+- **사이드카 메모리 재산정**: 사이드카(aws-sigv4-proxy 1.13.1)는 S3 응답을 `bytes.Buffer`에 다 받은 뒤 돌려줘, 메모리는 진행 중 요청 수 × 파일 크기 × 여유(버퍼가 커지는 몫과 GC를 합쳐 최대 약 4배, 추정)입니다. ST-03에서는 CPU 상한에 막혀 요청이 쌓였습니다. 캐시 뒤 사이드카로 가는 요청은 `index.html`(재방문은 304, 본문 없음)과 `/assets/` 밖의 파일, pod마다 처음 받는 `/assets/` 파일뿐이라 진행 중 요청이 크게 줄 것으로 봅니다(추정). 한도는 노드 메모리(t4g.medium 4GiB)를 고려해 512Mi로 두고, 한도의 약 80%에서 Go가 먼저 회수하게 합니다.
+- **남은 것**: 머리말 문서(8082의 `location /`)는 앱 화면 이동마다 배포 포털 pod 1개로 갑니다. 7.7의 「머리말 pod 2」는 platform-apps 차트 범위라 이 티켓에 넣지 않았습니다.
+
 ### 7.6 배포 백엔드·운영 관리
 
 - 썸네일에 `loading="lazy"`를 붙여 화면에 보이는 것만 요청합니다.
@@ -313,6 +329,7 @@ flowchart LR
      - S15P31A406-548에서 「권한 즉시 반영을 위해 캐시하지 않음」으로 정한 결정을 바꾸는 것입니다.
      - 지연은 1초 안쪽이지만 결정을 바꾸는 것이므로 **ADR과 팀 합의**가 필요합니다.
    - 둘을 하면 판정 1회 약 0.7~1ms를 기대합니다(추정, ST-01 전후로 확인).
+   - **구현(S15P31A406-598, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), 사용자 결정으로 채택)**: Redis는 Lua 한 번으로 읽고(판정 요청 하나가 `EVALSHA` 하나임을 테스트로 확인), 회원은 pod 메모리에 1초(최대 1만 명, 0s면 끔) 둡니다. 권한 회수는 역할 변경 API·로그아웃이면 즉시, 알림 없는 SQL 변경이면 최대 1초 늦습니다. 효과는 재측정(S15P31A406-605)으로 확인합니다.
    - 필요 CPU는 3,000명 약 1.6 vCPU, 5,000명 약 2.6 vCPU이고, DB 쿼리도 거의 사라집니다.
 2. **auth 여러 pod**: 7.1·7.2(JWE 쿠키, 분산 배치, PodDisruptionBudget, CPU 요청 현실화)에 HPA를 더합니다. 목표는 최소 3·최대 4, 챌린지는 최대 6입니다.
 3. **상태 확인 분리**
@@ -358,10 +375,11 @@ flowchart LR
 | 3 | auth 판정 비용 줄이기(+ ADR) | auth 처리량 2~3배 | 중간 |
 | 4 | JWE 쿠키 + auth pod 3·HPA | **목표 3,000** | 중간 |
 | 5 | 템플릿 `DataLake` single-flight | 인기 앱 해결 | 중간 |
-| 6 | 노드 최대 5, RDS medium, Redis AOF(측정 시간에만) | **챌린지 5,000** | Terraform, 사람 승인 |
+| 6 | 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2(측정 시간에만, [켜고 끄는 절차](../03-conventions/challenge-capacity-runbook.md)) | **챌린지 5,000** | Terraform `challenge_mode`·`challenge-mode.sh`, 사람 승인 |
 
 - 최종 평가(11-19) 전에는 1~2번과 기준선 측정까지가 현실적입니다. 3번 이후는 발표 뒤 과제로 둡니다.
 - 결정할 것: `SELECT member` 캐시(S15P31A406-548 결정 변경). 캐시하지 않으면 5,000명은 auth pod와 노드를 더 늘려 해결해야 하고, 그만큼 비용이 늘어납니다.
+  - **결정됨(2026-11-19)**: pod 메모리 1초 캐시를 켜기로 했습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)). 되돌릴 때는 차트 `authDecision.memberCacheTtl`을 `0s`로 둡니다.
 
 ## 8. 테스트 시나리오
 
@@ -566,7 +584,7 @@ flowchart LR
 
 | 장치 | 막는 것 | 상태 |
 | --- | --- | --- |
-| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform, 사람 승인) |
+| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform `challenge_mode`, 사람 승인, [절차](../03-conventions/challenge-capacity-runbook.md)) |
 | 측정 중 노드 수 확인 | 의도하지 않은 노드 증가 | 8.6 중단 조건. 개선 후 측정에서는 계획한 노드 수를 넘으면 중단 |
 | Athena 월 예산 5 USD(넘으면 거부 정책), 앱 하루 5GB(약 500건) | Athena 과다 조회 | 있음. **ST-05는 하루 400건 안으로 설계**(아래) |
 | 테스트 전송량 상한 | 전송·ALB 요금 | 시나리오 합계 약 20GB. 한 번 측정에 50GB를 넘기지 않음 |
@@ -589,6 +607,7 @@ flowchart LR
 | ST-00 스모크 | 모든 경로 정상 | 확인 15건 모두 통과. `OPTIONS /` → 405, 쿠키 없음 → 401 | 샘플 앱 첫 방문은 요청 8건(추정 15~20건) |
 | ST-01 판정 1건 CPU | 1.5~3ms | 2.8~4.1ms(안정 구간 2.8~3.2ms), 600 req/s까지 p95 22ms 이하·오류 0 | 운영 안전 한도 추정을 초당 220~330건으로 낮춤(6절) |
 | ST-01-anon 로그인 전 요청 | 예측 없음 | 18~25ms/건, 응답 408KB/건, 40 req/s에서 p95 1,664ms | 새 병목(5.2). 후속 티켓 I |
+| 티켓 I 적용 뒤 (2026-11-19) | 응답 수십 KB 이하 | 응답 408KB → **43KB**(-89%). auth에 직접 보낸 로그인 전 요청 1건 CPU 4.1~9.4ms → **1.5~2.5ms**, 같은 동시 8개에서 처리량 약 300~620 → 970~1,410 req/s | Envoy·k6 없이 auth 판정 경로(`/internal/v1/app-access/check`)에 4,000건씩 보낸 비교. 같은 jar에 `error.css`만 바꿔 측정. 노트북에서 다른 작업과 CPU를 나눠 써 값의 폭이 큼. ST-01-anon(`run.sh`) 재측정은 개선 후 재측정(K)에서 함께 |
 
 ### 9.2 운영 기준선 (2026-11-17)
 
@@ -626,15 +645,15 @@ flowchart LR
 | --- | --- |
 | S15P31A406-580 | pod 1개 상태 그대로 스트레스 테스트(기준선), 이 문서의 측정 결과 |
 | S15P31A406-607 | 트러블슈팅·회고 문서([회고](stress-test-retrospective.md)) |
-| S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
+| S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
 | S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
-| S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한(7.5) |
+| S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한·pod 3·머리말 파일 캐시(7.5). 매니페스트 반영, 운영은 master 릴리스 뒤 K에서 재측정 |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
 | S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
-| S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7) |
-| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF. 측정 시간에만 켜고 되돌림(7.7, 8.7) |
-| S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1) |
+| S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7). 구현, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), auth 풀 10 → 5 |
+| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2. 측정 시간에만 켜고 되돌림(7.7, 8.7). Terraform `challenge_mode`와 `infra/k8s/eks/challenge-mode.sh`로 켜고 끔. 절차·비용·공지·점검은 [챌린지 측정 구성 켜고 끄기](../03-conventions/challenge-capacity-runbook.md). 인증 서버 HPA는 A(599)와 metrics-server 뒤로 미룸. 실제 수행은 L(606) 때 |
+| S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1). → 내장 글꼴을 빼고 기기 글꼴(설치된 Pretendard, 없으면 시스템 한글 글꼴)로 표시. 응답 약 43KB, 생성기와 auth 테스트가 64KiB 상한을 검사. 측정은 9.1 |
 | S15P31A406-604 (J) | 측정 절차 개선: 측정 전 점검표, 운영 전 로컬 리허설, ST-04 동시 접속 기준 재설계, 전송량 사전 계산, 운영 관리 DB 전후 조회([회고](stress-test-retrospective.md)) |
 | S15P31A406-605 (K) | 개선 후 재측정 - 목표 3,000명(7.7 합격 기준). 최소 C·F·I 적용 뒤 |
 | S15P31A406-606 (L) | 챌린지 5,000명 측정. A·G·H·K 뒤 |

@@ -79,7 +79,7 @@ deploymentOpsInternal:
 
 ## 인증 서버 여러 pod
 
-Entra 로그인 진행 정보(PKCE 검증값·nonce)는 HttpSession이 아니라 암호화한 쿠키(JWE)에 있어, 로그인 시작과 콜백이 다른 pod로 가도 로그인이 이어집니다([ADR 0059](../../../docs/wiki/02-architecture/adr/0059-oidc-login-state-jwe-cookie.md), S15P31A406-599). 단, 모든 pod가 같은 암호화 키를 써야 합니다.
+Entra 로그인 진행 정보(PKCE 검증값·nonce)는 HttpSession이 아니라 암호화한 쿠키(JWE)에 있어, 로그인 시작과 콜백이 다른 pod로 가도 로그인이 이어집니다([ADR 0060](../../../docs/wiki/02-architecture/adr/0060-oidc-login-state-jwe-cookie.md), S15P31A406-599). 단, 모든 pod가 같은 암호화 키를 써야 합니다.
 
 ```yaml
 secrets:
@@ -112,6 +112,14 @@ redis:
 
 - SSM 값 없이 켜면 ExternalSecret이 실패해 Redis와 인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다. 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 - 켜거나 비밀번호를 바꾸면 Redis가 다시 떠서 로그인 세션·MCP 등록이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 SSM 값을 바꾸고 `secretName` 버전을 올려 Redis와 인증 서버가 함께 새 Secret으로 다시 뜨게 합니다.
+
+## 챌린지 측정 구성
+
+`values-challenge.yaml`은 챌린지 5,000명 측정 때만 기본 값 위에 더하는 파일입니다(S15P31A406-603). 운영 관리 백엔드 pod 2, Redis AOF(`redis.appendOnly`, `/data` emptyDir에 1초마다 기록)와 Redis 메모리 한도 384Mi만 바꿉니다. `infra/k8s/eks/challenge-mode.sh`가 Argo CD Application `gscode-platform-apps`의 valueFiles 끝에 더하거나 빼고, 켜고 끌 때 Redis가 다시 떠서 전원 로그아웃됩니다. 순서·비용은 [챌린지 측정 구성 켜고 끄기](../../../docs/wiki/03-conventions/challenge-capacity-runbook.md)에 있습니다.
+
+```sh
+helm template v infra/helm/platform-apps -f infra/helm/platform-apps/values-challenge.yaml ...   # 바뀌는 값 보기
+```
 
 ## 거버넌스 RAG
 

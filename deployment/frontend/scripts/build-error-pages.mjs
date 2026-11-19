@@ -40,7 +40,7 @@ const result = await build({
     assetsInlineLimit: 0,
     cssCodeSplit: true,
     minify: true,
-    // 토큰·폰트(server.css)와 화면이 쓰는 x- 컴포넌트 스타일을 함께 빌드합니다.
+    // 토큰(server.css)과 화면이 쓰는 x- 컴포넌트 스타일을 함께 빌드합니다. 글꼴(@font-face)은 결과에서 뺍니다.
     rolldownOptions: { input: path.join(frontend, 'src/errors/server-styles.ts') },
   },
 })
@@ -52,46 +52,18 @@ const baseCss = assets
   .map((asset) => asset.source.toString())
   .join('\n')
 if (!baseCss) throw new Error('에러 페이지 스타일이 생성되지 않았습니다.')
-const license = await readFile(new URL('./licenses/Pretendard.txt', import.meta.url), 'utf8')
-
-// 표시하는 글자를 포함하는 npm Pretendard 서브셋만 넣습니다. 오류 응답은 별도 폰트 요청을 하지 않습니다.
-function embedFonts(text) {
-  let css = baseCss
-  const codepoints = new Set([...text].map((char) => char.codePointAt(0)))
-  for (const match of css.matchAll(/@font-face\s*\{[^}]*\}/g)) {
-    const face = match[0]
-    const unicode = face.match(/unicode-range:\s*([^;}]+)/i)?.[1]
-    const needed =
-      !unicode ||
-      unicode.split(',').some((item) => {
-        const [from, to = from] = item.trim().replace(/^u\+/i, '').split('-')
-        const start = Number.parseInt(from.replaceAll('?', '0'), 16)
-        const end = Number.parseInt(to.replaceAll('?', 'f'), 16)
-        return [...codepoints].some((code) => code >= start && code <= end)
-      })
-    if (!needed) {
-      css = css.replace(face, '')
-      continue
-    }
-    let embedded = face
-    for (const source of face.matchAll(/url\(([^)]+)\)/g)) {
-      const name = source[1].replace(/^['"]|['"]$/g, '').replace(/^\//, '')
-      const asset = assets.find(
-        (entry) => entry.fileName === name || path.basename(entry.fileName) === path.basename(name),
-      )
-      if (!asset) throw new Error('폰트 파일이 생성되지 않았습니다: ' + name)
-      embedded = embedded.replace(
-        source[0],
-        'url(data:font/woff2;base64,' + Buffer.from(asset.source).toString('base64') + ')',
-      )
-    }
-    css = css.replace(face, embedded)
-  }
-  if (/url\((?!['"]?data:)/i.test(css))
-    throw new Error('오류 응답에 외부 파일 의존성이 남아 있습니다.')
-  return '/* npm Pretendard — ' + license.replaceAll('*/', '* /') + ' */\n' + css.trimEnd() + '\n'
+// 오류 화면에는 글꼴 파일을 넣지 않습니다(S15P31A406-597). 글꼴 4종을 base64로 넣으면 응답 1건이 약 400KB가 되어,
+// 로그인 전(익명) 요청마다 인증 서버 CPU와 전송량이 크게 늘었습니다. 글꼴은 토큰의 --x-font-family 순서대로
+// 기기에 설치된 Pretendard, 없으면 시스템 한글 글꼴(Apple SD Gothic Neo, 맑은 고딕 등)로 보입니다.
+// 별도 글꼴 파일로 나누지 않는 이유: 오류 화면은 인증 서버·Envoy 503·정적 게이트웨이 404가 외부 파일 없이 그대로
+// 응답해야 하고, 앱 주소에서 인증 없이 열리는 글꼴 경로를 따로 둬야 하기 때문입니다.
+function withoutFonts() {
+  const css = baseCss.replace(/@font-face\s*\{[^}]*\}/g, '')
+  if (/@font-face|url\((?!['"]?data:)/i.test(css))
+    throw new Error('오류 응답에 글꼴 또는 외부 파일 의존성이 남아 있습니다.')
+  return css.trimEnd() + '\n'
 }
-const css = embedFonts(pages.map((page) => page.body).join(''))
+const css = withoutFonts()
 // 앱과 같은 파비콘(public/favicon.svg, 원본은 docs/assets/brand)을 data: 주소로 넣습니다. CSP는 img-src data:만 더 허용합니다.
 const favicon =
   'data:image/svg+xml;base64,' +
@@ -120,17 +92,14 @@ outputs.set(
 )
 
 // Gateway에 맞는 경로가 없는 앱 주소의 404 화면은 정적 게이트웨이(Nginx)가 파일 그대로 응답합니다.
-// 플랫폼 홈 주소(__GSCODE_HOME_URL__)는 Nginx가 응답할 때 환경별 값으로 바꿉니다. 화면에 쓰인 글자의 폰트만 넣습니다.
+// 플랫폼 홈 주소(__GSCODE_HOME_URL__)는 Nginx가 응답할 때 환경별 값으로 바꿉니다. 글꼴은 넣지 않습니다.
 // 뒤로 가기만 스크립트가 필요하므로 CSP는 이 스크립트의 해시만 허용합니다(default.conf.template).
 const staticGateway = path.resolve(frontend, '../../infra/k8s/platform/static-gateway')
 const backScript =
   "document.querySelector('[data-gscode-back]').addEventListener('click',function(event){if(history.length>1){event.preventDefault();history.back()}})"
 outputs.set(
   path.join(staticGateway, 'not-found.html'),
-  html(gatewayNotFound, backScript).replace(
-    '__GSCODE_ERROR_CSS__',
-    embedFonts(gatewayNotFound.body),
-  ),
+  html(gatewayNotFound, backScript).replace('__GSCODE_ERROR_CSS__', css),
 )
 const nginxConfig = path.join(staticGateway, 'default.conf.template')
 const scriptSource =
@@ -139,6 +108,16 @@ const currentConfig = await readFile(nginxConfig, 'utf8')
 if (!/script-src 'sha256-[A-Za-z0-9+/=]+'/.test(currentConfig))
   throw new Error('정적 게이트웨이 설정에 404 화면의 script-src 해시가 없습니다: ' + nginxConfig)
 outputs.set(nginxConfig, currentConfig.replace(/script-src 'sha256-[A-Za-z0-9+/=]+'/, scriptSource))
+
+// 로그인 전(익명) 요청에도 그대로 보내는 화면이므로 크기를 묶어 둡니다. 인증 서버 화면은 HTML과 error.css를 합친 크기입니다.
+const maxPageBytes = 64 * 1024
+const pageSizes = [
+  ...pages.map((page) => [page.status + '.html', html(page).replace('__GSCODE_ERROR_CSS__', css)]),
+  ...[...outputs].filter(([target]) => target.endsWith('.html')),
+].map(([name, contents]) => [path.basename(name), Buffer.byteLength(contents)])
+for (const [name, bytes] of pageSizes)
+  if (bytes > maxPageBytes)
+    throw new Error(`오류 화면 ${name}이 ${bytes}바이트입니다. 상한은 ${maxPageBytes}바이트입니다.`)
 
 for (const [target, contents] of outputs) {
   if (check) {
@@ -157,7 +136,7 @@ console.log(
   (check ? '검증' : '생성') +
     ' 완료: 공통 에러 페이지 ' +
     pages.length +
-    '종과 Gateway 404 화면, 스타일·폰트 ' +
+    '종과 Gateway 404 화면, 스타일 ' +
     Math.round(Buffer.byteLength(css) / 1024) +
     ' KiB',
 )

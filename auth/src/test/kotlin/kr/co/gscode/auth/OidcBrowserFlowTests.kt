@@ -61,7 +61,7 @@ import kotlin.test.assertTrue
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get as requestGet
 
 // 외부 저장소는 대체하되 코드 교환·PKCE·서명·OIDC 검증은 실제 SecurityFilterChain과 합성 HTTP 서버로 실행합니다.
-// 로그인 진행 정보는 JWE 쿠키로만 오가며(ADR 0059), 요청마다 HttpSession이 생기지 않는지 함께 확인합니다.
+// 로그인 진행 정보는 JWE 쿠키로만 오가며(ADR 0060), 요청마다 HttpSession이 생기지 않는지 함께 확인합니다.
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
@@ -638,6 +638,7 @@ class OidcBrowserFlowTests {
     }
 
     companion object {
+        // 테스트용 합성 키: 바이트 0~31을 차례로 base64로 쓴 값입니다(.gitleaks.toml 예외). 실제 환경 키가 아닙니다.
         const val LOGIN_STATE_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
         @JvmStatic

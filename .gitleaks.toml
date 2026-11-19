@@ -13,3 +13,10 @@ paths = [
   '''^deployment/backend/src/test/kotlin/kr/co/gscode/deployment/deploy/domain/BuildLogMaskerTest\.kt$''',
   '''^deployment/backend/src/test/kotlin/kr/co/gscode/deployment/deploy/DevDeployStatusFlowTest\.kt$''',
 ]
+
+[[allowlists]]
+description = "로그인 진행 정보 JWE 테스트의 합성 키(바이트 0~31을 차례로 base64로 쓴 값, 테스트 파일 주석에 명시, S15P31A406-599). 실제 키가 아닙니다."
+targetRules = ["generic-api-key"]
+paths = [
+  '''^auth/src/test/kotlin/kr/co/gscode/auth/OidcBrowserFlowTests\.kt$''',
+]

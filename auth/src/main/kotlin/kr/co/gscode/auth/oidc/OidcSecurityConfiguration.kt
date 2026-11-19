@@ -125,7 +125,7 @@ class OidcSecurityConfiguration {
         http
             .securityMatcher(*properties.providers.map { it.startPath }.toTypedArray(), *callbacks)
             .authorizeHttpRequests { it.anyRequest().permitAll() }
-            // 로그인 진행 정보는 JWE 쿠키에 있어 HttpSession을 쓰지 않습니다(ADR 0059). 시작·콜백은 GET이고 login CSRF는
+            // 로그인 진행 정보는 JWE 쿠키에 있어 HttpSession을 쓰지 않습니다(ADR 0060). 시작·콜백은 GET이고 login CSRF는
             // __Host- 쿠키의 state가 막으므로, 세션에 토큰을 저장하는 CSRF 저장소를 쓰지 않습니다.
             .csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }

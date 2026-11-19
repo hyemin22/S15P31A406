@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 import java.time.Duration
 
 /**
- * Entra 로그인이 성공한 뒤에만 Redis에 씁니다(ADR 0059). 로그인 전 단계는 쿠키(JWE)만 쓰므로 익명 요청이 Redis를 채우지 못합니다.
+ * Entra 로그인이 성공한 뒤에만 Redis에 씁니다(ADR 0060). 로그인 전 단계는 쿠키(JWE)만 쓰므로 익명 요청이 Redis를 채우지 못합니다.
  * - 로그인 진행 쿠키 한 개는 한 번만 성공시킵니다(재사용 거부).
  * - 같은 브라우저의 여러 탭이 동시에 로그인을 마치면 SET NX 잠금으로 줄을 세워 브라우저 토큰 하나를 같이 씁니다.
  *   Redis에는 토큰 원문 대신 JWE로 암호화한 값만 둡니다.
