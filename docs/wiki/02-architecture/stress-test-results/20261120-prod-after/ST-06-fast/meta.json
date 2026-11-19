@@ -1,0 +1,21 @@
+{
+  "scenario": "ST-06",
+  "target": "prod",
+  "startedAt": "2026-11-19T17:28:43Z",
+  "title": "앱 스토어 첫 화면 몰림",
+  "model": "constant-arrival-rate",
+  "unit": "open/s",
+  "windows": [
+    {
+      "label": "01-17open/s",
+      "from": 0,
+      "to": 60,
+      "target": 17
+    }
+  ],
+  "totalSec": 60,
+  "kinds": [
+    "store-list",
+    "thumbnail"
+  ]
+}

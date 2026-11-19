@@ -1,0 +1,81 @@
+<svg width="880" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 880 320">
+<rect width="880" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 216.5L856 216.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 184.5L856 184.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 152.5L856 152.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 120.5L856 120.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 88.5L856 88.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 56.5L856 56.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr0-cls-0"></path>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#8a8984" stroke-linecap="round" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" xml:space="preserve" y="5.5" transform="translate(456 276)" fill="#52514e">경과 시간 (분:초)</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 248)" fill="#52514e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 216)" fill="#52514e">30</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 184)" fill="#52514e">60</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 152)" fill="#52514e">90</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 120)" fill="#52514e">120</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 88)" fill="#52514e">150</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 56)" fill="#52514e">180</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(56 256)" fill="#52514e">0:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(159.2258 256)" fill="#52514e">2:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(262.4516 256)" fill="#52514e">4:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(365.6774 256)" fill="#52514e">6:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(468.9032 256)" fill="#52514e">8:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(572.129 256)" fill="#52514e">10:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(675.3548 256)" fill="#52514e">12:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(778.5806 256)" fill="#52514e">14:00</text>
+<polygon points="64.4 248 322.4 248 322.4 56 64.4 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr0-cls-0"></polygon>
+<polygon points="331.1 248 589.1 248 589.1 56 331.1 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr0-cls-0"></polygon>
+<polygon points="597.8 248 855.8 248 855.8 56 597.8 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr0-cls-0"></polygon>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(193.3996 60)" fill="#52514e">01-5visit/s</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(460.1015 60)" fill="#52514e">02-10visit/s</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(726.7811 60)" fill="#52514e">03-15visit/s</text>
+<g clip-path="url(#zr0-c0)">
+<path d="" fill="none" pointer-events="visible" stroke="#5470c6" stroke-width="2" stroke-linejoin="bevel" class="zr0-cls-0"></path>
+</g>
+<g clip-path="url(#zr0-c1)">
+<path d="M56.6 191L59.4 194.7L63.7 194.7L68 194.7L72.3 194.7L76.6 194.7L80.9 194.7L85.2 194.7L89.5 194.7L93.8 194.7L98.1 194.7L102.4 194.7L106.7 194.7L111.1 194.7L115.4 194.7L119.7 194.7L124 194.7L128.3 194.7L132.6 194.7L136.9 194.7L141.2 194.7L145.5 194.7L149.8 194.7L154.1 194.7L158.4 194.7L162.7 194.7L167 194.7L171.3 194.7L175.6 194.7L179.9 194.7L184.2 194.7L188.5 194.7L192.8 194.7L197.1 194.7L201.4 194.7L205.7 194.7L210 194.7L214.3 194.7L218.6 194.7L222.9 194.7L227.2 194.7L231.5 194.7L235.8 194.7L240.1 194.7L244.4 194.7L248.7 194.7L253 194.7L257.3 194.7L261.6 194.7L265.9 194.7L270.2 194.7L274.5 194.7L278.8 194.7L283.1 194.7L287.4 194.7L291.7 194.7L296 194.7L300.3 194.7L304.6 194.7L308.9 194.7L313.2 194.7L317.5 194.7L321.8 193.4L326.1 172.5L330.4 147.5L334.7 141.3L339 141.3L343.3 141.3L347.6 141.3L351.9 141.3L356.2 141.3L360.5 141.3L364.8 141.3L369.1 141.3L373.4 141.3L377.7 141.3L382 141.3L386.3 141.3L390.6 141.3L394.9 141.3L399.2 141.3L403.5 141.3L407.8 141.3L412.1 141.3L416.4 141.3L420.7 141.3L425 141.3L429.3 141.3L433.6 141.3L437.9 141.3L442.2 141.5L446.5 141.1L450.8 141.3L455.1 141.3L459.4 141.3L463.7 141.3L468 141.3L472.3 141.3L476.6 141.3L480.9 141.3L485.2 141.3L489.5 141.3L493.8 141.5L498.1 141.1L502.4 141.3L506.7 141.3L511.1 141.3L515.4 141.3L519.7 141.3L524 141.3L528.3 141.3L532.6 141.5L536.9 141.1L541.2 141.3L545.5 141.3L549.8 141.3L554.1 141.3L558.4 141.3L562.7 141.3L567 141.3L571.3 141.3L575.6 141.3L579.9 141.3L584.2 141.3L588.5 139.4L592.8 119.1L597.1 94.4L601.4 88L605.7 87.8L610 88.2L614.3 88L618.6 88L622.9 88L627.2 88L631.5 88L635.8 88L640.1 88L644.4 88L648.7 86.7L653 89.3L657.3 88L661.6 87.8L665.9 88.2L670.2 88L674.5 88L678.8 88L683.1 87.8L687.4 88.2L691.7 88L696 88L700.3 87.4L704.6 88.6L708.9 88L713.2 88L717.5 88L721.8 88L726.1 88L730.4 88L734.7 88L739 88L743.3 88L747.6 88L751.9 88L756.2 87.8L760.5 88.2L764.8 87.8L769.1 88.2L773.4 88L777.7 87.1L782 88.9L786.3 88L790.6 88L794.9 88L799.2 88L803.5 87.6L807.8 88.4L812.1 88L816.4 88L820.7 88L825 88L829.3 88L833.6 88L837.9 87.4L842.2 88.6L846.5 88L850.8 88L854.4 86.5" fill="none" pointer-events="visible" stroke="#2a78d6" stroke-width="2" stroke-linejoin="bevel" class="zr0-cls-2"></path>
+</g>
+<path d="M-5 -5l108 0l0 21l-108 0Z" transform="translate(61 298)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr0-cls-0"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(61 302)" fill="#2a78d6" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(61 302)" fill="#52514e">전체</text>
+<path d="M0 -4l41 0l0 11l-41 0Z" transform="translate(61 302)" fill="none" pointer-events="visible" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" class="zr0-cls-3"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(118 302)" fill="#d03b3b" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(118 302)" fill="#52514e">실패</text>
+<path d="M0 -4l41 0l0 11l-41 0Z" transform="translate(118 302)" fill="none" pointer-events="visible" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" class="zr0-cls-3"></path>
+<g clip-path="url(#zr0-c2)">
+<path d="M56.6 248L59.4 248L63.7 248L68 248L72.3 248L76.6 248L80.9 248L85.2 248L89.5 248L93.8 248L98.1 248L102.4 248L106.7 248L111.1 248L115.4 248L119.7 248L124 248L128.3 248L132.6 248L136.9 248L141.2 248L145.5 248L149.8 248L154.1 248L158.4 248L162.7 248L167 248L171.3 248L175.6 248L179.9 248L184.2 248L188.5 248L192.8 248L197.1 248L201.4 248L205.7 248L210 248L214.3 248L218.6 248L222.9 248L227.2 248L231.5 248L235.8 248L240.1 248L244.4 248L248.7 248L253 248L257.3 248L261.6 248L265.9 248L270.2 248L274.5 248L278.8 248L283.1 248L287.4 248L291.7 248L296 248L300.3 248L304.6 248L308.9 248L313.2 248L317.5 248L321.8 248L326.1 248L330.4 248L334.7 248L339 248L343.3 248L347.6 248L351.9 248L356.2 248L360.5 248L364.8 248L369.1 248L373.4 248L377.7 248L382 248L386.3 248L390.6 248L394.9 248L399.2 248L403.5 248L407.8 248L412.1 248L416.4 248L420.7 248L425 248L429.3 248L433.6 248L437.9 248L442.2 248L446.5 248L450.8 248L455.1 248L459.4 248L463.7 248L468 248L472.3 248L476.6 248L480.9 248L485.2 248L489.5 248L493.8 248L498.1 248L502.4 248L506.7 248L511.1 248L515.4 248L519.7 248L524 248L528.3 248L532.6 248L536.9 248L541.2 248L545.5 248L549.8 248L554.1 248L558.4 248L562.7 248L567 248L571.3 248L575.6 248L579.9 248L584.2 248L588.5 248L592.8 248L597.1 248L601.4 248L605.7 248L610 248L614.3 248L618.6 248L622.9 248L627.2 248L631.5 248L635.8 248L640.1 248L644.4 248L648.7 248L653 248L657.3 248L661.6 248L665.9 248L670.2 248L674.5 248L678.8 248L683.1 248L687.4 248L691.7 248L696 248L700.3 248L704.6 248L708.9 248L713.2 248L717.5 248L721.8 248L726.1 248L730.4 248L734.7 248L739 248L743.3 248L747.6 248L751.9 248L756.2 248L760.5 248L764.8 248L769.1 248L773.4 248L777.7 248L782 248L786.3 248L790.6 248L794.9 248L799.2 248L803.5 248L807.8 248L812.1 248L816.4 248L820.7 248L825 248L829.3 248L833.6 248L837.9 248L842.2 248L846.5 248L850.8 248L854.4 248" fill="none" pointer-events="visible" stroke="#d03b3b" stroke-width="2" stroke-linejoin="bevel" class="zr0-cls-2"></path>
+</g>
+<path d="M-5 -5l125.1 0l0 24l-125.1 0Z" transform="translate(21 15)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;font-weight:600;" xml:space="preserve" y="7" transform="translate(21 15)" fill="#0b0b0b">처리량 (초당 요청)</text>
+<defs >
+<clipPath id="zr0-c0">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr0-cls-0"></path>
+</clipPath>
+<clipPath id="zr0-c1">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr0-cls-1"></path>
+</clipPath>
+<clipPath id="zr0-c2">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr0-cls-1"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.zr0-cls-0:hover {
+pointer-events:none;
+}
+.zr0-cls-1:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.zr0-cls-2:hover {
+cursor:pointer;
+}
+.zr0-cls-3:hover {
+cursor:pointer;
+fill:rgba(0,0,0,0);
+}
+
+]]>
+
+</style>
+</svg>

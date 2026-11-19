@@ -1,0 +1,9 @@
+{
+  "needs": [
+    "app"
+  ],
+  "minSec": 940,
+  "passes": 4,
+  "fails": 0,
+  "passed": true
+}
