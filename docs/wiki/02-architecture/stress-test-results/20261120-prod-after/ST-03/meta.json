@@ -1,0 +1,66 @@
+{
+  "scenario": "ST-03",
+  "target": "prod",
+  "startedAt": "2026-11-19T16:52:52Z",
+  "title": "평상시 사용 (load / stress)",
+  "model": "ramping-vus",
+  "unit": "vu",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 30,
+      "target": 300
+    },
+    {
+      "label": "01-300vu",
+      "from": 30,
+      "to": 210,
+      "target": 300
+    },
+    {
+      "label": "ramp",
+      "from": 210,
+      "to": 240,
+      "target": 1000
+    },
+    {
+      "label": "02-1000vu",
+      "from": 240,
+      "to": 420,
+      "target": 1000
+    },
+    {
+      "label": "ramp",
+      "from": 420,
+      "to": 450,
+      "target": 2000
+    },
+    {
+      "label": "03-2000vu",
+      "from": 450,
+      "to": 630,
+      "target": 2000
+    },
+    {
+      "label": "ramp",
+      "from": 630,
+      "to": 660,
+      "target": 3000
+    },
+    {
+      "label": "04-3000vu",
+      "from": 660,
+      "to": 840,
+      "target": 3000
+    }
+  ],
+  "totalSec": 840,
+  "host": "stress-static.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "app-doc-304",
+    "poll"
+  ]
+}

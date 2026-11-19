@@ -1,0 +1,55 @@
+{
+  "scenario": "ST-02",
+  "target": "prod",
+  "startedAt": "2026-11-19T16:35:23Z",
+  "title": "앱 첫 방문 몰림",
+  "model": "ramping-arrival-rate",
+  "unit": "visit/s",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 5
+    },
+    {
+      "label": "01-5visit/s",
+      "from": 10,
+      "to": 310,
+      "target": 5
+    },
+    {
+      "label": "ramp",
+      "from": 310,
+      "to": 320,
+      "target": 10
+    },
+    {
+      "label": "02-10visit/s",
+      "from": 320,
+      "to": 620,
+      "target": 10
+    },
+    {
+      "label": "ramp",
+      "from": 620,
+      "to": 630,
+      "target": 15
+    },
+    {
+      "label": "03-15visit/s",
+      "from": 630,
+      "to": 930,
+      "target": 15
+    }
+  ],
+  "totalSec": 930,
+  "host": "stress-static.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "shell-asset",
+    "app-doc",
+    "app-asset"
+  ]
+}

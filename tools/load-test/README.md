@@ -154,7 +154,7 @@ export OPS_DB_PSQL='kubectl --context gscode-eks -n gscode run lt-ops-db --rm -i
 2. 부하 발생 서버: us-east-2에 m7g.xlarge를 만들고(태그 `Project=GSCode`, `Purpose=stress-test`, 종료 시 삭제 + 8시간 뒤 자동 종료) Docker와 `grafana/k6:1.3.0`을 받습니다. `REMOTE_HOST=ec2-user@<IP>`, `REMOTE_KEY=<키 파일>`을 주면 `run.sh`가 스크립트를 보내 그 서버에서 k6를 돌리고 결과를 가져옵니다. 값은 권한 600 env 파일로 넘기고 실행 뒤 지웁니다. 사전 확인도 같은 서버에서 돕니다.
 3. ALB 허용 대역: Argo CD Application `gscode-platform`의 Ingress 패치(`inbound-cidrs`)에 그 서버 IP를 측정 시간에만 더하고, 끝나면 백업한 값으로 되돌립니다(공유 인프라 변경, 사람 승인). SSM 파라미터는 바꾸지 않습니다.
 4. 서버 지표: 운영 EKS에는 metrics-server가 없어 `SAMPLE_K8S_TARGETS`의 컨테이너에서 `/sys/fs/cgroup/cpu.stat`·`memory.current`를 `kubectl exec`로 5초마다 읽습니다(`cat`이 없는 Envoy·s3-signer는 빠짐).
-5. 안전장치: 5xx·연결 실패·로그인 끊김(401·403·302)이 한 VU에서 5번 연달아 나오면 k6가 스스로 멈춥니다(`GUARD_CONSECUTIVE`, 0이면 끔). 원격 실행이면 `watchdog.sh`가 노드 수·플랫폼 pod 재시작 수를 10초마다 보고 늘면 원격 k6를 멈춥니다(`WATCHDOG=0`이면 끔).
+5. 안전장치: 5xx·연결 실패·로그인 끊김(401·403·302)이 한 VU에서 5번 연달아 나오면 k6가 스스로 멈춥니다(`GUARD_CONSECUTIVE`, 0이면 끔). 원격 실행이면 `watchdog.sh`가 노드 수·플랫폼 pod 재시작 수를 10초마다 보고 늘면 원격 k6를 멈춥니다(`WATCHDOG=0`이면 끔). 측정이 끝난 뒤에도 60초(`WATCHDOG_TAIL_SEC`, 생존 확인 20초 × 3회) 더 보고, 그때 늘면 멈추지 않고 `watchdog.log`에 「측정 끝 뒤 발견」과 늘어난 pod(`네임스페이스/pod 이전→지금`)를 남깁니다. 2026-11-20 ST-04는 끝나고 약 20초 뒤 Envoy Gateway 컨트롤러가 재시작해 끝나는 순간 한 번 본 감시가 놓쳤습니다(S15P31A406-612). 그래서 원격 측정 하나가 약 1분 길어집니다.
 6. 챌린지 5,000명 측정은 platform 노드 최대 5·RDS medium 등을 측정 시간에만 켜고 되돌립니다. 순서·멈춤 공지·비용은 [챌린지 측정 구성 켜고 끄기](../../docs/wiki/03-conventions/challenge-capacity-runbook.md)를 따릅니다.
 7. 끝나면 ALB 허용 대역을 되돌리고 EC2·보안 그룹·키 페어를 지운 뒤, 남은 `Purpose=stress-test` 자원이 없는지 확인합니다.
 
@@ -205,6 +205,7 @@ ST-04는 새 버전 공개 직후 모든 사용자가 파일을 다시 받을 �
 - 기본 단계 50 → 100 → 200 → 400명은 사이드카 메모리(진행 중 요청 × 파일 크기 × 최대 약 4배, 계획 7.5의 재산정)가 한도 512Mi에 닿는 **pod당 동시 약 32~128개**(세 pod에 고르게 나뉘면 전체 약 100~380개, 추정)의 앞뒤를 지나도록 잡았습니다. 목표 3,000명 중 인기 앱 하나에 몰리는 30%(900명, 계획 7.7)보다 작은 값입니다.
 - 사이드카가 OOMKilled되면 502가 나고 안전장치·감시 스크립트가 멈춥니다. 그 단계를 한계로 기록합니다.
 - **큰 파일 위치로 볼 것을 고릅니다.** S15P31A406-595 뒤 `/assets/` 파일은 nginx가 캐시하고, 처음 받는 파일도 pod마다 한 번만 사이드카로 보냅니다(`proxy_cache_lock`, 나머지는 최대 10초 기다림). 사이드카 메모리를 보려면 `LARGE_PATH`를 `/assets/` 밖의 파일(앱 `public/`의 큰 이미지처럼 캐시하지 않는 파일)로, 새 버전 직후 캐시 잠금 대기를 보려면 `/assets/` 파일로 둡니다. 사전 확인이 `LARGE_PATH`의 `X-Cache-Status`를 로그에 남깁니다.
+  - S15P31A406-611 반영 뒤에는 `/assets/` 밖 파일도 nginx가 캐시합니다(HTML 문서와 50,000,000바이트 이상 파일 제외, [계획 7.5](../../docs/wiki/02-architecture/stress-test-plan.md#75-공용-정적-게이트웨이)). 그 뒤 `/loadtest/large-4mb.bin`으로 재면 첫 묶음 첫 요청만 사이드카로 가고 나머지는 캐시 잠금 대기와 캐시 응답을 봅니다. 사이드카 처리량을 따로 보려면 캐시하지 않는 크기(50,000,000바이트 이상)의 파일이 필요하지만 전송량이 크게 늘어 예산(8.7)을 먼저 계산합니다.
 - `/assets/` 파일은 첫 묶음만 「새 버전 직후」(캐시 없음)이고 두 번째 묶음부터는 캐시에서 나갑니다. 다시 재려면 새로 배포합니다.
 
 ### ST-08과 포털 알림

@@ -1,0 +1,9 @@
+{
+  "needs": [
+    "portal"
+  ],
+  "minSec": 260,
+  "passes": 4,
+  "fails": 0,
+  "passed": true
+}

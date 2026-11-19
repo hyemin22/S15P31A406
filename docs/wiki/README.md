@@ -23,6 +23,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [서버 스트레스 테스트 계획과 병목 예측](02-architecture/stress-test-plan.md): 직원 3,120명(DART) 기준 병목 예측, 수용 규모 추정, 목표 3,000·챌린지 5,000 용량 설계, 테스트 시나리오(ST-00~09)와 예산
 - [스트레스 테스트 측정 결과](02-architecture/stress-test-results/README.md): 측정마다 요약·발견 사항·단계별 표·그래프(k6, `tools/load-test/`)
 - [스트레스 테스트 트러블슈팅과 회고](02-architecture/stress-test-retrospective.md): 11-17·11-19 측정 중 겪은 문제와 원인·해결, 회고, 다음 측정 전 점검표
+- [개선 후 재측정 트러블슈팅·회고와 인사이트](02-architecture/stress-test-retest-retrospective.md): 11-20 재측정(목표 3,000명 합격)과 인증 서버 pod 3개 전환에서 겪은 문제, 측정에서 얻은 인사이트
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 
