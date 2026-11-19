@@ -122,7 +122,7 @@ flowchart LR
 - 정적 앱(`frontend` 템플릿)은 앱마다 컨테이너가 없고 공용 정적 게이트웨이로 서빙됩니다.
 - 정적 앱은 회사 데이터(Athena)를 직접 읽지 못합니다. Athena는 fullstack 백엔드의 `DataLake`로만 읽으므로, **실제 회사 데이터를 보여 주는 대시보드는 대부분 fullstack**입니다.
 
-`development-guardrail/templates/fullstack/backend/src/main/kotlin/kr/co/gscode/app/global/aws/DataLake.kt` 기준입니다.
+`development-guardrail/templates/fullstack/backend/src/main/kotlin/kr/co/gscode/app/global/aws/DataLake.kt` 기준입니다. 1·5번은 S15P31A406-601에서 템플릿을 고쳤습니다(7.4). 이미 만든 앱은 템플릿 갱신을 반영해야 바뀝니다.
 
 | 순서 | 지점 | 근거 | 예상 증상 |
 | --- | --- | --- | --- |
@@ -254,9 +254,10 @@ flowchart LR
 - **Athena single-flight**: 여러 요청을 모아 한 번에 보내는 방식이 아닙니다. 같은 SQL이 동시에 들어오면 첫 요청만 실행하고 나머지는 그 결과를 같이 받습니다.
   - 서로 다른 SQL(사용자별 필터)은 합칠 수 없어 각자 실행됩니다.
   - 캐시 크기 상한과 만료 전 미리 갱신도 함께 넣습니다.
+  - **반영(S15P31A406-601)**: 템플릿 `DataLake.query`가 같은 SQL의 동시 요청을 하나로 묶습니다. 실패는 기다리던 요청 모두에게 전하고 캐시에 남기지 않습니다. 만료 30초 전(`gscode.data-lake.refresh-ahead`) 첫 요청이 뒤에서 한 번 미리 조회하고, 새 결과는 이전 만료 시각부터 5분을 쓰므로 조회 수는 늘지 않습니다(값은 최대 5분 30초 전). 캐시는 추정 메모리 합 32MB(`gscode.data-lake.cache-max-size`)를 넘으면 가장 오래 쓰지 않은 결과부터 지웁니다. 새 라이브러리 없이 JDK 동시성 도구만 씁니다.
   - pod 수만큼 남는 중복은 Athena 결과 재사용 기능(AWS 쪽 캐시)으로 줄입니다. 엔진 버전과 요금 조건은 도입 전에 AWS 문서로 확인합니다.
   - 무거운 대시보드는 정해진 주기로 미리 집계해 앱 DB나 S3에 저장하고, 화면은 그 결과만 읽게 합니다.
-  - 이미 생성된 앱은 템플릿 갱신을 반영해야 적용됩니다.
+  - 이미 생성된 앱은 템플릿 갱신을 반영해야 적용됩니다. 템플릿 저장소에는 `master` 릴리스 때 CI가 동기화하고, 기존 앱은 앱 저장소에서 `DataLake.kt`·`DataLakeTest.kt`를 바꾼 뒤 확인용 배포·공개 요청을 거칩니다([템플릿 안내](../../../development-guardrail/templates/README.md#템플릿-저장소)).
 - **앱 DB는 캐시가 주된 대응이 아닙니다.** 조회는 보통 수 ms이고, 사용자별 데이터와 쓰기가 섞여 캐시하면 다른 사람이 고친 값이 늦게 보입니다.
   - 주 대응은 연결 수입니다. pod마다 연결 1개라 pod를 늘리면 DB 처리량도 같이 늘어납니다.
   - 캐시는 공지·코드표·집계 결과처럼 모두에게 같은 읽기 데이터에만 씁니다.
@@ -651,7 +652,7 @@ flowchart LR
 | S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
 | S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
 | S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한·pod 3·머리말 파일 캐시(7.5). 매니페스트 반영, 운영은 master 릴리스 뒤 K에서 재측정 |
-| S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
+| S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한·만료 전 미리 갱신(7.4). 템플릿 반영 완료, 운영 재측정(ST-05 만료 순간 실행 1건)은 릴리스와 측정 앱 반영 뒤 |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
 | S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
 | S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7). 구현, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), auth 풀 10 → 5 |

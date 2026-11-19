@@ -128,7 +128,7 @@ S3는 저장 용량보다 업로드 요청이 위험합니다(1,000건당 0.005 
 
 #### 템플릿(`fullstack`)
 
-- `global/aws/DataLake`가 값이 있을 때만 Athena·S3 클라이언트를 처음 쓸 때 만듭니다. `query(sql)`은 자기 작업 그룹·DB·결과 경로로 조회하고 결과를 1만 줄까지 읽습니다. **같은 SQL은 5분 동안 기억한 결과**를 줘 조회 요금을 줄입니다. 하루 한도로 작업 그룹이 꺼지면 `AthenaQuotaExceededException`입니다. `s3()`는 받은 경로를 세부 권한대로 씁니다.
+- `global/aws/DataLake`가 값이 있을 때만 Athena·S3 클라이언트를 처음 쓸 때 만듭니다. `query(sql)`은 자기 작업 그룹·DB·결과 경로로 조회하고 결과를 1만 줄까지 읽습니다. **같은 SQL은 5분 동안 기억한 결과**를 줘 조회 요금을 줄입니다. 동시에 들어온 같은 SQL은 한 번만 조회하고(single-flight), 만료 30초 전에 미리 새로 조회하며, 기억하는 결과는 약 32MB까지입니다(S15P31A406-601, [스트레스 테스트 계획](../stress-test-plan.md) 7.4). 하루 한도로 작업 그룹이 꺼지면 `AthenaQuotaExceededException`입니다. `s3()`는 받은 경로를 세부 권한대로 씁니다.
 - 값이 없는 pod(확인용 배포, 로컬)는 `isAvailable == false`이고 `DataLakeUnavailableException`입니다. 앱은 그 화면을 「공개 승인 뒤에 쓸 수 있는 데이터」로 안내합니다.
 
 ### 7. 설정
