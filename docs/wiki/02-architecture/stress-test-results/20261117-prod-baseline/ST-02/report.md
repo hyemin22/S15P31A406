@@ -2,7 +2,7 @@
 
 - 대상: prod (`learning-guide.dev.gscode.co.kr`)
 - 시작: 2026-11-17T05:16:05Z · 부하 시간 12.7분 · 모델 `ramping-arrival-rate`
-- 생성: 2026-11-17T05:29:45.066Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:30:44.036Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

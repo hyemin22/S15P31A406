@@ -2,7 +2,7 @@
 
 - 대상: prod
 - 시작: 2026-11-19T04:43:21Z · 부하 시간 0.0분 · 모델 `per-vu-iterations`
-- 생성: 2026-11-19T04:44:26.536Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:31:51.106Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

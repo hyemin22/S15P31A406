@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // k6 결과 폴더 하나(run.sh의 출력)를 읽어 단계별 표·시계열 CSV·SVG 그래프·report.md·report.json을 만듭니다.
-// 의존성 없이 Node만으로 돕니다. 입력: raw.csv.gz(k6 --out csv), summary.json, meta.json, server-*.csv(선택).
+// 그래프는 Apache ECharts(서버 렌더링 SVG)로 그립니다. 먼저 tools/load-test에서 npm ci를 실행합니다. 입력: raw.csv.gz(k6 --out csv), summary.json, meta.json, server-*.csv(선택).
 //   node tools/load-test/report/build-report.mjs <결과 폴더>
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import readline from 'node:readline';
-import { lineChart, barChart } from './svg.mjs';
+import { lineChart, barChart, statusColor, ERROR_COLOR } from './svg.mjs';
 
 const dir = process.argv[2];
 if (!dir) {
@@ -233,10 +233,17 @@ async function main() {
 
   // 시계열
   const keys = [...buckets.keys()].sort((a, b) => a - b);
+  // 묶음은 벽시계 5초 경계로 잘려 처음·끝 묶음이 측정 구간을 다 덮지 않습니다. 실제로 덮은 구간의 가운데에 찍고
+  // 그 길이(최소 1초)로 나눠, 선이 0초 앞에서 시작하거나 끝에서 처리량이 떨어져 보이지 않게 합니다.
   const series = keys.map((k) => {
     const b = buckets.get(k);
     const st = stats(b.durs);
-    return { t: (k - t0) / 1000, rps: b.reqs / (BUCKET_MS / 1000), errRps: b.errs / (BUCKET_MS / 1000), p50: st.p50, p95: st.p95, p99: st.p99, vus: b.vus, dropped: b.dropped, statuses: b.statuses };
+    const from = Math.max(k, t0);
+    const to = Math.min(k + BUCKET_MS, tEnd);
+    const covered = to > from;
+    const span = covered ? Math.max(1, (to - from) / 1000) : BUCKET_MS / 1000;
+    const mid = covered ? (from + to) / 2 : k + BUCKET_MS / 2;
+    return { t: Math.max(0, (mid - t0) / 1000), span, rps: b.reqs / span, errRps: b.errs / span, p50: st.p50, p95: st.p95, p99: st.p99, vus: b.vus, dropped: b.dropped, statuses: b.statuses };
   });
   const serverSeries = {};
   if (proc) {
@@ -272,15 +279,15 @@ async function main() {
   };
   write('throughput.svg', lineChart({ title: '처리량 (초당 요청)', yLabel: 'req/s', bands, series: [
     { name: '전체', points: series.map((p) => [p.t, p.rps]) },
-    { name: '실패', points: series.map((p) => [p.t, p.errRps]), color: 'error' },
+    { name: '실패', points: series.map((p) => [p.t, p.errRps]), color: ERROR_COLOR },
   ] }), '처리량과 실패 요청');
   write('latency.svg', lineChart({ title: '응답 시간 (ms)', yLabel: 'ms', bands, series: [
     { name: 'p50', points: series.map((p) => [p.t, p.p50]) },
     { name: 'p95', points: series.map((p) => [p.t, p.p95]) },
     { name: 'p99', points: series.map((p) => [p.t, p.p99]) },
-  ], refLine: { y: 500, label: '합격선 p95 500ms' } }), '응답 시간 백분위');
+  ], refLine: { y: 500, label: '합격선 p95 500ms' }, yScale: 'log' }), '응답 시간 백분위');
   const statusKeys = [...new Set(series.flatMap((p) => Object.keys(p.statuses)))].sort();
-  write('status.svg', lineChart({ title: '상태 코드별 초당 응답', yLabel: 'req/s', bands, series: statusKeys.map((s) => ({ name: s === '0' ? '연결 실패/시간 초과' : s, points: series.map((p) => [p.t, (p.statuses[s] || 0) / (BUCKET_MS / 1000)]), color: /^(5|0)/.test(s) ? 'error' : undefined })) }), '상태 코드');
+  write('status.svg', lineChart({ title: '상태 코드별 초당 응답', yLabel: 'req/s', bands, series: statusKeys.map((s) => ({ name: s === '0' ? '연결 실패/시간 초과' : s, points: series.map((p) => [p.t, (p.statuses[s] || 0) / p.span]), color: statusColor(s) })) }), '상태 코드');
   if (series.some((p) => p.vus !== null)) {
     write('vus.svg', lineChart({ title: '활성 VU', yLabel: 'VU', bands, series: [{ name: 'VU', points: series.filter((p) => p.vus !== null).map((p) => [p.t, p.vus]) }] }), '활성 가상 사용자');
   }

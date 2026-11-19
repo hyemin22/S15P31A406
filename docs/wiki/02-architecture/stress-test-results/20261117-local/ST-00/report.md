@@ -2,7 +2,7 @@
 
 - 대상: local
 - 시작: 2026-11-17T04:53:46Z · 부하 시간 0.0분 · 모델 `per-vu-iterations`
-- 생성: 2026-11-17T04:53:54.814Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:29:20.311Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 
