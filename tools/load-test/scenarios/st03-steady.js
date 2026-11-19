@@ -4,12 +4,15 @@
 import { sleep } from 'k6';
 import { env, kindThresholds, listEnv, numberEnv, plan, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 import { firstVisit, poll, revisit, REVISIT_KINDS } from '../lib/visit.js';
+import { DEFAULTS } from '../lib/defaults.js';
 
-const USERS = listEnv('USERS', [300, 1000, 2000, 3000, 5000]);
-const HOLD = numberEnv('HOLD_SEC', 300);
-const RAMP = numberEnv('RAMP_SEC', 30);
-const POLLS = numberEnv('POLLS', 6);
-const THINK = numberEnv('THINK_SEC', 10);
+const D = DEFAULTS.st03;
+
+const USERS = listEnv('USERS', D.USERS);
+const HOLD = numberEnv('HOLD_SEC', D.HOLD_SEC);
+const RAMP = numberEnv('RAMP_SEC', D.RAMP_SEC);
+const POLLS = numberEnv('POLLS', D.POLLS);
+const THINK = numberEnv('THINK_SEC', D.THINK_SEC);
 const p = plan(USERS, HOLD, RAMP, 'vu');
 const SCENARIO = env('SCENARIO_ID', 'ST-03');
 
