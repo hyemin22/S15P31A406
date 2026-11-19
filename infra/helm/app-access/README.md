@@ -37,7 +37,7 @@ content HTTPRoute에는 플랫폼 머리말 규칙이 있습니다([ADR 0024](..
 
 ## 인증 장애 화면과 컨테이너 검증
 
-인증 서버의 5xx·연결 실패는 `statusOnError: 503`으로 차단합니다. `source: Local`인 503만 생성된 공통 화면으로 교체하고 권한 거부 403·앱 자체 503은 유지합니다. 화면과 폰트는 ConfigMap에 포함되며 인증 서버·앱·DB·Redis로 추가 요청하지 않습니다.
+인증 서버의 5xx·연결 실패는 `statusOnError: 503`으로 차단합니다. `source: Local`인 503만 생성된 공통 화면으로 교체하고 권한 거부 403·앱 자체 503은 유지합니다. 화면과 스타일은 ConfigMap에 포함되며(글꼴 파일은 넣지 않고 기기 글꼴로 표시, S15P31A406-597) 인증 서버·앱·DB·Redis로 추가 요청하지 않습니다.
 
 - 화면 변경 후 deployment/frontend에서 `npm run build:error-pages`를 실행합니다. 인증 서버 리소스와 차트 `files/503.html`을 함께 커밋하며 `npm run check:error-pages`로 일치 여부를 검사합니다.
 - `platformOrigin`은 플랫폼 홈 링크의 HTTPS origin입니다. 비워 두면 `https://{baseDomain}`이며 경로·사용자 정보·쿼리를 허용하지 않습니다.
