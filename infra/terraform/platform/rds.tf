@@ -95,7 +95,9 @@ resource "aws_db_instance" "main" {
 
   engine         = "postgres"
   engine_version = "16"
-  instance_class = var.db_instance_class
+  # 챌린지 측정 구성(variables.tf challenge_mode)일 때만 challenge_db_instance_class를 씁니다.
+  # 등급 변경은 단일 AZ라 몇 분 멈춥니다. db_apply_immediately = true를 함께 주지 않으면 다음 유지 관리 시간까지 미뤄집니다.
+  instance_class = var.challenge_mode ? var.challenge_db_instance_class : var.db_instance_class
 
   allocated_storage = var.db_allocated_storage
   storage_type      = "gp3"

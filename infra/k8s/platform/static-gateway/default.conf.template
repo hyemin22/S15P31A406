@@ -24,6 +24,14 @@ map $raw_path $unsafe_path {
     "~//" 1;
 }
 
+# 정적 앱 빌드 결과물(/assets/)의 서버 캐시(S15P31A406-595). 같은 파일을 S3·서명 사이드카에서 pod마다 한 번만 읽습니다.
+# 경로는 Deployment의 emptyDir(asset-cache)입니다. pod를 다시 띄우면 비워지고, 최대 512MB까지 오래 안 쓴 파일부터 지웁니다.
+# - 키는 정적 루트(/<앱>/sha256-<digest>)와 경로입니다. 산출물 digest가 키에 들어가므로 새 버전은 새 키이고, 같은 키의 내용은 바뀌지 않습니다.
+# - 이 캐시는 누가 읽을 수 있는지를 바꾸지 않습니다. 캐시 응답을 받는 조건(형식이 맞는 X-GSCode-Static-Root, 안전한 경로)이 S3를 읽는 조건과 같고,
+#   그 헤더는 앱 HTTPRoute가 외부 인증(SecurityPolicy, failOpen: false)을 통과한 요청에만 덮어써 넣습니다. NetworkPolicy가 Envoy 프록시 밖의 요청을 막습니다.
+#   S3로는 쿠키·인증 헤더를 넘기지 않고 응답 쿠키도 버리므로 응답은 사용자와 상관없는 같은 파일입니다.
+proxy_cache_path /var/cache/nginx/static-assets levels=1:2 keys_zone=static_assets:10m max_size=512m inactive=1d use_temp_path=off;
+
 # 머리말 대체 화면의 탭 제목입니다. 확인용 주소(<도메인>.dev.<기본 도메인>, ADR 0016)면 머리말처럼 (Preview)를 붙입니다.
 map $host $shell_fallback_title {
     default "GSCode | GS칼텍스";
@@ -83,12 +91,26 @@ server {
     # 아래 세 location은 경로 헤더가 없거나(static_root) 경로가 다른 앱으로 나갈 수 있는 모양이면(unsafe_path) 404로 끝냅니다.
     # 서버 단위 if는 location을 고르기 전에 실행돼 /healthz까지 막으므로 location마다 둡니다.
 
-    # 해시가 붙은 빌드 결과물(Vite의 assets/)은 오래 캐시합니다. 없으면 404입니다.
+    # 해시가 붙은 빌드 결과물(Vite의 assets/)은 브라우저와 이 서버(proxy_cache, 위 static_assets)에 오래 캐시합니다. 없으면 404입니다.
+    # 나머지(index.html, 확장자 있는 파일, SPA 경로)는 이름이 버전마다 같으므로 브라우저는 매번 확인(no-cache)하고 서버에도 두지 않습니다.
     location ^~ /assets/ {
         if ($static_root = "") { return 404; }
         if ($unsafe_path) { return 404; }
         proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$raw_path;
+        proxy_cache static_assets;
+        proxy_cache_key $static_root$raw_path;
+        # 200만 저장합니다. 없는 파일(403·404)과 오류(5xx)는 저장하지 않습니다.
+        proxy_cache_valid 200 7d;
+        # 처음 받는 파일에 요청이 몰려도(새 버전 공개 직후) S3에는 pod마다 한 번만 보내고 나머지는 기다립니다.
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 10s;
+        # 내용이 바뀌지 않는 파일이라 사이드카·S3가 실패하면 저장해 둔 파일을 줍니다.
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        # S3 객체의 Cache-Control·Expires 메타데이터와 상관없이 위 기간을 씁니다. location이 이 값을 두면 server의 값을 물려받지 않으므로 Set-Cookie도 다시 적습니다.
+        proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires X-Accel-Redirect X-Accel-Limit-Rate X-Accel-Buffering X-Accel-Charset;
         add_header Cache-Control "public, max-age=31536000, immutable";
+        # 캐시 적중 여부(HIT, MISS, STALE 등). 재측정에서 사이드카를 거쳤는지 확인할 때 씁니다.
+        add_header X-Cache-Status $upstream_cache_status;
     }
 
     # 확장자가 있는 경로는 파일로 보고, 없으면 404입니다(index.html로 돌리지 않음).
@@ -192,9 +214,20 @@ server {
         return 405;
     }
 
+    # 머리말 JS·CSS·폰트(Vite 빌드의 해시 이름)는 브라우저에 오래 캐시합니다(S15P31A406-595). 위에서 배포 포털의 Cache-Control을 버리므로 여기서 붙입니다.
+    # 오류 응답에는 붙이지 않습니다(always 없음).
+    location ^~ /_gscode/shell/assets/ {
+        if ($unsafe_path) { return 404; }
+        proxy_pass $shell_origin$raw_path$is_args$args;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 그 밖의 머리말 파일은 이름이 버전마다 같으므로 매번 확인합니다.
     location ^~ /_gscode/shell/ {
         if ($unsafe_path) { return 404; }
         proxy_pass $shell_origin$raw_path$is_args$args;
+        add_header Cache-Control "no-cache";
         add_header X-Content-Type-Options "nosniff" always;
     }
 

@@ -152,3 +152,12 @@ output "sample_data_bucket" {
   description = "개발용 샘플 버킷. athena/·objects/는 관리자가 올리고, apps/는 확인용 pod, exports/는 배포 플랫폼이 씁니다. SAMPLE_DATA_BUCKET(ADR 0056)."
   value       = aws_s3_bucket.sample_data.bucket
 }
+
+output "capacity_profile" {
+  description = "지금 Terraform 값의 용량 구성(챌린지 측정 구성 여부, platform 노드 max, RDS 등급). 켜고 끈 뒤 점검에 씁니다(S15P31A406-603)."
+  value = {
+    challenge_mode    = var.challenge_mode
+    platform_node_max = local.platform_node_max
+    db_instance_class = aws_db_instance.main.instance_class
+  }
+}

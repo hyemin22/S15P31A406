@@ -211,7 +211,8 @@ class AppAccessControllerTests {
                     status { isUnauthorized() }
                     content { contentTypeCompatibleWith("text/html") }
                 }.andReturn()
-        assertTrue(page.response.contentAsString.length > 100_000)
+        assertTrue(page.response.contentAsString.startsWith("<!doctype html>"))
+        assertTrue(page.response.contentAsString.contains("id=\"error-title\""))
         // 로그인한 뒤의 권한 부족 등 다른 상태는 지금처럼 화면을 줍니다.
         given(access.authorize(host, "browser-token")).willThrow(AppAccessFailure(403))
         mvc

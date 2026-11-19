@@ -1,6 +1,6 @@
 # 0016. 앱 주소는 Envoy 외부 인증과 호스트 전용 브라우저 세션으로 보호한다
 
-- 상태: 제안 (구현 포함, 공유 인프라 적용 전 팀 검토)
+- 상태: 제안 (구현 포함, 공유 인프라 적용 전 팀 검토). 「회원 권한은 DB에서 읽음(S15P31A406-548)」 절은 🔄 [0059](0059-auth-decision-member-memory-cache.md)로 대체됨
 - 날짜: 2026-10-21
 - 관련: S15P31A406-146, S15P31A406-147, S15P31A406-253, ADR 0007·0008·0011
 
@@ -23,7 +23,7 @@
 
 ## 접근 정책
 
-인증 서버가 Redis의 앱 정보를 먼저 읽고 캐시가 없거나 주기 갱신할 때 공유 DB의 app을 읽습니다. 회원의 역할·활성 여부·부서는 판정할 때마다 공유 DB의 member에서 읽습니다([아래](#회원-권한은-db에서-읽음-s15p31a406-548)). 앱 스키마를 auth에 복제하거나 변경하지 않습니다.
+인증 서버가 Redis의 앱 정보를 먼저 읽고 캐시가 없거나 주기 갱신할 때 공유 DB의 app을 읽습니다. 회원의 역할·활성 여부·부서는 공유 DB의 member에서 읽고 인증 서버 pod 메모리에만 1초 둡니다([ADR 0059](0059-auth-decision-member-memory-cache.md), 이전 결정은 [아래](#회원-권한은-db에서-읽음-s15p31a406-548)). 앱 스키마를 auth에 복제하거나 변경하지 않습니다.
 
 | 주소 | 앱 조건 | 사용자 조건 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 ## 정합성과 장애 처리
 
-- 앱 캐시 적중 요청은 앱 조회에 DB 트랜잭션을 시작하지 않습니다. 회원은 판정마다 기본 키로 한 번 읽습니다(S15P31A406-548). 앱 캐시 미스·주기 갱신의 SELECT만 제한 3초의 읽기 전용 새 트랜잭션에서 처리하고 커밋 후 캐시에 넣습니다. 관리자 역할 변경의 쓰기 권한 검사는 현재 DB와 Redis epoch를 확인합니다.
+- 앱 캐시 적중 요청은 앱 조회에 DB 트랜잭션을 시작하지 않습니다. 회원은 기본 키로 읽어 pod 메모리에 1초 둡니다(S15P31A406-548을 [ADR 0059](0059-auth-decision-member-memory-cache.md)가 대체). 판정에 필요한 Redis 값(브라우저 세션, 로그인 세션, 회원 세대, 앱 캐시)은 Lua 한 번으로 읽습니다(S15P31A406-598). 앱 캐시 미스·주기 갱신의 SELECT만 제한 3초의 읽기 전용 새 트랜잭션에서 처리하고 커밋 후 캐시에 넣습니다. 관리자 역할 변경의 쓰기 권한 검사는 현재 DB와 Redis epoch를 확인합니다.
 - Redis의 인계 코드 소비는 원자적입니다. 브라우저 쿠키는 DB 권한과 로그인 세션을 다시 확인한 뒤에만 발급합니다.
 - PostgreSQL과 Redis 사이 분산 트랜잭션은 사용하지 않습니다. 중간 실패 시 통과시키지 않고, 소비한 코드는 재사용하지 않습니다. 남은 Redis 항목은 TTL로 제거합니다. 사용자는 앱 주소에서 새 흐름을 시작합니다.
 - 판정 도중 상태가 바뀌어도 이미 허용된 요청을 취소할 수는 없습니다. 변경 알림 수신·주기 갱신·TTL 만료 이후 새 상태로 차단합니다. 기존 WebSocket 등 장기 연결의 즉시 종료는 별도 연결 관리가 필요합니다.
@@ -111,7 +111,7 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 | 중복 로딩 방지 | 키별 Redis 잠금 5초, 다른 요청의 대기 최대 약 250ms 후 503 |
 | 주기 갱신 중복 방지 | Redis 갱신 주기 잠금으로 여러 인증 서버 중 한 곳만 실행 |
 
-- `AUTH_ACCESS_CACHE_ENABLED`, `AUTH_ACCESS_CACHE_MAINTENANCE_ENABLED`, `AUTH_ACCESS_CACHE_TTL`, `AUTH_ACCESS_CACHE_NEGATIVE_TTL`, `AUTH_ACCESS_CACHE_REFRESH_INTERVAL`로 설정합니다. 사용하지 않는 선택 환경 변수는 설정하지 않습니다.
+- `AUTH_ACCESS_CACHE_ENABLED`, `AUTH_ACCESS_CACHE_MAINTENANCE_ENABLED`, `AUTH_ACCESS_CACHE_TTL`, `AUTH_ACCESS_CACHE_NEGATIVE_TTL`, `AUTH_ACCESS_CACHE_REFRESH_INTERVAL`로 설정합니다. 회원 메모리 캐시는 `AUTH_MEMBER_CACHE_TTL`(기본 1s, 0s면 끔)·`AUTH_MEMBER_CACHE_MAX_ENTRIES`(기본 10000)입니다([ADR 0059](0059-auth-decision-member-memory-cache.md)). 위 표의 회원 정보 TTL은 Redis 회원 캐시 값이며, S15P31A406-548 이후 판정은 Redis 회원 캐시를 읽지 않습니다. 사용하지 않는 선택 환경 변수는 설정하지 않습니다.
 - Redis 키는 `auth:{access-cache}:{apps|members}:{data|lock}:{식별자}`, 세대 키, 최근 사용 목록입니다. 개인정보·토큰·URL 쿼리는 저장하지 않습니다. TTL은 조회만으로 연장되지 않습니다.
 - 최근 사용 기록은 같은 앱·회원 항목당 30초에 한 번만 갱신합니다. Lua 안에서 기존 시각과 비교하므로 여러 인증 서버의 동시 요청도 중복 쓰기를 하지 않습니다. 기록을 생략한 요청은 최근 사용 목록의 TTL 연장·정리도 생략합니다. 기록 시각은 실제 마지막 요청보다 최대 약 30초 이르며 주기 갱신 대상 선정에만 사용합니다. 캐시 데이터의 TTL·권한 판정·로그인 세션 검사는 변경하지 않습니다. 주기 갱신·미등록·무효화된 캐시 조회는 사용 기록을 남기지 않습니다.
 - 캐시 미스·주기 갱신만 읽기 전용 새 DB 트랜잭션(제한 3초)을 사용합니다. 기존 쓰기 트랜잭션의 미커밋 상태를 캐시에 넣지 않습니다.
@@ -128,6 +128,8 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 [PostgreSQL NOTIFY의 커밋 규칙](https://www.postgresql.org/docs/16/sql-notify.html), [LISTEN 재연결 순서](https://www.postgresql.org/docs/16/sql-listen.html)를 따릅니다.
 
 ### 회원 권한은 DB에서 읽음 (S15P31A406-548)
+
+> 🔄 **대체됨 → [ADR 0059](0059-auth-decision-member-memory-cache.md)** (2026-11-19, S15P31A406-598). 회원 값은 지금도 Redis가 아니라 DB에서 읽지만, 판정마다 읽지 않고 인증 서버 pod 메모리에 최대 1초 둡니다. 아래 「다음 요청부터 반영」은 알림 없이 SQL로 바꾼 경우 「최대 1초 뒤 반영」으로 바뀌었습니다. 역할 변경 API·로그아웃은 지금도 다음 요청부터 막힙니다.
 
 보안 점검(V4-EDGE-01)에서 Redis 회원 캐시의 `role`·`active` 값이 바뀌면 그대로 높은 역할의 플랫폼 JWT가 발급되고 앱 접근이 허용될 수 있다는 점이 확인되었습니다. 그래서 권한을 만드는 값인 회원의 역할·활성 여부·부서는 캐시에서 읽지 않고 `SessionService.activeMember`가 공유 DB의 member를 기본 키로 읽습니다. 이 함수를 쓰는 브라우저 세션 토큰 발급(`browser-token`), 앱 주소 접근 판정·앱 쿠키 발급, 앱 머리말, MCP 인가 화면의 브라우저 쿠키 확인, 인증 서버 API의 JWT 세션 확인이 모두 DB 기준이 됩니다. Refresh·MCP 토큰 발급·관리자 역할 변경 검사는 이전부터 DB를 읽었습니다.
 
@@ -152,9 +154,9 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 - 인증 서버용 HTML은 기존 Vue의 빌드 시 렌더링으로 생성합니다. Node 서버나 새 템플릿 라이브러리는 운영 환경에 추가하지 않습니다.
 - `deployment/frontend`에서 `npm ci` 후 `npm run build:error-pages`로 `auth/src/main/resources/app-errors/`를 갱신합니다. `npm run build`도 먼저 이 작업을 실행합니다. 소스와 생성물을 같은 MR에 포함하고 `npm run check:error-pages`로 일치 여부를 확인합니다.
 - 인증 서버는 생성된 HTML·CSS를 메모리에 읽고 원래 오류 HTTP 상태를 유지해 응답합니다. 복귀 링크는 검증한 `AUTH_SUCCESS_URL`의 플랫폼 origin을 사용하며 요청 URL·Host·쿼리에서 만들지 않습니다.
-- 스타일·필요한 Pretendard 서브셋을 응답에 포함해 오류 화면 표시 자체에는 DB·Redis·API·스크립트·외부 파일 요청이 필요 없습니다. 폰트는 npm 패키지에서 가져오며 원 저작권·OFL 라이선스를 포함합니다.
-- 오류 화면은 `no-store`·`no-referrer`를 사용하고 CSP로 스크립트·외부 리소스를 막습니다. 인증 실패의 JSON API 응답 계약과 문서 GET의 SSO 리다이렉트는 유지합니다.
-- 폰트를 넣은 화면은 400KB가 넘으므로 화면 대신 데이터를 받는 요청의 401은 짧은 JSON(`ERR-COMMON-02`, no-store)으로 줍니다(S15P31A406-405). `Sec-Fetch-Dest: empty`(fetch·XHR)이거나 `Accept`에 `application/json`이 있으면 데이터 요청으로 봅니다. 그래서 SecurityPolicy의 `headersToExtAuth`에 `Accept`를 더합니다. 다른 상태(403·404·503)와 스크립트·이미지 같은 요청은 지금처럼 화면을 줍니다. 템플릿 앱은 이 401을 받으면 화면을 다시 열어 로그인으로 돌아옵니다(1분 안에 반복하지 않음).
+- 스타일을 응답에 포함해 오류 화면 표시 자체에는 DB·Redis·API·스크립트·외부 파일 요청이 필요 없습니다. 글꼴 파일은 넣지 않고 토큰의 글꼴 순서대로 기기에 설치된 Pretendard, 없으면 시스템 한글 글꼴(Apple SD Gothic Neo, 맑은 고딕 등)로 보입니다(S15P31A406-597). 처음에는 화면에 쓰인 글자의 npm Pretendard 서브셋 4종을 base64로 넣었는데, 응답 1건이 약 408KB·auth CPU 18~25ms가 되어 로그인 전(익명) 요청으로 auth와 전송량을 키울 수 있었습니다([스트레스 테스트 5.2](../stress-test-plan.md#52-auth)). 별도 글꼴 파일로 나누면 앱 주소마다 인증 없이 열리는 경로를 둬야 하고 Envoy 503·정적 게이트웨이 404 화면은 외부 파일을 읽을 수 없으므로 시스템 글꼴을 택했습니다. 생성기와 auth 테스트는 화면 1건이 64KiB를 넘으면 실패합니다(지금 약 43KB).
+- 오류 화면은 `no-store`·`no-referrer`를 사용하고 CSP로 스크립트·외부 리소스를 막습니다. 오류 응답은 로그인·권한이 바뀌면 같은 앱 주소가 정상 화면이 되어야 하므로 캐시를 허용하지 않습니다. 글꼴을 뺀 뒤에는 캐시 없이도 응답이 작아 `no-store`를 유지합니다(S15P31A406-597에서 재검토). 인증 실패의 JSON API 응답 계약과 문서 GET의 SSO 리다이렉트는 유지합니다.
+- 화면 대신 데이터를 받는 요청의 401은 짧은 JSON(`ERR-COMMON-02`, no-store)으로 줍니다(S15P31A406-405). `Sec-Fetch-Dest: empty`(fetch·XHR)이거나 `Accept`에 `application/json`이 있으면 데이터 요청으로 봅니다. 그래서 SecurityPolicy의 `headersToExtAuth`에 `Accept`를 더합니다. 다른 상태(403·404·503)와 스크립트·이미지 같은 요청은 지금처럼 화면을 줍니다. 템플릿 앱은 이 401을 받으면 화면을 다시 열어 로그인으로 돌아옵니다(1분 안에 반복하지 않음).
 - 로컬 `npm run dev` 후 `http://127.0.0.1:5173/errors/403`에서 Vue 화면을 봅니다. `/__error-pages/403`은 같은 서버에서 실제 인증 서버용 정적 HTML을 HTTP 403으로 보여주는 개발 전용 경로이며 운영 번들에 이 경로는 없습니다. 404·503 등도 숫자를 바꿔 확인합니다. 이 미리보기는 로그인·DB 없이 열립니다.
 - 개발 서버·운영 빌드·테스트·에러 페이지 생성기는 각각 `node_modules/.vite-dev`, `.vite-build`, `.vite-test`, `.vite-error-pages` 캐시를 사용합니다. 생성 작업이나 테스트를 함께 실행해도 개발 서버의 Vue·Pinia 의존성 파일이 바뀌어 `504 Outdated Optimize Dep`가 발생하지 않도록 분리합니다.
 - HTTP ext_authz는 인증 서버의 5xx를 일반 거부 본문으로 전달하지 않습니다. SecurityPolicy의 `statusOnError: 503`으로 장애 상태를 보존하고, content HTTPRoute의 BackendTrafficPolicy가 `source: Local`인 503만 공통 화면으로 교체합니다. 권한 부족 403과 앱이 직접 반환한 503 본문은 유지합니다.

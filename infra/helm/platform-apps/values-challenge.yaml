@@ -1,0 +1,21 @@
+# 챌린지 5,000명 측정 구성(S15P31A406-603, 스트레스 테스트 계획 7.7·8.7). 측정하는 시간에만 켜고 끝나면 끕니다.
+# 켜고 끄는 방법: infra/k8s/eks/challenge-mode.sh가 Argo CD Application gscode-platform-apps의 valueFiles 끝에
+# 이 파일을 더하거나 뺍니다. 배포 정의 저장소 값(이미지 태그) 뒤에 읽혀 아래 값만 덮어씁니다.
+# 순서·공지·점검은 docs/wiki/03-conventions/challenge-capacity-runbook.md에 있습니다.
+#
+# 인증 서버 pod 수·HPA는 여기 두지 않습니다. 로그인 진행 정보가 pod 메모리에 있어 pod를 늘리면 로그인이 실패하므로,
+# JWE 쿠키 전환(S15P31A406-599) 뒤에 그 티켓에서 값을 정합니다(계획 7.1·7.7).
+
+replicas:
+  # 운영 관리 백엔드는 리더 선출(AdvisoryLockLeaderElection)로 배치 작업을 한 pod에서만 돌려 2개로 늘려도 됩니다(계획 7.6·7.7).
+  opsBackend: 2
+
+redis:
+  # 컨테이너가 다시 시작돼도(메모리 초과 종료 등) 세션을 되살려 전원 로그아웃과 재로그인 몰림을 막습니다(계획 5.7·7.7).
+  appendOnly: true
+
+resources:
+  redis:
+    requests: {cpu: 10m, memory: 64Mi}
+    # AOF 다시 쓰기(fork)는 쓰기 중인 페이지를 복사하므로, 최악일 때 데이터(maxmemory 128mb)의 두 배까지 씁니다. 그만큼 한도를 늘립니다.
+    limits: {memory: 384Mi}

@@ -32,7 +32,7 @@ class AppErrorPageTests {
             assertTrue(body.contains("lang=\"ko\""))
             assertTrue(body.contains("<title>$status"))
             assertTrue(body.contains("href=\"https://platform.example.invalid/\""))
-            assertTrue(body.contains("data:font/woff2;base64,"))
+            assertFalse(body.contains("@font-face"))
             assertTrue(body.contains("aria-labelledby=\"error-title\""))
             assertFalse(body.contains("__GSCODE_"))
             assertTrue(body.contains("type:'gscode:app-status',status:$status"))
@@ -40,6 +40,20 @@ class AppErrorPageTests {
             assertTrue(Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(body).all { it.value.contains("href=\"data:") })
             assertFalse(Regex("url\\((?!['\"]?data:)", RegexOption.IGNORE_CASE).containsMatchIn(body))
         }
+    }
+
+    @Test
+    fun everyErrorPageStaysSmallBecauseFontsAreNotEmbedded() {
+        // 로그인 전(익명) 요청마다 보내는 화면이라 크기를 묶어 둡니다. 글꼴을 넣었을 때는 약 408KB였습니다(S15P31A406-597).
+        for (status in listOf(400, 401, 403, 404, 409, 429, 500, 502, 503, 504)) {
+            val response = MockHttpServletResponse()
+            page.write(response, status)
+            val bytes = response.contentAsByteArray.size
+            assertTrue(bytes < MAX_PAGE_BYTES, "$status 화면이 $bytes 바이트입니다. 상한은 $MAX_PAGE_BYTES 바이트입니다.")
+        }
+        val response = MockHttpServletResponse()
+        page.loginRequired(response)
+        assertTrue(response.contentAsByteArray.size < MAX_PAGE_BYTES)
     }
 
     @Test
@@ -110,5 +124,9 @@ class AppErrorPageTests {
         page.write(response, 999)
         assertEquals(500, response.status)
         assertTrue(response.contentAsString.contains("<title>500"))
+    }
+
+    private companion object {
+        const val MAX_PAGE_BYTES = 64 * 1024
     }
 }
