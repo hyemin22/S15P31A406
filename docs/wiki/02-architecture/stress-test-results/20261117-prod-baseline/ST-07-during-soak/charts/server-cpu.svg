@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">서버 CPU 사용 (코어)</text>
+<rect x="64" y="36" width="753.0613753398105" height="208" fill="#f1f5f9"/>
+<text x="440.53068766990526" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-3000tabs</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">0.08</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">0.16</text>
+<line x1="64" x2="864" y1="119.19999999999999" y2="119.19999999999999" stroke="#e5e7eb"/>
+<text x="58" y="123.19999999999999" text-anchor="end" fill="#6b7280">0.24</text>
+<line x1="64" x2="864" y1="77.60000000000002" y2="77.60000000000002" stroke="#e5e7eb"/>
+<text x="58" y="81.60000000000002" text-anchor="end" fill="#6b7280">0.32</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">0.4</text>
+<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
+<text x="164" y="260" text-anchor="middle" fill="#6b7280">0:30</text>
+<text x="264" y="260" text-anchor="middle" fill="#6b7280">1:01</text>
+<text x="364" y="260" text-anchor="middle" fill="#6b7280">1:31</text>
+<text x="464" y="260" text-anchor="middle" fill="#6b7280">2:02</text>
+<text x="564" y="260" text-anchor="middle" fill="#6b7280">2:32</text>
+<text x="664" y="260" text-anchor="middle" fill="#6b7280">3:03</text>
+<text x="764" y="260" text-anchor="middle" fill="#6b7280">3:33</text>
+<text x="864" y="260" text-anchor="middle" fill="#6b7280">4:04</text>
+<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
+<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">cores</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="-15.9,139.3 13.1,130.8 42.2,125.0 71.0,68.1 100.1,62.9 128.4,64.6 157.2,93.1 184.7,127.1 213.0,127.7 240.9,124.6 268.3,74.8 296.4,74.4 324.1,68.3 353.5,99.8 382.6,137.8 410.0,126.9 437.4,128.3 463.7,84.6 489.9,77.3 516.1,64.7 542.6,104.3 568.8,119.6 595.1,133.1 621.3,127.9 648.0,103.2 674.7,88.1 700.9,62.7 727.6,88.6 754.6,101.3 782.6,128.8 809.7,132.9 836.6,118.6 864.0,86.3"/>
+<polyline fill="none" stroke="#d97706" stroke-width="1.6" stroke-linejoin="round" points="-15.9,240.8 13.2,241.6 42.1,241.9 71.0,202.6 100.3,181.2 129.2,151.4 158.0,100.5 186.5,57.1 216.4,111.1 245.8,90.8 274.0,112.9 302.4,134.3 330.8,125.2 360.9,119.9 389.9,115.9 417.3,135.3 445.0,138.7 471.9,128.7 499.4,143.6 525.5,134.6 552.1,133.6 578.3,136.4 604.4,139.0 630.3,134.6 656.5,128.1 683.2,135.3 709.9,135.7 736.8,139.4 763.9,164.1 791.4,179.9 820.3,210.4 846.8,239.8"/>
+<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">auth</text>
+<rect x="120" y="284" width="10" height="10" fill="#d97706"/><text x="134" y="293" fill="#374151">ops</text>
+</svg>

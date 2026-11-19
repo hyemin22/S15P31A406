@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">처리량 (초당 요청)</text>
+<rect x="64" y="36" width="800" height="208" fill="#f1f5f9"/>
+<text x="464" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-1.7open/s</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">3</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">6</text>
+<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
+<text x="58" y="123.2" text-anchor="end" fill="#6b7280">9</text>
+<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
+<text x="58" y="81.6" text-anchor="end" fill="#6b7280">12</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">15</text>
+<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
+<text x="164" y="260" text-anchor="middle" fill="#6b7280">0:29</text>
+<text x="264" y="260" text-anchor="middle" fill="#6b7280">0:57</text>
+<text x="364" y="260" text-anchor="middle" fill="#6b7280">1:26</text>
+<text x="464" y="260" text-anchor="middle" fill="#6b7280">1:55</text>
+<text x="564" y="260" text-anchor="middle" fill="#6b7280">2:24</text>
+<text x="664" y="260" text-anchor="middle" fill="#6b7280">2:52</text>
+<text x="764" y="260" text-anchor="middle" fill="#6b7280">3:21</text>
+<text x="864" y="260" text-anchor="middle" fill="#6b7280">3:50</text>
+<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
+<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">req/s</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="59.9,88.7 77.3,44.3 94.7,66.5 112.1,44.3 129.5,66.5 146.9,44.3 164.3,66.5 181.7,44.3 199.1,66.5 216.5,44.3 233.9,66.5 251.3,44.3 268.7,66.5 286.1,44.3 303.5,66.5 320.9,44.3 338.3,66.5 355.8,44.3 373.2,66.5 390.6,44.3 408.0,66.5 425.4,44.3 442.8,66.5 460.2,44.3 477.6,66.5 495.0,44.3 512.4,66.5 529.8,44.3 547.2,66.5 564.6,44.3 582.0,66.5 599.4,44.3 616.8,66.5 634.2,44.3 651.6,66.5 669.0,44.3 686.4,66.5 703.8,44.3 721.2,66.5 738.6,44.3 756.0,66.5 773.4,44.3 790.8,66.5 808.2,44.3 825.6,66.5 843.0,44.3 860.4,199.6"/>
+<polyline fill="none" stroke="#dc2626" stroke-width="1.6" stroke-linejoin="round" points="59.9,244.0 77.3,244.0 94.7,244.0 112.1,244.0 129.5,244.0 146.9,244.0 164.3,244.0 181.7,244.0 199.1,244.0 216.5,244.0 233.9,244.0 251.3,244.0 268.7,244.0 286.1,244.0 303.5,244.0 320.9,244.0 338.3,244.0 355.8,244.0 373.2,244.0 390.6,244.0 408.0,244.0 425.4,244.0 442.8,244.0 460.2,244.0 477.6,244.0 495.0,244.0 512.4,244.0 529.8,244.0 547.2,244.0 564.6,244.0 582.0,244.0 599.4,244.0 616.8,244.0 634.2,244.0 651.6,244.0 669.0,244.0 686.4,244.0 703.8,244.0 721.2,244.0 738.6,244.0 756.0,244.0 773.4,244.0 790.8,244.0 808.2,244.0 825.6,244.0 843.0,244.0 860.4,244.0"/>
+<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">전체</text>
+<rect x="104" y="284" width="10" height="10" fill="#dc2626"/><text x="118" y="293" fill="#374151">실패</text>
+</svg>

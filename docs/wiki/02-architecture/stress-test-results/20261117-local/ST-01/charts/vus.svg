@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">활성 VU</text>
+<rect x="80.16765857047679" y="36" width="97.76225685452735" height="208" fill="#f1f5f9"/>
+<text x="129.04878699774048" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-50rps</text>
+<text x="243.15147909463394" y="48" text-anchor="middle" font-size="10" fill="#64748b">02-100rps</text>
+<rect x="308.36163298404466" y="36" width="97.78670638356829" height="208" fill="#f1f5f9"/>
+<text x="357.2549861758288" y="48" text-anchor="middle" font-size="10" fill="#64748b">03-200rps</text>
+<text x="471.3536033512154" y="48" text-anchor="middle" font-size="10" fill="#64748b">04-300rps</text>
+<rect x="536.5539774290097" y="36" width="97.79811616378743" height="208" fill="#f1f5f9"/>
+<text x="585.4530355109034" y="48" text-anchor="middle" font-size="10" fill="#64748b">05-400rps</text>
+<text x="699.5532826548929" y="48" text-anchor="middle" font-size="10" fill="#64748b">06-600rps</text>
+<rect x="764.7609915913995" y="36" width="99.23900840860051" height="208" fill="#f1f5f9"/>
+<text x="814.3804957956997" y="48" text-anchor="middle" font-size="10" fill="#64748b">07-800rps</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">50</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">100</text>
+<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
+<text x="58" y="123.2" text-anchor="end" fill="#6b7280">150</text>
+<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
+<text x="58" y="81.6" text-anchor="end" fill="#6b7280">200</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">250</text>
+<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
+<text x="164" y="260" text-anchor="middle" fill="#6b7280">1:01</text>
+<text x="264" y="260" text-anchor="middle" fill="#6b7280">2:03</text>
+<text x="364" y="260" text-anchor="middle" fill="#6b7280">3:04</text>
+<text x="464" y="260" text-anchor="middle" fill="#6b7280">4:05</text>
+<text x="563.9999999999999" y="260" text-anchor="middle" fill="#6b7280">5:07</text>
+<text x="664" y="260" text-anchor="middle" fill="#6b7280">6:08</text>
+<text x="764.0000000000001" y="260" text-anchor="middle" fill="#6b7280">7:09</text>
+<text x="864" y="260" text-anchor="middle" fill="#6b7280">8:11</text>
+<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
+<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">VU</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="60.6,240.7 68.8,241.5 76.9,243.2 85.1,243.2 93.2,243.2 101.4,243.2 109.5,243.2 117.7,243.2 125.8,243.2 134.0,243.2 142.1,243.2 150.3,243.2 158.4,243.2 166.6,243.2 174.7,243.2 182.9,243.2 191.0,243.2 199.2,243.2 207.3,243.2 215.5,243.2 223.6,243.2 231.8,242.3 239.9,242.3 248.1,243.2 256.2,243.2 264.4,243.2 272.5,243.2 280.7,243.2 288.8,243.2 297.0,242.3 305.1,242.3 313.3,242.3 321.4,242.3 329.6,241.5 337.7,241.5 345.9,241.5 354.0,241.5 362.2,241.5 370.3,242.3 378.5,241.5 386.6,241.5 394.8,241.5 402.9,241.5 411.1,240.7 419.2,240.7 427.4,240.7 435.5,240.7 443.7,240.7 451.8,240.7 460.0,240.7 468.1,240.7 476.3,240.7 484.4,241.5 492.6,240.7 500.7,240.7 508.9,240.7 517.0,240.7 525.2,239.8 533.3,239.8 541.5,239.0 549.6,238.2 557.8,234.0 565.9,239.0 574.1,238.2 582.2,234.8 590.4,230.7 598.5,235.7 606.7,236.5 614.8,234.8 623.0,236.5 631.1,229.9 639.3,227.4 647.4,235.7 655.6,234.8 663.7,236.5 671.9,235.7 680.0,234.8 688.2,236.5 696.3,230.7 704.5,233.2 712.6,237.3 720.8,235.7 728.9,235.7 737.1,234.8 745.2,233.2 753.4,222.4 761.5,228.2 769.7,214.0 777.8,152.5 786.0,229.0 794.1,223.2 802.3,232.4 810.4,206.6 818.6,218.2 826.7,217.4 834.9,229.0 843.0,229.0 851.2,221.5 859.3,54.3"/>
+<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">VU</text>
+</svg>
