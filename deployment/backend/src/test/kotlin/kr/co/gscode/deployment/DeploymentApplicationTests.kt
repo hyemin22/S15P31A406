@@ -7,6 +7,8 @@ import kr.co.gscode.deployment.global.auth.JwtCurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups
+import org.springframework.boot.health.registry.HealthContributorRegistry
 import org.springframework.http.HttpHeaders
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.jwt.JwtDecoder
@@ -17,7 +19,10 @@ import tools.jackson.databind.json.JsonMapper
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 @IntegrationTest
 class DeploymentApplicationTests(
@@ -25,6 +30,8 @@ class DeploymentApplicationTests(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val currentMemberProvider: CurrentMemberProvider,
     @Autowired private val jwtDecoder: JwtDecoder,
+    @Autowired private val healthGroups: HealthEndpointGroups,
+    @Autowired private val healthContributors: HealthContributorRegistry,
 ) {
     @Test
     fun `local이 아니면 플랫폼 JWT에서 회원 ID와 역할을 읽는다`() {
@@ -76,6 +83,19 @@ class DeploymentApplicationTests(
         }
         mockMvc.get("/actuator/health/liveness").andExpect { status { isOk() } }
         mockMvc.get("/actuator/health/readiness").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `생존·준비 확인 그룹은 DB를 보지 않고 전체 상태만 본다`() {
+        // S15P31A406-596: 바쁘거나 DB가 느리다는 이유로 재시작하거나 빠지지 않게 k8s 프로브 그룹은 앱 상태만 봅니다.
+        assertNotNull(healthContributors.getContributor("db"))
+        assertTrue(healthGroups.primary.isMember("db"))
+        val liveness = assertNotNull(healthGroups.get("liveness"))
+        val readiness = assertNotNull(healthGroups.get("readiness"))
+        assertTrue(liveness.isMember("livenessState"))
+        assertTrue(readiness.isMember("readinessState"))
+        assertFalse(liveness.isMember("db"))
+        assertFalse(readiness.isMember("db"))
     }
 
     @Test
