@@ -5,10 +5,13 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { appCookieHeader, appUrl, env, guard, kindThresholds, numberEnv, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
+import { DEFAULTS } from '../lib/defaults.js';
 
-const USERS = numberEnv('USERS', 150);
-const DURATION = numberEnv('DURATION_SEC', 420);
-const THINK = numberEnv('THINK_SEC', 10);
+const D = DEFAULTS.st05;
+
+const USERS = numberEnv('USERS', D.USERS);
+const DURATION = numberEnv('DURATION_SEC', D.DURATION_SEC);
+const THINK = numberEnv('THINK_SEC', D.THINK_SEC);
 const SCENARIO = env('SCENARIO_ID', 'ST-05');
 const windows = [{ label: `01-${USERS}vu`, from: 0, to: DURATION, target: USERS }];
 const KINDS = ['datalake', 'app-db'];

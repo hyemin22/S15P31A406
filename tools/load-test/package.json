@@ -1,12 +1,15 @@
 {
   "name": "gscode-load-test",
   "private": true,
-  "description": "스트레스 테스트 보고서 생성기(그래프는 Apache ECharts 서버 렌더링 SVG). k6 자체는 Docker 이미지로 돌립니다.",
+  "description": "스트레스 테스트 보고서 생성기(그래프는 Apache ECharts 서버 렌더링 SVG)와 전송량 사전 계산·도구 테스트. k6 자체는 Docker 이미지로 돌립니다.",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "echarts": "5.6.0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
   }
 }

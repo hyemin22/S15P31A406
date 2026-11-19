@@ -2,10 +2,13 @@
 // 새 방문 도착률(초당 방문 수)을 단계적으로 올려 auth와 정적 게이트웨이(서명 사이드카)를 함께 봅니다.
 import { env, kindThresholds, listEnv, numberEnv, plan, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 import { firstVisit, VISIT_KINDS } from '../lib/visit.js';
+import { DEFAULTS } from '../lib/defaults.js';
 
-const RATES = listEnv('RATES', [5, 15, 30, 50]);
-const HOLD = numberEnv('HOLD_SEC', 180);
-const RAMP = numberEnv('RAMP_SEC', 10);
+const D = DEFAULTS.st02;
+
+const RATES = listEnv('RATES', D.RATES);
+const HOLD = numberEnv('HOLD_SEC', D.HOLD_SEC);
+const RAMP = numberEnv('RAMP_SEC', D.RAMP_SEC);
 const p = plan(RATES, HOLD, RAMP, 'visit/s');
 const SCENARIO = env('SCENARIO_ID', 'ST-02');
 
@@ -16,8 +19,8 @@ export const options = {
       executor: 'ramping-arrival-rate',
       startRate: RATES[0],
       timeUnit: '1s',
-      preAllocatedVUs: numberEnv('PRE_VUS', 100),
-      maxVUs: numberEnv('MAX_VUS', 3000),
+      preAllocatedVUs: numberEnv('PRE_VUS', D.PRE_VUS),
+      maxVUs: numberEnv('MAX_VUS', D.MAX_VUS),
       stages: p.stages,
     },
   },
