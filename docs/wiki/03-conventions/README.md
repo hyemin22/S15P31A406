@@ -11,6 +11,7 @@
 | [AWS 인프라 구축 매뉴얼](aws-infra-setup.md) | Terraform으로 AWS 계정 자원을 만들고 EKS 배포 경로·Jenkins·배포 플랫폼 연결까지 하는 순서, 단계별 키와 값 |
 | [팀원 AWS CLI 세팅 매뉴얼](aws-cli-setup.md) | 팀원 PC에 프로젝트 AWS 계정용 `gscode` 프로필을 세팅하는 순서, 전용 IAM 사용자 발급, EKS 연결, 키 교체 |
 | [챌린지 측정 구성 켜고 끄기](challenge-capacity-runbook.md) | 챌린지 5,000명 측정 때만 platform 노드 최대 5·RDS medium·Redis AOF 등을 켜고 되돌리는 순서, 멈춤 공지, 시간당 비용, 점검 명령 |
+| [운영 AWS 종료 기록 (2026-11-20)](aws-teardown-2026-11.md) | 프로젝트 마무리로 운영 AWS 자원을 모두 지운 순서, 남은 것, AWS 밖에 남는 영향(CI master 잡 실패 등) |
 | [AWS 인프라 첫 설치 트러블슈팅 기록](aws-infra-troubleshooting.md) | 첫 운영 설치에서 막힌 곳(EKS 매니페스트, 노드 pod 한도, Docker와 ufw, Ansible 등)의 원인과 조치 |
 | [플랫폼 보안 취약점 점검·패치 기록 (2026-11)](security-review-2026-11.md) | KISA 7분류·OWASP API Top 10 기준 점검 과정, 발견 취약점과 원인, 수정 MR과 운영 적용 순서, 남은 위험, 트러블슈팅 |
 

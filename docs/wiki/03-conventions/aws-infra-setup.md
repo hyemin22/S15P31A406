@@ -1,5 +1,7 @@
 # AWS 인프라 구축 매뉴얼
 
+> **운영 종료(2026-11-20)**: 이 매뉴얼로 만든 운영 AWS 자원은 모두 삭제했습니다. 지운 순서와 남은 것은 [운영 AWS 종료 기록](aws-teardown-2026-11.md)에, 데이터 백업은 [`backups/aws-final-20261120/`](../../../backups/aws-final-20261120/README.md)에 있습니다. 다시 올릴 때는 이 매뉴얼을 처음부터 따릅니다.
+
 프로젝트 AWS 계정에 GSCode 운영 인프라를 처음부터 올리는 순서입니다. Terraform으로 계정 자원(VPC, EKS, RDS, ECR, S3, Route 53, ACM)을 만들고, EKS에 사용자 앱 배포 경로(Load Balancer Controller, Envoy Gateway, Argo CD)를 설치한 뒤, Jenkins와 배포 플랫폼을 연결하기까지를 다룹니다.
 
 각 단계의 세부 설명은 원본 문서에 있습니다. 이 문서는 그 문서들을 실행 순서대로 엮고, 단계마다 필요한 키·값과 확인 방법을 붙였습니다.
