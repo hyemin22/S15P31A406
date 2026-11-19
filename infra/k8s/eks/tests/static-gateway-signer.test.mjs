@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const kubectl = process.env.KUBECTL_BINARY || 'kubectl'
 const docker = process.env.DOCKER_BINARY || 'docker'
-const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
+const nginxImage = 'public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine'
 // compose.yml의 로컬 SeaweedFS와 같은 이미지입니다.
 const seaweedImage = 'chrislusf/seaweedfs:4.48'
 const run = (binary, args) =>

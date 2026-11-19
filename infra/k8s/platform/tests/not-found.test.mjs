@@ -19,7 +19,7 @@ const docker = process.env.DOCKER_BINARY || 'docker'
 const helm = process.env.HELM_BINARY || 'helm'
 // Envoy Gateway 1.9.2의 기본 프록시와 같은 버전, 정적 게이트웨이 Deployment와 같은 이미지입니다.
 const envoyImage = 'envoyproxy/envoy:distroless-v1.39.1'
-const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
+const nginxImage = 'public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine'
 const command = (binary, args) =>
   execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true })
 

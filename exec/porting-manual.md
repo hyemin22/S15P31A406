@@ -85,7 +85,7 @@
 | 로컬 PostgreSQL | 16, 이미지 `pgvector/pgvector:0.8.1-pg16` | `compose.yml` |
 | Redis / SeaweedFS | `redis:7.4-alpine` / `chrislusf/seaweedfs:4.48` | `compose.yml` |
 | Jenkins | `jenkins/jenkins:2.580.1-lts-jdk21` | [`infra/jenkins/Dockerfile`](../infra/jenkins/Dockerfile) |
-| 프론트 실행 이미지 | `nginxinc/nginx-unprivileged:1.30-alpine` | 두 프론트의 Dockerfile |
+| 프론트 실행 이미지 | `public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine` | 두 프론트의 Dockerfile |
 | 로컬 Helm 차트 | Harbor 1.19.4 / Envoy Gateway 1.9.2 / Argo CD 10.10.5 | [`local/bootstrap.sh`](../infra/k8s/local/bootstrap.sh). 애플리케이션 버전과 구분 |
 | 운영 IaC | Terraform ≥ 1.10, AWS Provider `~> 6.0` | [`versions.tf`](../infra/terraform/platform/versions.tf) |
 | 운영 EKS | Kubernetes 기본값 1.36, AWS 리전 기본값 `us-east-2` | [`variables.tf`](../infra/terraform/platform/variables.tf). 실제 클러스터 상태 미조회 |
