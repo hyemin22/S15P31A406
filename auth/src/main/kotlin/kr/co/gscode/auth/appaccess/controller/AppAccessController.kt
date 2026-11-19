@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
-import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
@@ -116,12 +115,16 @@ class AppAccessController(
         val host = host(request)
         // 배포 상태는 로그인한 뒤에 봅니다. 로그인하지 않은 사용자에게 앱이 있는지·멈췄는지 알려 주지 않습니다(S15P31A406-253).
         policy.address(host)
-        val path = policy.returnPath(returnPath)
-        if (request.cookies.orEmpty().count { it.name.startsWith(BrowserCookies.FLOW_PREFIX) } >= 8) throw AppAccessFailure(429)
-        val verifier = BrowserSessionRepository.randomSecret()
-        val state = flows.create(host, path, verifier)
-        cookies.flow(response, state, verifier)
-        response.sendRedirect(properties.authOrigin + "/api/v1/auth/apps/login?state=" + state)
+        // 돌아갈 경로는 흐름 쿠키에 담습니다. 너무 길면 쿠키가 커져 앱 주소 요청 헤더를 넘기므로 앱 첫 화면으로 돌아갑니다.
+        val path = policy.returnPath(returnPath).takeIf { it.length <= MAX_FLOW_PATH } ?: "/"
+        // 로그인 전 단계는 서버에 아무것도 남기지 않으므로(ADR 0060 보완) 이 상한은 브라우저 쿠키 크기만 지킵니다.
+        val pending = request.cookies.orEmpty().filter { it.name.startsWith(BrowserCookies.FLOW_PREFIX) }
+        if (pending.size >= MAX_FLOWS || pending.sumOf { it.name.length + it.value.length } > MAX_FLOW_COOKIE_BYTES) {
+            throw AppAccessFailure(429)
+        }
+        val start = flows.create(host, path)
+        cookies.flow(response, start.flow.id, start.cookie)
+        response.sendRedirect(properties.authOrigin + "/api/v1/auth/apps/login?state=" + start.state)
     }
 
     @GetMapping("/api/v1/auth/apps/login")
@@ -131,7 +134,7 @@ class AppAccessController(
         response: HttpServletResponse,
     ) {
         if (request.getHeader("Host") != properties.authAuthority) throw AppAccessFailure(404)
-        flows.find(state)
+        val flow = flows.find(state)
         val token = cookies.read(request)
         val identity = access.central(token)
         if (identity == null || token == null) {
@@ -141,7 +144,7 @@ class AppAccessController(
             response.sendRedirect("/api/v1/auth/sso/login?appState=" + state)
             return
         }
-        response.sendRedirect(access.login(state, token))
+        response.sendRedirect(access.login(flow, token))
     }
 
     @GetMapping("/_gscode/auth/callback")
@@ -151,9 +154,9 @@ class AppAccessController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
-        if (!BrowserSessionRepository.SECRET.matches(state)) throw AppAccessFailure(400)
-        val verifier = cookies.read(request, BrowserCookies.FLOW_PREFIX + state) ?: throw AppAccessFailure(400)
-        val (token, identity, path) = access.complete(state, code, verifier, host(request))
+        if (!AppLoginFlowRepository.FLOW_ID.matches(state)) throw AppAccessFailure(400)
+        val flowCookie = cookies.read(request, BrowserCookies.FLOW_PREFIX + state) ?: throw AppAccessFailure(400)
+        val (token, identity, path) = access.complete(state, code, flowCookie, host(request))
         cookies.set(response, token, identity.expiresAt)
         cookies.clearFlow(response, state)
         response.sendRedirect("https://" + identity.host + policy.returnPath(path))
@@ -169,6 +172,13 @@ class AppAccessController(
         request.getHeader("Host")?.takeIf { it.isNotBlank() && ':' !in it && ',' !in it } ?: throw AppAccessFailure(404)
 
     private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+    companion object {
+        /** 브라우저당 동시에 진행하는 앱 로그인 수와 흐름 쿠키 합계 크기(쿠키 헤더가 Tomcat 기본 8KB 안에 들도록). */
+        const val MAX_FLOWS = 8
+        const val MAX_FLOW_COOKIE_BYTES = 3072
+        const val MAX_FLOW_PATH = 1024
+    }
 }
 
 /** iframe 안의 앱 로그인에 중앙 로그인(Entra)이 필요합니다. 포털이 창 전체 이동으로 이어 갑니다. */

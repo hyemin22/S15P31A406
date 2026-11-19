@@ -84,7 +84,14 @@ class AppAccessIntegrationTests {
         fun instrumentationProperties(registry: org.springframework.test.context.DynamicPropertyRegistry) {
             registry.add("auth.app-access.service-tokens.health-check") { InstrumentationTestTokens.health }
             registry.add("auth.app-access.service-tokens.prometheus") { InstrumentationTestTokens.prometheus }
+            registry.add("auth.login-state.key") { LOGIN_STATE_KEY }
         }
+
+        // 테스트용 합성 키(실행 중에 만든 값). 만료된 흐름을 같은 키로 만들어 보려고 고정합니다.
+        val LOGIN_STATE_KEY: String =
+            java.util.Base64
+                .getEncoder()
+                .encodeToString(ByteArray(32) { (it * 7 + 3).toByte() })
     }
 
     @Autowired lateinit var cache: kr.co.gscode.auth.accesscache.service.AccessCacheService
@@ -153,6 +160,8 @@ class AppAccessIntegrationTests {
                 .response
         val flowHeader = assertNotNull(start.getHeader("Set-Cookie"))
         assertTrue(flowHeader.contains("Secure") && flowHeader.contains("HttpOnly") && !flowHeader.contains("Domain="))
+        // 흐름 쿠키는 앞과 같이 앱 호스트 전용·5분입니다.
+        assertTrue(flowHeader.startsWith(BrowserCookies.FLOW_PREFIX) && flowHeader.contains("Max-Age=300") && flowHeader.contains("Path=/"))
         val flowCookie = Cookie(flowHeader.substringBefore('='), flowHeader.substringAfter('=').substringBefore(';'))
         val location = URI(assertNotNull(start.redirectedUrl))
         val central =
@@ -615,6 +624,157 @@ class AppAccessIntegrationTests {
                 header("Host", host)
                 cookie(cookie)
             }.andExpect { status { isUnauthorized() } }
+    }
+
+    /** 로그인 전 앱 로그인 시작은 Redis에 아무것도 쓰지 않습니다(S15P31A406-600). 쿠키를 보내지 않아도 서버에 쌓이는 것이 없습니다. */
+    @Test
+    fun anonymousAppLoginStartsWriteNothingToRedisEvenWithoutCookies() {
+        val before = redis.keys("*")
+        repeat(30) {
+            val start =
+                mvc
+                    .get("/_gscode/auth/start") {
+                        header("Host", host)
+                        param("returnPath", "/report")
+                    }.andExpect { status { isFound() } }
+                    .andReturn()
+                    .response
+            // 흐름 쿠키를 보내지 않는 클라이언트도 막을 필요가 없습니다. 상태는 브라우저 쪽에만 있습니다.
+            val location = URI(assertNotNull(start.redirectedUrl))
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) { header("Host", "auth.gscode.co.kr") }
+                .andExpect { status { isFound() } }
+        }
+        assertEquals(before, redis.keys("*"))
+        assertTrue(redis.keys("auth:app-flow:*").isEmpty())
+        // 중앙 로그인을 확인한 뒤에야 일회용 코드 하나를 둡니다.
+        val pending = pending(owner)
+        assertEquals(1, redis.keys("auth:app-flow:*").size)
+        callback(pending).andExpect { status { isFound() } }
+        assertTrue(redis.keys("auth:app-flow:*").isEmpty())
+    }
+
+    @Test
+    fun appLoginStateAndFlowCookieAreEncryptedBoundToTheirFlowAndHostAndUsedOnce() {
+        val first = pending(owner)
+        val second = pending(owner)
+        // state·흐름 쿠키는 JWE라 앱 호스트와 돌아갈 경로가 보이지 않습니다.
+        val callbackUrl = URI(first.url)
+        assertEquals(host, callbackUrl.host)
+        assertFalse(first.flowCookie.value.contains("dashboard"))
+        // 다른 흐름의 쿠키 값을 이 흐름 이름으로 보내면 거절합니다.
+        callback(first.copy(flowCookie = Cookie(first.flowCookie.name, second.flowCookie.value)))
+            .andExpect { status { isBadRequest() } }
+        // 쿠키 없이·다른 앱 호스트로는 완료하지 못합니다.
+        mvc.get(callbackUrl.rawPath + "?" + callbackUrl.rawQuery) { header("Host", host) }.andExpect { status { isBadRequest() } }
+        callback(first, "sales.gscode.co.kr").andExpect { status { isBadRequest() } }
+        // 코드를 바꾸면 거절하고, 맞는 값은 한 번만 성공합니다.
+        val wrongCode = Regex("code=[a-f0-9]{64}").replace(first.url, "code=" + "0".repeat(64))
+        callback(first.copy(url = wrongCode)).andExpect { status { isBadRequest() } }
+        callback(first).andExpect { status { isFound() } }
+        callback(first).andExpect { status { isBadRequest() } }
+        callback(second).andExpect { status { isFound() } }
+        // 고친 state는 인증 주소가 받지 않습니다.
+        val start = mvc.get("/_gscode/auth/start") { header("Host", host) }.andReturn().response
+        val login = URI(assertNotNull(start.redirectedUrl))
+        val state = login.rawQuery.substringAfter("state=")
+        val parts = state.split('.').toMutableList()
+        parts[3] = parts[3].replaceRange(0, 1, if (parts[3][0] == 'A') "B" else "A")
+        mvc
+            .get("/api/v1/auth/apps/login?state=" + parts.joinToString(".")) {
+                header("Host", "auth.gscode.co.kr")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isBadRequest() } }
+        // 같은 흐름을 두 번 연결하지 못합니다(두 번째 코드는 발급하지 않음).
+        mvc
+            .get(login.rawPath + "?" + login.rawQuery) {
+                header("Host", "auth.gscode.co.kr")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isFound() } }
+        mvc
+            .get(login.rawPath + "?" + login.rawQuery) {
+                header("Host", "auth.gscode.co.kr")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isConflict() } }
+    }
+
+    @Test
+    fun expiredAppLoginStateIsRejectedAndLongReturnPathsFallBackToTheAppHome() {
+        // 같은 키로 11분 전에 만든 흐름은 인증 주소가 받지 않습니다.
+        val past = Clock.fixed(Instant.now().minus(Duration.ofMinutes(11)), ZoneOffset.UTC)
+        val codec =
+            kr.co.gscode.auth.loginstate.LoginStateCodec(
+                kr.co.gscode.auth.loginstate
+                    .LoginStateProperties(LOGIN_STATE_KEY),
+                past,
+            )
+        val expired =
+            kr.co.gscode.auth.appaccess.repository
+                .AppLoginFlowRepository(redis, codec, past)
+                .create(host, "/dashboard")
+        mvc
+            .get("/api/v1/auth/apps/login?state=" + expired.state) {
+                header("Host", "auth.gscode.co.kr")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isBadRequest() } }
+        assertTrue(redis.keys("auth:app-flow:*").isEmpty())
+        // 돌아갈 경로가 1,024자를 넘으면 흐름 쿠키가 커지지 않게 앱 첫 화면으로 돌아갑니다.
+        val longPath = "/report?q=" + "a".repeat(1100)
+        val start =
+            mvc
+                .get("/_gscode/auth/start") {
+                    header("Host", host)
+                    param("returnPath", longPath)
+                }.andExpect { status { isFound() } }
+                .andReturn()
+                .response
+        val flowHeader = assertNotNull(start.getHeader("Set-Cookie"))
+        val flowCookie = Cookie(flowHeader.substringBefore('='), flowHeader.substringAfter('=').substringBefore(';'))
+        val location = URI(assertNotNull(start.redirectedUrl))
+        val central =
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) {
+                    header("Host", "auth.gscode.co.kr")
+                    cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+                }.andReturn()
+                .response
+        callback(Pending(assertNotNull(central.redirectedUrl), flowCookie)).andExpect {
+            status { isFound() }
+            redirectedUrl("https://$host/")
+        }
+    }
+
+    @Test
+    fun pendingAppLoginsPerBrowserAreBoundedByCountAndCookieSize() {
+        val cookies =
+            (1..kr.co.gscode.auth.appaccess.controller.AppAccessController.MAX_FLOWS).map {
+                val header =
+                    assertNotNull(
+                        mvc
+                            .get("/_gscode/auth/start") { header("Host", host) }
+                            .andReturn()
+                            .response
+                            .getHeader("Set-Cookie"),
+                    )
+                Cookie(header.substringBefore('='), header.substringAfter('=').substringBefore(';'))
+            }
+        mvc
+            .get("/_gscode/auth/start") {
+                header("Host", host)
+                cookie(*cookies.toTypedArray())
+            }.andExpect { status { isTooManyRequests() } }
+        mvc
+            .get("/_gscode/auth/start") {
+                header("Host", host)
+                cookie(*cookies.take(2).toTypedArray())
+            }.andExpect { status { isFound() } }
+        // 개수가 적어도 흐름 쿠키 합계가 크면(긴 경로) 새 로그인을 받지 않습니다.
+        val large = Cookie(BrowserCookies.FLOW_PREFIX + "x".repeat(43), "y".repeat(3100))
+        mvc
+            .get("/_gscode/auth/start") {
+                header("Host", host)
+                cookie(large)
+            }.andExpect { status { isTooManyRequests() } }
     }
 
     @Test

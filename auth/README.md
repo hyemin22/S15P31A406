@@ -130,6 +130,7 @@ HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하
 - 프론트의 AUTH_ALLOWED_ORIGINS·AUTH_SUCCESS_URL과 플랫폼 JWT 설정은 OIDC 설정과 별개입니다. VITE_ 변수에는 Client Secret을 넣지 않습니다.
 - 진행 중 OIDC 요청(state별 PKCE 검증값·nonce·앱 복귀 state)은 서버에 두지 않고 `__Host-gscode_oidc_<state>` 쿠키(Secure·HttpOnly·SameSite=Lax, 10분)에 `dir`+`A256GCM` JWE로 담습니다([ADR 0060](../docs/wiki/02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)). 브라우저당 최대 4개이고, 콜백에서 그 탭의 쿠키만 지우며 같은 쿠키로는 한 번만 성공합니다. 인증 서버는 HttpSession을 쓰지 않아 시작과 콜백이 다른 pod로 가도 됩니다.
 - 쿠키 암호화 키는 `AUTH_LOGIN_STATE_KEY`(32바이트 난수 base64, `openssl rand -base64 32`)입니다. 바꿀 때는 이전 키를 `AUTH_LOGIN_STATE_PREVIOUS_KEY`에 10분 이상 둡니다. 비우면 기동할 때 임시 키를 만들어 인증 서버가 하나일 때만 로그인이 이어집니다. 운영은 SSM `auth/login-state-key`에서 읽습니다(차트 `secrets.auth.loginStateKey`).
+- 앱 로그인 흐름(`/_gscode/auth/start` → `apps/login` → `/_gscode/auth/callback`)도 로그인 전에는 서버에 쓰지 않습니다. 앱 주소 흐름 쿠키(흐름 ID·호스트·돌아갈 경로)와 인증 주소로 넘기는 state(흐름 ID·호스트)를 같은 키의 JWE로 만들고, 중앙 로그인을 확인한 뒤에만 일회용 코드를 Redis(`auth:app-flow:*`)에 둡니다(S15P31A406-600).
 - 같은 브라우저의 여러 탭이 함께 로그인을 마치면, 로그인 성공 뒤 Redis 잠금(`SET NX`)으로 줄을 세워 브라우저 토큰 하나를 같이 씁니다. Redis에는 토큰 원문 대신 암호화한 값만 둡니다. 로그인 전 단계는 Redis에 쓰지 않습니다.
 - 신뢰할 프록시와 외부 HTTPS 주소를 명시하며 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
 
