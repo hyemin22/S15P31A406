@@ -1,0 +1,26 @@
+{
+  "scenario": "ST-07",
+  "target": "prod",
+  "startedAt": "2026-11-17T06:00:32Z",
+  "title": "포털 상시 바닥 부하",
+  "model": "ramping-vus",
+  "unit": "tab",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 30,
+      "target": 3000
+    },
+    {
+      "label": "01-3000tabs",
+      "from": 30,
+      "to": 230,
+      "target": 3000
+    }
+  ],
+  "totalSec": 230,
+  "kinds": [
+    "notifications"
+  ]
+}

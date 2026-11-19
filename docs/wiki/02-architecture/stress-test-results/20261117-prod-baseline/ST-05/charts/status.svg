@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">상태 코드별 초당 응답</text>
+<rect x="64" y="36" width="790.0792614498564" height="208" fill="#f1f5f9"/>
+<text x="459.0396307249282" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-150vu</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">8</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">16</text>
+<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
+<text x="58" y="123.2" text-anchor="end" fill="#6b7280">24</text>
+<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
+<text x="58" y="81.6" text-anchor="end" fill="#6b7280">32</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">40</text>
+<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
+<text x="164" y="260" text-anchor="middle" fill="#6b7280">0:53</text>
+<text x="264" y="260" text-anchor="middle" fill="#6b7280">1:46</text>
+<text x="364" y="260" text-anchor="middle" fill="#6b7280">2:39</text>
+<text x="464" y="260" text-anchor="middle" fill="#6b7280">3:33</text>
+<text x="564" y="260" text-anchor="middle" fill="#6b7280">4:26</text>
+<text x="664" y="260" text-anchor="middle" fill="#6b7280">5:19</text>
+<text x="764" y="260" text-anchor="middle" fill="#6b7280">6:12</text>
+<text x="864" y="260" text-anchor="middle" fill="#6b7280">7:05</text>
+<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
+<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">req/s</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="54.7,241.9 64.1,103.6 73.5,72.4 82.9,104.6 92.3,71.4 101.7,104.6 111.1,73.4 120.6,102.6 130.0,73.4 139.4,102.6 148.8,73.4 158.2,102.6 167.6,73.4 177.0,103.6 186.4,72.4 195.8,104.6 205.3,71.4 214.7,105.7 224.1,70.3 233.5,106.7 242.9,69.3 252.3,106.7 261.7,69.3 271.1,106.7 280.5,69.3 289.9,108.8 299.4,67.2 308.8,108.8 318.2,67.2 327.6,108.8 337.0,69.3 346.4,106.7 355.8,71.4 365.2,104.6 374.6,71.4 384.1,104.6 393.5,71.4 402.9,104.6 412.3,73.4 421.7,104.6 431.1,71.4 440.5,104.6 449.9,71.4 459.3,104.6 468.8,71.4 478.2,104.6 487.6,71.4 497.0,104.6 506.4,71.4 515.8,106.7 525.2,69.3 534.6,107.8 544.0,70.3 553.4,106.7 562.9,69.3 572.3,106.7 581.7,69.3 591.1,106.7 600.5,69.3 609.9,106.7 619.3,69.3 628.7,106.7 638.1,69.3 647.6,106.7 657.0,69.3 666.4,106.7 675.8,69.3 685.2,106.7 694.6,69.3 704.0,106.7 713.4,70.3 722.8,111.9 732.3,65.1 741.7,110.9 751.1,65.1 760.5,110.9 769.9,65.1 779.3,110.9 788.7,65.1 798.1,110.9 807.5,65.1 816.9,110.9 826.4,65.1 835.8,110.9 845.2,67.2 854.6,244.0 864.0,244.0"/>
+<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">200</text>
+</svg>

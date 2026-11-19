@@ -1,0 +1,22 @@
+{
+  "scenario": "ST-00",
+  "target": "prod",
+  "startedAt": "2026-11-17T05:14:21Z",
+  "title": "스모크",
+  "model": "per-vu-iterations",
+  "unit": "iteration",
+  "windows": [
+    {
+      "label": "01-smoke",
+      "from": 0,
+      "to": 60,
+      "target": 1
+    }
+  ],
+  "totalSec": 60,
+  "checks": {
+    "app": true,
+    "fullstack": false,
+    "portal": false
+  }
+}

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">서버 CPU 사용 (코어)</text>
+<rect x="64" y="36" width="772.5005986715793" height="208" fill="#f1f5f9"/>
+<text x="450.25029933578963" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-1.7open/s</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">0.03</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">0.06</text>
+<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
+<text x="58" y="123.2" text-anchor="end" fill="#6b7280">0.09</text>
+<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
+<text x="58" y="81.6" text-anchor="end" fill="#6b7280">0.12</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">0.15</text>
+<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
+<text x="164" y="260" text-anchor="middle" fill="#6b7280">0:30</text>
+<text x="264" y="260" text-anchor="middle" fill="#6b7280">0:60</text>
+<text x="363.99999999999994" y="260" text-anchor="middle" fill="#6b7280">1:29</text>
+<text x="464" y="260" text-anchor="middle" fill="#6b7280">1:59</text>
+<text x="564" y="260" text-anchor="middle" fill="#6b7280">2:29</text>
+<text x="663.9999999999999" y="260" text-anchor="middle" fill="#6b7280">2:59</text>
+<text x="764" y="260" text-anchor="middle" fill="#6b7280">3:28</text>
+<text x="864" y="260" text-anchor="middle" fill="#6b7280">3:58</text>
+<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
+<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">cores</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="7.5,233.6 55.2,232.9 108.5,233.3 157.1,235.3 196.2,233.0 237.4,233.4 276.9,232.8 318.2,231.2 363.4,233.6 407.4,234.3 447.3,232.1 493.3,233.4 535.3,233.3 578.0,233.2 622.0,233.1 662.6,233.0 705.5,233.7 749.2,234.2 787.6,231.2 833.2,232.5"/>
+<polyline fill="none" stroke="#d97706" stroke-width="1.6" stroke-linejoin="round" points="7.5,216.5 56.6,233.5 112.8,230.3 162.7,236.0 206.9,217.1 253.0,233.6 298.2,233.8 339.9,235.5 382.7,237.2 423.9,224.3 466.8,233.6 513.2,233.0 553.6,234.5 597.4,232.3 639.2,231.2 680.5,235.7 725.9,233.1 768.4,234.1 811.7,231.7 864.0,236.2"/>
+<polyline fill="none" stroke="#059669" stroke-width="1.6" stroke-linejoin="round" points="8.5,242.2 57.7,242.2 112.0,242.2 160.3,242.1 202.1,241.8 245.6,241.8 285.5,241.7 323.0,241.3 367.6,241.9 410.8,242.1 450.5,241.7 496.8,242.1 537.5,241.7 581.0,242.0 623.8,241.7 664.9,241.8 708.7,242.0 750.5,241.9 790.4,241.7 842.4,242.2"/>
+<polyline fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linejoin="round" points="8.6,240.9 58.3,73.6 117.3,76.8 168.3,68.7 214.6,38.4 262.4,113.9 308.0,124.4 354.8,115.3 401.0,95.7 443.2,95.5 491.1,134.3 534.3,113.8 578.3,130.0 623.0,151.5 665.4,144.1 709.9,120.0 752.0,132.6 792.6,138.4 845.3,194.0"/>
+<polyline fill="none" stroke="#0891b2" stroke-width="1.6" stroke-linejoin="round" points="10.8,243.2 60.2,243.0 116.7,243.3 167.6,243.2 213.4,243.1 259.9,243.1 303.1,242.9 346.8,242.9 392.3,243.1 432.2,242.8 475.0,243.1 517.6,242.9 556.4,243.0 599.5,243.0 639.7,243.0 679.9,243.1 724.8,243.1 766.5,243.0 809.4,242.9 855.5,243.1"/>
+<polyline fill="none" stroke="#db2777" stroke-width="1.6" stroke-linejoin="round" points="10.8,242.4 59.9,241.9 116.4,242.4 166.9,242.2 210.3,241.7 256.9,241.9 301.5,242.0 344.8,241.6 390.4,242.1 430.1,241.8 471.7,241.9 515.3,241.7 555.0,241.6 597.8,241.9 638.9,241.7 679.2,241.7 723.6,242.0 765.4,241.9 807.7,241.8 855.8,242.1"/>
+<polyline fill="none" stroke="#65a30d" stroke-width="1.6" stroke-linejoin="round" points="11.0,238.8 60.3,240.2 117.0,238.0 168.3,240.9 214.2,237.9 261.5,240.8 307.5,238.5 354.7,241.2 399.6,237.9 440.8,240.8 487.4,241.1 529.6,237.4 571.0,240.5 614.5,236.3 656.8,241.0 699.5,237.3 741.9,241.1 782.1,240.4 826.4,238.4"/>
+<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">redis</text>
+<rect x="128" y="284" width="10" height="10" fill="#d97706"/><text x="142" y="293" fill="#374151">auth</text>
+<rect x="184" y="284" width="10" height="10" fill="#059669"/><text x="198" y="293" fill="#374151">gw1-nginx</text>
+<rect x="280" y="284" width="10" height="10" fill="#7c3aed"/><text x="294" y="293" fill="#374151">deployment</text>
+<rect x="384" y="284" width="10" height="10" fill="#0891b2"/><text x="398" y="293" fill="#374151">portal-fe</text>
+<rect x="480" y="284" width="10" height="10" fill="#db2777"/><text x="494" y="293" fill="#374151">gw2-nginx</text>
+<rect x="576" y="284" width="10" height="10" fill="#65a30d"/><text x="590" y="293" fill="#374151">ops</text>
+</svg>

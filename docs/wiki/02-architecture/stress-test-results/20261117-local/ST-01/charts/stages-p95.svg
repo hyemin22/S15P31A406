@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
+<rect width="880" height="300" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">단계별 p95 (ms)</text>
+<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
+<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
+<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
+<text x="58" y="206.4" text-anchor="end" fill="#6b7280">100</text>
+<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
+<text x="58" y="164.8" text-anchor="end" fill="#6b7280">200</text>
+<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
+<text x="58" y="123.2" text-anchor="end" fill="#6b7280">300</text>
+<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
+<text x="58" y="81.6" text-anchor="end" fill="#6b7280">400</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
+<text x="58" y="40" text-anchor="end" fill="#6b7280">500</text>
+<rect x="81.14285714285714" y="238.6296385152" width="80" height="5.370361484799986" fill="#2563eb"/>
+<text x="121.14285714285714" y="234.6296385152" text-anchor="middle" fill="#111827">13</text>
+<text x="121.14285714285714" y="260" text-anchor="middle" font-size="10" fill="#6b7280">01-50rps</text>
+<rect x="195.42857142857142" y="237.7332555056" width="80" height="6.266744494400001" fill="#2563eb"/>
+<text x="235.42857142857142" y="233.7332555056" text-anchor="middle" fill="#111827">15</text>
+<text x="235.42857142857142" y="260" text-anchor="middle" font-size="10" fill="#6b7280">02-100rps</text>
+<rect x="309.7142857142857" y="238.7328858256" width="80" height="5.267114174400007" fill="#2563eb"/>
+<text x="349.7142857142857" y="234.7328858256" text-anchor="middle" fill="#111827">13</text>
+<text x="349.7142857142857" y="260" text-anchor="middle" font-size="10" fill="#6b7280">03-200rps</text>
+<rect x="424.00000000000006" y="238.36782176" width="80" height="5.632178240000002" fill="#2563eb"/>
+<text x="464.00000000000006" y="234.36782176" text-anchor="middle" fill="#111827">14</text>
+<text x="464.00000000000006" y="260" text-anchor="middle" font-size="10" fill="#6b7280">04-300rps</text>
+<rect x="538.2857142857142" y="234.7136085792" width="80" height="9.286391420799987" fill="#2563eb"/>
+<text x="578.2857142857142" y="230.7136085792" text-anchor="middle" fill="#111827">22</text>
+<text x="578.2857142857142" y="260" text-anchor="middle" font-size="10" fill="#6b7280">05-400rps</text>
+<rect x="652.5714285714286" y="236.60100981440002" width="80" height="7.398990185599985" fill="#2563eb"/>
+<text x="692.5714285714286" y="232.60100981440002" text-anchor="middle" fill="#111827">18</text>
+<text x="692.5714285714286" y="260" text-anchor="middle" font-size="10" fill="#6b7280">06-600rps</text>
+<rect x="766.8571428571429" y="223.0912582864" width="80" height="20.908741713599994" fill="#2563eb"/>
+<text x="806.8571428571429" y="219.0912582864" text-anchor="middle" fill="#111827">50</text>
+<text x="806.8571428571429" y="260" text-anchor="middle" font-size="10" fill="#6b7280">07-800rps</text>
+<line x1="64" x2="864" y1="36" y2="36" stroke="#dc2626" stroke-dasharray="6 4"/>
+<text x="860" y="32" text-anchor="end" font-size="10" fill="#dc2626">500ms</text>
+</svg>
