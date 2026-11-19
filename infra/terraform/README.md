@@ -1,5 +1,7 @@
 # Terraform
 
+> **운영 종료(2026-11-20)**: 이 코드로 만든 자원과 state 버킷은 모두 삭제했습니다([운영 AWS 종료 기록](../../docs/wiki/03-conventions/aws-teardown-2026-11.md)). 다시 올리려면 bootstrap부터 새로 실행합니다.
+
 GSCode 플랫폼의 **AWS (프로젝트) 계정** 리소스를 코드로 관리합니다. 결정 배경은 [ADR 0003](../../docs/wiki/02-architecture/adr/0003-terraform-iac.md)을, 전체 아키텍처는 [시스템 아키텍처](../../docs/wiki/02-architecture/system-architecture.md#3-인프라-아키텍처)를 참고합니다.
 
 SSAFY 계정의 EC2(Jenkins, ClickHouse, Prometheus, Loki)와 GS칼텍스 계정(S3 비즈니스 데이터, Athena)은 이 코드의 범위가 아닙니다.
