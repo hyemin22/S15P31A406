@@ -20,7 +20,7 @@ RUN AUTH_ORIGIN="$(node -p 'new URL(process.env.VITE_AUTH_BASE_URL).origin')" \
         nginx.conf > /app/nginx.rendered.conf
 
 # 비루트 Nginx(UID 101, 8080 포트)입니다. API(/api)는 Gateway가 백엔드로 보내므로 Nginx는 정적 파일만 줍니다.
-FROM nginxinc/nginx-unprivileged:1.30-alpine AS runtime
+FROM public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine AS runtime
 COPY --from=build /app/nginx.rendered.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
