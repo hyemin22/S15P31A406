@@ -51,6 +51,8 @@
 │   ├── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
 │   ├── pglite-probe/         #   PGlite ↔ Spring/JDBC 격리 검증 (-PpgliteProbe로만 포함, ADR 0045)
 │   └── start-launcher/        #   Windows 시작 도우미: 설치·실행 주소·Codex·저장소 인계 (S15P31A406-214)
+├── backups/                  # 보관용 데이터 백업 (앱·CI가 읽지 않음) — 추가됨
+│   └── aws-final-20261120/   #   운영 AWS 정리 전 RDS 덤프 7개·역할, S3 문의 첨부·썸네일, SSM 이름 (S15P31A406-614)
 └── docs/                     # 지식 저장소 (스키마 변경 이력은 wiki/02-architecture/db-changes/)
 ```
 
