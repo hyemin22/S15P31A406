@@ -27,7 +27,9 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
   "auth" (list
     (list "healthCheckToken" "AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN" "service-tokens/health-check")
     (list "prometheusToken" "AUTH_APP_ACCESS_PROMETHEUS_TOKEN" "service-tokens/prometheus")
-    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
+    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key")
+    (list "loginStateKey" "AUTH_LOGIN_STATE_KEY" "auth/login-state-key")
+    (list "loginStatePreviousKey" "AUTH_LOGIN_STATE_PREVIOUS_KEY" "auth/login-state-previous-key"))
   "deployment" (list
     (list "teamsWebhookUrl" "TEAMS_WEBHOOK_URL" "ops/teams-webhook-url")
     (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
@@ -65,18 +67,26 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
 {{- toJson $data -}}
 {{- end -}}
 
-{{/* 백엔드 공통: 플랫폼 노드, 비루트, 헬스 체크. 인자: (list $ 컨테이너포트) */}}
+{{/*
+  백엔드 공통: 플랫폼 노드, 비루트, 헬스 체크. 인자: (list $ 컨테이너포트)
+  시작 확인만 DB·Redis까지 보는 전체 상태(/actuator/health)를 써서, 연결이 안 되는 새 pod가 기존 pod를 대신하지 않게 합니다.
+  준비·생존 확인은 앱 상태만 보는 프로브 그룹을 써서, 바쁘거나 DB·Redis가 느리다는 이유로 빠지거나 재시작하지 않게 합니다.
+  응답 제한은 Kubernetes 기본 1초 대신 3초입니다(S15P31A406-596).
+*/ -}}
 {{- define "platform-apps.backendProbes" -}}
 startupProbe:
   httpGet: {path: /actuator/health, port: http}
   periodSeconds: 5
+  timeoutSeconds: 3
   failureThreshold: 36
 readinessProbe:
-  httpGet: {path: /actuator/health, port: http}
+  httpGet: {path: /actuator/health/readiness, port: http}
   periodSeconds: 10
+  timeoutSeconds: 3
 livenessProbe:
-  httpGet: {path: /actuator/health, port: http}
+  httpGet: {path: /actuator/health/liveness, port: http}
   periodSeconds: 20
+  timeoutSeconds: 3
   failureThreshold: 3
 {{- end -}}
 

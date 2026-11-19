@@ -8,6 +8,8 @@ import kr.co.gscode.auth.token.service.RefreshTokenService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups
+import org.springframework.boot.health.registry.HealthContributorRegistry
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
@@ -46,6 +48,7 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -78,6 +81,10 @@ class AuthApplicationTests {
     @Autowired lateinit var mvc: MockMvc
 
     @Autowired lateinit var mapper: ObjectMapper
+
+    @Autowired lateinit var healthGroups: HealthEndpointGroups
+
+    @Autowired lateinit var healthContributors: HealthContributorRegistry
 
     @BeforeEach
     fun clean() {
@@ -603,6 +610,22 @@ class AuthApplicationTests {
             mvc
                 .get(path) { header("Authorization", "Bearer ${access.accessToken}") }
                 .andExpect { status { isNotFound() } }
+        }
+    }
+
+    @Test
+    fun `생존·준비 확인 그룹은 DB·Redis를 보지 않고 전체 상태만 본다`() {
+        // S15P31A406-596: 바쁘거나 DB·Redis가 느리다는 이유로 재시작하거나 빠지지 않게 k8s 프로브 그룹은 앱 상태만 봅니다.
+        assertNotNull(healthContributors.getContributor("db"))
+        assertTrue(healthGroups.primary.isMember("db"))
+        assertTrue(healthGroups.primary.isMember("redis"))
+        val liveness = assertNotNull(healthGroups.get("liveness"))
+        val readiness = assertNotNull(healthGroups.get("readiness"))
+        assertTrue(liveness.isMember("livenessState"))
+        assertTrue(readiness.isMember("readinessState"))
+        for (dependency in listOf("db", "redis")) {
+            assertFalse(liveness.isMember(dependency), "liveness: $dependency")
+            assertFalse(readiness.isMember(dependency), "readiness: $dependency")
         }
     }
 }

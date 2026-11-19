@@ -23,8 +23,7 @@ class AppErrorPage(
     ) = write(response, status) { it }
 
     /**
-     * 같은 화면에 제목과 안내 문구만 바꿔 보여 줍니다. 화면에 넣은 폰트는 기존 화면에 쓰인 글자 범위만 담으므로,
-     * 문구가 그 범위를 벗어난 글자를 쓰면 그 글자만 기본 폰트로 보입니다.
+     * 같은 화면에 제목과 안내 문구만 바꿔 보여 줍니다. 오류 화면은 글꼴 파일을 넣지 않고 기기의 글꼴로 보입니다(S15P31A406-597).
      */
     fun write(
         response: HttpServletResponse,

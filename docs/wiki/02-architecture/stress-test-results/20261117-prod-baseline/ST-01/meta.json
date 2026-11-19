@@ -1,0 +1,132 @@
+{
+  "scenario": "ST-01",
+  "target": "prod",
+  "startedAt": "2026-11-17T07:12:02Z",
+  "title": "auth 판정 한계",
+  "model": "ramping-arrival-rate",
+  "unit": "rps",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 10,
+      "target": 50
+    },
+    {
+      "label": "01-50rps",
+      "from": 10,
+      "to": 130,
+      "target": 50
+    },
+    {
+      "label": "ramp",
+      "from": 130,
+      "to": 140,
+      "target": 100
+    },
+    {
+      "label": "02-100rps",
+      "from": 140,
+      "to": 260,
+      "target": 100
+    },
+    {
+      "label": "ramp",
+      "from": 260,
+      "to": 270,
+      "target": 200
+    },
+    {
+      "label": "03-200rps",
+      "from": 270,
+      "to": 390,
+      "target": 200
+    },
+    {
+      "label": "ramp",
+      "from": 390,
+      "to": 400,
+      "target": 300
+    },
+    {
+      "label": "04-300rps",
+      "from": 400,
+      "to": 520,
+      "target": 300
+    },
+    {
+      "label": "ramp",
+      "from": 520,
+      "to": 530,
+      "target": 400
+    },
+    {
+      "label": "05-400rps",
+      "from": 530,
+      "to": 650,
+      "target": 400
+    },
+    {
+      "label": "ramp",
+      "from": 650,
+      "to": 660,
+      "target": 600
+    },
+    {
+      "label": "06-600rps",
+      "from": 660,
+      "to": 780,
+      "target": 600
+    },
+    {
+      "label": "ramp",
+      "from": 780,
+      "to": 790,
+      "target": 800
+    },
+    {
+      "label": "07-800rps",
+      "from": 790,
+      "to": 910,
+      "target": 800
+    },
+    {
+      "label": "ramp",
+      "from": 910,
+      "to": 920,
+      "target": 1000
+    },
+    {
+      "label": "08-1000rps",
+      "from": 920,
+      "to": 1040,
+      "target": 1000
+    },
+    {
+      "label": "ramp",
+      "from": 1040,
+      "to": 1050,
+      "target": 1200
+    },
+    {
+      "label": "09-1200rps",
+      "from": 1050,
+      "to": 1170,
+      "target": 1200
+    },
+    {
+      "label": "ramp",
+      "from": 1170,
+      "to": 1180,
+      "target": 1500
+    },
+    {
+      "label": "10-1500rps",
+      "from": 1180,
+      "to": 1300,
+      "target": 1500
+    }
+  ],
+  "totalSec": 1300,
+  "host": "learning-guide.dev.gscode.co.kr"
+}

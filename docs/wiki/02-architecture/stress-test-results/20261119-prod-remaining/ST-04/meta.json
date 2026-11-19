@@ -1,0 +1,26 @@
+{
+  "scenario": "ST-04",
+  "target": "prod",
+  "startedAt": "2026-11-19T04:44:39Z",
+  "title": "정적 앱 새 버전 공개 직후",
+  "model": "constant-arrival-rate",
+  "unit": "visit/s",
+  "windows": [
+    {
+      "label": "01-300users/60s",
+      "from": 0,
+      "to": 60,
+      "target": 5
+    }
+  ],
+  "totalSec": 60,
+  "host": "stress-static.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "shell-asset",
+    "app-doc",
+    "app-asset",
+    "large-asset"
+  ]
+}

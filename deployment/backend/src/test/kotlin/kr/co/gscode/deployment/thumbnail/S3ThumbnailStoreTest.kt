@@ -4,8 +4,10 @@ import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import org.junit.jupiter.api.Test
-import software.amazon.awssdk.core.ResponseBytes
+import software.amazon.awssdk.core.ResponseInputStream
 import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.core.sync.ResponseTransformer
+import software.amazon.awssdk.http.AbortableInputStream
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3ServiceClientConfiguration
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
@@ -16,6 +18,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectResponse
 import software.amazon.awssdk.services.s3.model.S3Exception
+import java.io.ByteArrayInputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,10 +34,12 @@ class S3ThumbnailStoreTest {
         store.put("thumbnails/1/manual-a.png", byteArrayOf(1, 2), "image/png")
 
         assertEquals("image/png", s3.contentTypes["thumbnails/1/manual-a.png"])
-        assertContentEquals(byteArrayOf(1, 2), store.get("thumbnails/1/manual-a.png"))
+        val image = checkNotNull(store.open("thumbnails/1/manual-a.png"))
+        assertEquals(2, image.length)
+        assertContentEquals(byteArrayOf(1, 2), image.stream.use { it.readAllBytes() })
 
         store.delete("thumbnails/1/manual-a.png")
-        assertNull(store.get("thumbnails/1/manual-a.png"))
+        assertNull(store.open("thumbnails/1/manual-a.png"))
         assertEquals(setOf("gscode-guides"), s3.buckets)
     }
 
@@ -51,7 +56,7 @@ class S3ThumbnailStoreTest {
         val disabled = S3ThumbnailStore(RuleStorageProperties()) { error("클라이언트를 만들면 안 됩니다.") }
 
         assertEquals(false, disabled.isEnabled)
-        assertFailsWith<BusinessException> { disabled.get("thumbnails/1/a.png") }
+        assertFailsWith<BusinessException> { disabled.open("thumbnails/1/a.png") }
     }
 
     /** PutObject·GetObject·DeleteObject만 흉내 냅니다. */
@@ -72,11 +77,18 @@ class S3ThumbnailStoreTest {
             return PutObjectResponse.builder().build()
         }
 
-        override fun getObjectAsBytes(request: GetObjectRequest): ResponseBytes<GetObjectResponse> {
+        override fun getObject(request: GetObjectRequest): ResponseInputStream<GetObjectResponse> =
+            getObject(request, ResponseTransformer.toInputStream())
+
+        override fun <T> getObject(
+            request: GetObjectRequest,
+            transformer: ResponseTransformer<GetObjectResponse, T>,
+        ): T {
             check()
             buckets += request.bucket()
             val bytes = objects[request.key()] ?: throw NoSuchKeyException.builder().message("없음").build()
-            return ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), bytes)
+            val response = GetObjectResponse.builder().contentLength(bytes.size.toLong()).build()
+            return transformer.transform(response, AbortableInputStream.create(ByteArrayInputStream(bytes)))
         }
 
         override fun deleteObject(request: DeleteObjectRequest): DeleteObjectResponse {

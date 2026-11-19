@@ -42,6 +42,9 @@ class AppHealthService(
      * @param url 검사 주소. 알림에 넣는다.
      * @param success 검사가 성공했는지
      * @param at 검사한 시각
+     * @param holdAlerts 공통 경로 장애 중인지(9.1.5). 재시작 작업 중처럼 장애·복구 알림을 보내지 않고, 알림을 보낸 것으로 치지 않는다.
+     *   공통 경로 장애가 끝난 뒤에도 장애이면 그 뒤 첫 검사에서 앱별로 알린다.
+     * @return 공통 경로 장애 때문에 이 환경의 장애 알림을 보내지 않았으면 true
      */
     @Transactional
     fun record(
@@ -49,7 +52,8 @@ class AppHealthService(
         url: String,
         success: Boolean,
         at: OffsetDateTime,
-    ) {
+        holdAlerts: Boolean = false,
+    ): Boolean {
         // 중단·재시작 실패와 같은 앱 잠금을 잡고 재확인하여 늦게 끝난 검사가 지운 헬스를 되살리지 않게 한다.
         // 다른 작업(배포 플랫폼의 승인·DB 전환 등)이 앱 행을 잡고 있으면 기다리지 않고 이번 결과를 버린다. 기다리면 검사 스레드와
         // DB 연결이 함께 묶여 다른 앱의 검사까지 밀린다. 다음 주기(1분)에 다시 검사한다(S15P31A406-525).
@@ -58,18 +62,68 @@ class AppHealthService(
                 .createNativeQuery("SELECT app_id FROM app WHERE app_id = :appId FOR UPDATE SKIP LOCKED")
                 .setParameter("appId", target.appId)
                 .resultList
-        if (locked.isEmpty()) return
-        val app = entityManager.find(App::class.java, target.appId) ?: return
-        if (appHealthRepository.isHealthChecked(target.appId) != true) return
+        if (locked.isEmpty()) return false
+        val app = entityManager.find(App::class.java, target.appId) ?: return false
+        if (appHealthRepository.isHealthChecked(target.appId) != true) return false
         val health = lockOrCreate(target.appId, target.env, at) { app }
-        if (at.isBefore(health.changedAt)) return
-        val alert = health.recordCheck(success, at, notify = !target.operationInProgress) ?: return
+        if (at.isBefore(health.changedAt)) return false
+        val alert = health.recordCheck(success, at, notify = !target.operationInProgress && !holdAlerts)
+        if (alert == null) {
+            return holdAlerts && !target.operationInProgress && health.health == AppHealthStatus.UNHEALTHY && !health.alertSent
+        }
         // 확인용(DEV) 주소는 만드는 중인 화면이라 외부로 보내지 않고 플랫폼 알림만 남깁니다(S15P31A406-444).
         if (target.env == AppEnv.PROD) {
             notificationSender.send(message(app, target, alert, at), recipients(app, target.env))
         } else {
             notificationSender.record(message(app, target, alert, at), recipients(app, target.env))
         }
+        return false
+    }
+
+    /**
+     * 공통 경로 장애를 관리자에게 알린다(9.1.5). 여러 앱이 함께 열리지 않으면 앱 문제가 아니라 인증·게이트웨이 같은 공통 경로 문제라
+     * 담당자에게는 보내지 않는다. 앱별 장애 알림은 이 알림 하나로 묶는다.
+     *
+     * @param since 여러 앱이 함께 실패하기 시작한 시각
+     * @param failed 이번 검사에서 실패한 환경 수
+     * @param checked 이번 검사에서 검사한 환경 수
+     */
+    @Transactional
+    fun alertCommonOutage(
+        since: OffsetDateTime,
+        failed: Int,
+        checked: Int,
+    ) {
+        notificationSender.send(
+            NotificationMessage(
+                NotificationMessage.title("장애", COMMON_PATH),
+                "앱 ${checked}개 중 ${failed}개가 ${format(since)}부터 함께 열리지 않습니다. 앱별 장애 알림은 이 알림으로 묶습니다.",
+                SERVICES_URL,
+            ),
+            NotificationRecipients(admins = true),
+        )
+    }
+
+    /**
+     * 알린 공통 경로 장애가 끝났음을 관리자에게 알린다(9.1.5). 그 뒤에도 열리지 않는 앱은 앱별로 알린다.
+     *
+     * @param since 여러 앱이 함께 실패하기 시작한 시각
+     * @param lastSeenAt 여러 앱이 함께 실패한 마지막 시각
+     */
+    @Transactional
+    fun alertCommonOutageRecovered(
+        since: OffsetDateTime,
+        lastSeenAt: OffsetDateTime,
+    ) {
+        notificationSender.send(
+            NotificationMessage(
+                NotificationMessage.title("복구", COMMON_PATH),
+                "여러 앱이 함께 열리지 않던 장애가 ${format(lastSeenAt)} 뒤로 끝났습니다(${durationText(since, lastSeenAt)} 동안 장애). " +
+                    "아직 열리지 않는 앱은 앱별로 알립니다.",
+                SERVICES_URL,
+            ),
+            NotificationRecipients(admins = true),
+        )
     }
 
     /**
@@ -179,6 +233,11 @@ class AppHealthService(
     }
 
     private companion object {
+        /** 공통 경로 장애 알림 제목의 앱 자리입니다. */
+        const val COMMON_PATH = "앱 공통 경로"
+
+        /** 공통 경로 장애 알림의 링크. 운영 관리 서비스 목록입니다. */
+        const val SERVICES_URL = "/services"
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
 }

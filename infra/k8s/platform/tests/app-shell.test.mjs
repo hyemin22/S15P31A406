@@ -334,6 +334,16 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       assert.equal(response.headers['strict-transport-security'], undefined)
       assert.equal(portalRequests[0].url, '/_gscode/shell/assets/app.js?v=1')
       assert.equal(portalRequests[0].headers.cookie, undefined)
+      // 머리말 JS·CSS(해시 이름)는 브라우저에 오래 캐시하고(S15P31A406-595), 그 밖의 머리말 파일은 매번 확인합니다. 배포 포털의 값은 버립니다.
+      assert.deepEqual(all(response, 'cache-control'), ['public, max-age=31536000, immutable'])
+      const shellIndex = await request(gateway, '/_gscode/shell/index.html', { headers: { 'Sec-Fetch-Dest': 'empty' } })
+      assert.equal(shellIndex.status, 200)
+      assert.deepEqual(all(shellIndex, 'cache-control'), ['no-cache'])
+      assert.equal(shellIndex.headers['set-cookie'], undefined)
+      // 없는 머리말 파일(404)에는 오래 캐시하는 헤더를 붙이지 않습니다.
+      const missing = await request(gateway, '/_gscode/shell/assets/missing.js', { headers: { 'Sec-Fetch-Dest': 'script' } })
+      assert.equal(missing.status, 404)
+      assert.deepEqual(all(missing, 'cache-control'), [])
       // 경로를 그대로 넘기므로 배포 포털의 다른 경로로 나갈 수 있는 모양은 막습니다(Nginx가 정리한 경로는 머리말 문서가 됨).
       portalRequests.length = 0
       for (const pathname of ['/_gscode/shell/..%2f..%2fetc', '/_gscode/shell/%2e%2e/x', '/_gscode/shell/assets//app.js']) {

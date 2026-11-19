@@ -32,9 +32,20 @@ test('세 플랫폼 주소의 /actuator는 정적 게이트웨이 404 안내로 
   }
 })
 
-test('백엔드 프로브는 Pod 포트의 상태 확인 경로를 그대로 쓴다', () => {
+// S15P31A406-596: 바쁘거나 DB·Redis가 느리다는 이유로 재시작하지 않게 생존·준비 확인은 앱 상태만 보는 프로브 그룹을 쓰고,
+// DB·Redis까지 보는 전체 상태는 처음 뜰 때 시작 확인에서만 봅니다. 응답 제한은 1초(기본)에서 3초로 늘립니다.
+test('백엔드 프로브는 시작은 전체 상태, 준비·생존은 프로브 그룹을 3초 제한으로 부른다', () => {
   const yaml = render('--show-only', 'templates/backends.yaml')
-  const probes = [...yaml.matchAll(/(startup|readiness|liveness)Probe:\n\s+httpGet: \{path: ([^,]+), port: http\}/g)]
-  assert.ok(probes.length >= 9, '세 백엔드의 프로브 세 가지가 필요합니다')
-  for (const [, , path] of probes) assert.equal(path, '/actuator/health')
+  const expected = { startup: '/actuator/health', readiness: '/actuator/health/readiness', liveness: '/actuator/health/liveness' }
+  const deployments = yaml.split(/^---\s*$/m).filter((item) => item.includes('\nkind: Deployment\n'))
+  assert.equal(deployments.length, 3, '세 백엔드의 Deployment가 필요합니다')
+  for (const deployment of deployments) {
+    const name = deployment.match(/\nmetadata:\n\s+name: ([\w-]+)/)[1]
+    const probes = [...deployment.matchAll(/(startup|readiness|liveness)Probe:\n((?:\s{12,}.+\n)+)/g)]
+    assert.deepEqual(probes.map(([, kind]) => kind).sort(), ['liveness', 'readiness', 'startup'], name)
+    for (const [, kind, body] of probes) {
+      assert.match(body, new RegExp('httpGet: \\{path: ' + expected[kind] + ', port: http\\}\\n'), name + ' ' + kind)
+      assert.match(body, /\n\s+timeoutSeconds: 3\n/, name + ' ' + kind)
+    }
+  }
 })

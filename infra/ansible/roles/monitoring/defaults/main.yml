@@ -11,7 +11,7 @@ monitoring_grafana_image: grafana/grafana:13.2.5
 # 인증서 도메인은 certbot 역할의 tls_domain을 씁니다.
 monitoring_prometheus_port: 9090
 monitoring_loki_port: 3100
-monitoring_grafana_port: 9080
+monitoring_grafana_port: 8000
 # 이 포트로 들어오는 외부 요청을 받을 인터페이스입니다. 기본 경로의 인터페이스를 씁니다.
 monitoring_public_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
 

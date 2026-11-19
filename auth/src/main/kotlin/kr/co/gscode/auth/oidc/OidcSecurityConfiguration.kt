@@ -2,9 +2,11 @@ package kr.co.gscode.auth.oidc
 
 import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlow
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessService
+import kr.co.gscode.auth.loginstate.LoginStateCodec
 import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.controller.RefreshCookies
@@ -24,13 +26,15 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.ClientRegistrations
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod
+import org.springframework.security.oauth2.core.endpoint.PkceParameterNames
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.context.NullSecurityContextRepository
+import java.time.Clock
 
 /** 회사·개발용 등록 정보 가운데 하나라도 켜져 있으면 OIDC 로그인을 엽니다. 판단 기준은 [OidcRegistrationProperties.active]와 같습니다. */
 class OidcEnabledCondition : Condition {
@@ -48,7 +52,12 @@ class OidcEnabledCondition : Condition {
 @Conditional(OidcEnabledCondition::class)
 class OidcSecurityConfiguration {
     @Bean
-    fun oidcRequests(flows: AppLoginFlowRepository): ConcurrentOidcRequestRepository = ConcurrentOidcRequestRepository(flows)
+    fun oidcRequests(
+        flows: AppLoginFlowRepository,
+        registrations: ClientRegistrationRepository,
+        codec: LoginStateCodec,
+        clock: Clock,
+    ): ConcurrentOidcRequestRepository = ConcurrentOidcRequestRepository(flows, registrations, codec, clock)
 
     @Bean
     fun clientRegistrationRepository(properties: OidcProperties): ClientRegistrationRepository =
@@ -74,8 +83,19 @@ class OidcSecurityConfiguration {
     ): OAuth2AuthorizationRequestResolver =
         DefaultOAuth2AuthorizationRequestResolver(registrations, "/oauth2/authorization").apply {
             setAuthorizationRequestCustomizer { builder ->
-                OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder)
+                // state·PKCE 검증값·nonce를 32바이트 난수(base64url 43자)로 만듭니다. 프레임워크 기본값(96바이트)보다 짧아
+                // 로그인 진행 쿠키(JWE)가 작아지고, state는 쿠키 이름(__Host-gscode_oidc_<state>)에 그대로 쓸 수 있습니다.
+                val verifier = LoginStateCodec.randomToken()
+                val nonce = LoginStateCodec.randomToken()
+                builder.state(LoginStateCodec.randomToken())
+                builder.attributes { attributes ->
+                    attributes[PkceParameterNames.CODE_VERIFIER] = verifier
+                    attributes[OidcParameterNames.NONCE] = nonce
+                }
                 builder.additionalParameters { parameters ->
+                    parameters[PkceParameterNames.CODE_CHALLENGE] = LoginStateCodec.s256(verifier)
+                    parameters[PkceParameterNames.CODE_CHALLENGE_METHOD] = "S256"
+                    parameters[OidcParameterNames.NONCE] = LoginStateCodec.s256(nonce)
                     parameters["response_mode"] = "query"
                     if (properties.forceLogin) parameters["prompt"] = "login"
                 }
@@ -97,6 +117,7 @@ class OidcSecurityConfiguration {
         appErrors: AppAccessErrors,
         requests: ConcurrentOidcRequestRepository,
         resolver: OAuth2AuthorizationRequestResolver,
+        logins: OidcBrowserLogins,
     ): SecurityFilterChain {
         // 로그인에 필요한 정보는 검증된 ID 토큰에서만 읽고 Graph/UserInfo 추가 권한을 요청하지 않습니다.
         val users = OidcUserService().apply { setRetrieveUserInfo { false } }
@@ -105,8 +126,10 @@ class OidcSecurityConfiguration {
         http
             .securityMatcher(*properties.providers.map { it.startPath }.toTypedArray(), *callbacks)
             .authorizeHttpRequests { it.anyRequest().permitAll() }
-            .csrf { it.ignoringRequestMatchers(*callbacks) }
-            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED) }
+            // 로그인 진행 정보는 JWE 쿠키에 있어 HttpSession을 쓰지 않습니다(ADR 0060). 시작·콜백은 GET이고 login CSRF는
+            // __Host- 쿠키의 state가 막으므로, 세션에 토큰을 저장하는 CSRF 저장소를 쓰지 않습니다.
+            .csrf { it.disable() }
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .securityContext { it.securityContextRepository(NullSecurityContextRepository()) }
             .requestCache { it.disable() }
             .logout { it.disable() }
@@ -127,32 +150,32 @@ class OidcSecurityConfiguration {
                             val token = authentication as OAuth2AuthenticationToken
                             val provider = requireNotNull(IdentityProvider.of(token.authorizedClientRegistrationId))
                             val claims = OidcLoginClaims.read(token.principal as OidcUser, properties, provider)
-                            val httpSession = request.getSession(true)
+                            val pending =
+                                request.getAttribute(ConcurrentOidcRequestRepository.LOGIN_STATE)
+                                    as ConcurrentOidcRequestRepository.PendingLogin
+                            // 같은 로그인 진행 쿠키를 다시 보내도 한 번만 성공합니다. 브라우저는 콜백 응답에서 이미 쿠키를 지웠습니다.
+                            if (!logins.claim(pending.state, pending.remaining)) {
+                                throw org.springframework.security.authentication
+                                    .BadCredentialsException("이미 사용한 로그인 요청입니다.")
+                            }
                             val grant =
-                                synchronized(httpSession) {
-                                    val existing =
-                                        httpSession.getAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN) as? String
-                                            ?: browserCookies.read(request)
-                                    sessions
-                                        .browserLogin(
-                                            claims.subject,
-                                            claims.name,
-                                            claims.email,
-                                            existing,
-                                            claims.employeeNo,
-                                            claims.department,
-                                        ).also { httpSession.setAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN, it.browserToken) }
+                                logins.login(requests.browserId(request), browserCookies.read(request)) { existing ->
+                                    sessions.browserLogin(
+                                        claims.subject,
+                                        claims.name,
+                                        claims.email,
+                                        existing,
+                                        claims.employeeNo,
+                                        claims.department,
+                                    )
                                 }
-                            request.changeSessionId()
                             cookies.set(response, grant)
-                            val appState = request.getAttribute(ConcurrentOidcRequestRepository.APP_STATE) as? String
+                            val appFlow = request.getAttribute(ConcurrentOidcRequestRepository.APP_FLOW) as? AppLoginFlow
                             response.sendRedirect(
-                                if (appState ==
-                                    null
-                                ) {
+                                if (appFlow == null) {
                                     grant.newMemberId?.let { "${browser.successUrl}?newMember=$it" } ?: browser.successUrl
                                 } else {
-                                    appAccess.login(appState, grant.browserToken)
+                                    appAccess.login(appFlow, grant.browserToken)
                                 },
                             )
                         } catch (failure: AppAccessFailure) {

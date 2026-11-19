@@ -26,7 +26,8 @@ class OidcStartFilter(
         response.setHeader("Referrer-Policy", "no-referrer")
         try {
             requests.validateStart(request)
-            cookies.read(request)?.let { request.getSession(true).setAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN, it) }
+            // 중앙 브라우저 쿠키가 중복이면 여기서 거절합니다. 값은 콜백에서 다시 읽습니다.
+            cookies.read(request)
             chain.doFilter(request, response)
         } catch (failure: AppAccessFailure) {
             errors.write(response, failure.status)

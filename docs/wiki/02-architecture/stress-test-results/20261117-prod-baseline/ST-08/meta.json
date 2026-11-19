@@ -1,0 +1,42 @@
+{
+  "scenario": "ST-08",
+  "target": "prod",
+  "startedAt": "2026-11-17T06:40:06Z",
+  "title": "지속 (soak)",
+  "model": "ramping-vus",
+  "unit": "vu",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 30,
+      "target": 300
+    },
+    {
+      "label": "01-0m",
+      "from": 30,
+      "to": 630,
+      "target": 300
+    },
+    {
+      "label": "02-10m",
+      "from": 630,
+      "to": 1230,
+      "target": 300
+    },
+    {
+      "label": "03-20m",
+      "from": 1230,
+      "to": 1830,
+      "target": 300
+    }
+  ],
+  "totalSec": 1830,
+  "host": "learning-guide.dev.gscode.co.kr",
+  "kinds": [
+    "shell-doc",
+    "shell-session",
+    "app-doc-304",
+    "poll"
+  ]
+}

@@ -109,7 +109,8 @@ describe('App', () => {
       vi.stubGlobal('fetch', fetchMock)
       const assign = vi.fn<(url: string) => void>()
       vi.stubGlobal('location', { ...window.location, assign })
-      const appState = 'a'.repeat(64)
+      // 인증 서버가 넘기는 앱 로그인 state는 JWE compact(dir) 모양입니다. 값은 합성입니다.
+      const appState = ['eyJhbGciOiJkaXIifQ', '', 'aXY', 'Y2lwaGVy', 'dGFn'].join('.')
       await router.push('/login?appState=' + appState)
       const wrapper = mount(AuthView, { global: { plugins: [router] } })
       await flushPromises()
@@ -125,6 +126,26 @@ describe('App', () => {
       expect(assign).toHaveBeenCalledWith(
         `https://localhost:8082/api/v1/auth/sso/login?provider=DEV&appState=${appState}`,
       )
+      wrapper.unmount()
+      await router.push('/login')
+    })
+
+    it('모양이 다른 appState는 인증 서버로 넘기지 않는다', async () => {
+      stubLocks()
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(new Response(null, { status: 401 }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ data: ['DEV'] }))),
+      )
+      const assign = vi.fn<(url: string) => void>()
+      vi.stubGlobal('location', { ...window.location, assign })
+      await router.push('/login?appState=' + encodeURIComponent('a.b.c&provider=CORP'))
+      const wrapper = mount(AuthView, { global: { plugins: [router] } })
+      await flushPromises()
+      await wrapper.get('[data-testid="login-DEV"]').trigger('click')
+      expect(assign).toHaveBeenCalledWith('https://localhost:8082/api/v1/auth/sso/login?provider=DEV')
       wrapper.unmount()
       await router.push('/login')
     })

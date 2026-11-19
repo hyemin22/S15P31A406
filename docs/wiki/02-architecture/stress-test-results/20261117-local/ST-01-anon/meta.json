@@ -1,0 +1,48 @@
+{
+  "scenario": "ST-01",
+  "target": "local",
+  "startedAt": "2026-11-17T04:47:39Z",
+  "title": "auth 판정 한계",
+  "model": "ramping-arrival-rate",
+  "unit": "rps",
+  "windows": [
+    {
+      "label": "ramp",
+      "from": 0,
+      "to": 5,
+      "target": 10
+    },
+    {
+      "label": "01-10rps",
+      "from": 5,
+      "to": 65,
+      "target": 10
+    },
+    {
+      "label": "ramp",
+      "from": 65,
+      "to": 70,
+      "target": 20
+    },
+    {
+      "label": "02-20rps",
+      "from": 70,
+      "to": 130,
+      "target": 20
+    },
+    {
+      "label": "ramp",
+      "from": 130,
+      "to": 135,
+      "target": 40
+    },
+    {
+      "label": "03-40rps",
+      "from": 135,
+      "to": 195,
+      "target": 40
+    }
+  ],
+  "totalSec": 195,
+  "host": "fuel-price-dashboard.gscode.localhost"
+}

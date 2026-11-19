@@ -26,9 +26,13 @@ const accountLabel = computed(() =>
   info.value?.identityProvider ? accountLabels[info.value.identityProvider] : 'Microsoft 계정',
 )
 // 앱 로그인 중 두 방식 가운데 고르러 왔다면 인증 서버가 넘긴 appState를 그대로 돌려줍니다.
+// appState는 인증 서버가 암호화한 값(JWE compact, 다섯 부분 중 둘째가 빈 dir 방식)입니다(ADR 0060, S15P31A406-600).
+const appStatePattern = /^[\w-]+\.\.[\w-]+\.[\w-]+\.[\w-]+$/
 const appState = computed(() => {
   const value = route.query.appState
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined
+  return typeof value === 'string' && value.length <= 1024 && appStatePattern.test(value)
+    ? value
+    : undefined
 })
 watch(
   () => initialized.value && !info.value,
