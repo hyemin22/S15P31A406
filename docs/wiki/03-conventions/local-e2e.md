@@ -84,6 +84,7 @@ cp .env.example .env
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
 - **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호, Redis 비밀번호(`AUTH_REDIS_PASSWORD`), 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${REDIS_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
 - **Redis도 비밀번호를 겁니다(S15P31A406-547).** 이 키가 생기기 전에 만든 `.env`에는 `REDIS_PASSWORD=<무작위 값>`과 `AUTH_REDIS_PASSWORD=${REDIS_PASSWORD}`를 덧붙이고 `docker compose up -d --wait redis`로 Redis를 다시 만듭니다. 빠뜨리면 Compose가 `REDIS_PASSWORD`를 설정하라며 멈추거나, 인증 서버가 Redis 인증 오류로 로그인에 실패합니다.
+- **로그인 진행 정보 키(`AUTH_LOGIN_STATE_KEY`)는 선택입니다.** Entra 로그인 진행 정보(PKCE 검증값·nonce)를 담는 JWE 쿠키의 키입니다([ADR 0059](../02-architecture/adr/0059-oidc-login-state-jwe-cookie.md)). 비우면 인증 서버가 기동할 때 임시 키를 만들고, 로컬은 인증 서버가 하나라 그대로 로그인됩니다. 인증 서버를 다시 띄우면 그때 진행 중이던 로그인만 처음부터 다시 합니다. 넣을 때는 `openssl rand -base64 32` 값을 씁니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
 - **경로는 `file:C:/...`처럼 `/`를 씁니다.** `<저장소>`는 저장소 루트의 절대 경로입니다.
 

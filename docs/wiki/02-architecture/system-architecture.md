@@ -283,7 +283,7 @@ flowchart LR
 
 ## 4. 구성 요소
 
-인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 OIDC 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. OIDC 진행 중 요청(PKCE 검증값·nonce·앱 복귀 state)은 서버에 두지 않고 state별 JWE 쿠키에 담아, 로그인 시작과 콜백이 다른 인증 서버 pod로 가도 이어집니다([ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)). 인증 서버는 HttpSession을 쓰지 않으며, 암호화 키(SSM `auth/login-state-key`)를 넣은 뒤 pod를 여러 개(목표 3개, 노드 분산·PodDisruptionBudget)로 띄웁니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |

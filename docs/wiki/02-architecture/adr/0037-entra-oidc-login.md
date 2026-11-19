@@ -14,7 +14,7 @@
 - `AUTH_OIDC_*`로 issuer, client ID/secret, redirect URI, 클레임 이름을 주입한다. issuer는 특정 Entra 테넌트의 HTTPS v2 issuer로 고정한다. dev/prod는 설정 누락·비활성화 시 기동을 거절한다.
 - Redirect URI는 Entra에 등록된 주소를 명시한다. 신규 연동은 Spring 콜백 형태인 `/login/oauth2/code/ent`를 사용한다. 기존 `/api/v1/auth/sso/acs`, `/api/v1/auth/sso/callback`도 설정으로 유지할 수 있으며 OIDC GET 콜백으로 처리한다.
 - 로컬 통합 개발은 `https://auth.gscode.localhost`를 인증 주소로 사용한다. 선택적으로 `infra/k8s/local/auth-oidc-route.yaml`을 로컬 HTTPS Gateway에 적용해 기존 호스트 인증 서버 Backend(8082)에 연결한다. 로그인 프론트도 같은 HTTPS 사이트의 호스트와 신뢰된 인증서를 사용한다.
-- 로그인 요청은 state별로 임시 HttpSession에 보관한다(10분, 최대 8개). 성공·실패 때 해당 요청만 한 번 소비하며 다른 탭의 요청은 유지한다. state·nonce·PKCE와 서명·발급자·대상·만료 검증은 프레임워크 검증을 사용한다.
+- 로그인 요청은 state별로 임시 HttpSession에 보관한다(10분, 최대 8개). → [ADR 0059](0059-oidc-login-state-jwe-cookie.md)에서 state별 JWE 쿠키(10분, 최대 4개)로 바꿨다(S15P31A406-599). 성공·실패 때 해당 요청만 한 번 소비하며 다른 탭의 요청은 유지한다. state·nonce·PKCE와 서명·발급자·대상·만료 검증은 프레임워크 검증을 사용한다.
 - Microsoft ID 토큰에서 검증된 클레임만 사용한다. 회원 식별자는 아래 두 테넌트 지원 결정에 따라 `<tid>:<oid>`이며 `tid`는 설정 테넌트와 일치해야 한다. `name`은 `이름(사번)/부서`로 파싱해 세 값을 저장하고 이메일은 지정한 클레임에서 읽는다. 필수 정보 누락·형식 오류는 회원과 세션을 만들기 전에 거절한다. 사번·이메일·이름으로 회원을 합치지 않는다(DB 변경 0013).
 - 진단에는 누락된 필수 클레임 이름만 기록하고 토큰·Secret·사용자 값은 기록하지 않는다. Microsoft 액세스/리프레시 토큰은 장기 저장하지 않는다.
 - 앱별 일회용 복귀 흐름과 MCP 브라우저 동의는 유지한다. MCP 인가 서버와 Entra OIDC 클라이언트는 서로 다른 역할이다.
@@ -49,7 +49,7 @@
 - 검증 후 기존 회원·Redis 세션·플랫폼 쿠키를 발급하고 `AUTH_SUCCESS_URL`(앱 로그인은 기존 appState 복귀)로 이동합니다. HTTP 로컬 중계는 운영 연동을 대신하지 않으며, 운영 도메인 콜백은 Entra에 별도 등록합니다.
 - 실제 회사 클레임은 사람이 로그인해서 확인합니다. 별도 사번 클레임은 없지만 `name`에 이름·사번·부서가 있어 DB 변경 0013에서 세 값을 나눠 저장합니다. `<tid>:<oid>` 회원 식별은 유지합니다.
 
-보안 검토에 따라 임시 세션은 `__Host-gscode_oidc` 이름과 Path=/, Domain 미지정을 강제하고 URL 세션 추적을 금지한다. 회원 식별 클레임은 `oid`만 허용한다. 환경 변수로 이메일 등 가변 값을 선택하면 기동을 거절한다.
+보안 검토에 따라 임시 세션은 `__Host-gscode_oidc` 이름과 Path=/, Domain 미지정을 강제하고 URL 세션 추적을 금지한다(ADR 0059 이후 HttpSession을 쓰지 않아 이 검사는 없앴고, 로그인 진행 쿠키 `__Host-gscode_oidc_<state>`가 같은 속성을 씀). 회원 식별 클레임은 `oid`만 허용한다. 환경 변수로 이메일 등 가변 값을 선택하면 기동을 거절한다.
 
 로컬·EKS Envoy 접근 로그는 URL·쿼리·요청 헤더 대신 라우트 이름, 응답 코드, 처리 시간, 요청 ID를 기록한다. 쿼리를 가릴 수 없는 ALB S3 접근 로그는 비활성화한다. 해당 인프라 설정은 별도 승인·적용이 필요하며 기존 로그를 삭제하지 않는다. `node --test infra/k8s/platform/tests/oidc-access-log.test.mjs`는 두 환경의 렌더링 결과와 실제 Envoy 컨테이너에서 합성 코드·state·쿠키·인가 헤더가 기록되지 않는지 검증한다(Docker·kubectl 필요).
 

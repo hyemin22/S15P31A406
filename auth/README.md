@@ -27,7 +27,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 | --- | --- | --- |
 | GET /api/v1/auth/sso/providers | 없음 | 켜진 로그인 방식 `{ "data": ["CORP", "DEV"] }` |
 | GET /api/v1/auth/sso/login?provider=CORP\|DEV | 없음 | /oauth2/authorization/entra-corp 또는 entra-dev로 이동. provider가 없으면 켜진 것이 하나일 때 그쪽으로, 둘이면 포털 /login으로. 꺼진 provider는 400, 미설정 시 503 |
-| GET /login/oauth2/code/entra-corp, /login/oauth2/code/entra-dev | OIDC 코드·state + 시작 요청 세션 | 로그인 후 리프레시·브라우저 쿠키 설정, 플랫폼 콜백 또는 검증된 앱 복귀 흐름으로 302. 켜진 등록 정보의 주소만 받음 |
+| GET /login/oauth2/code/entra-corp, /login/oauth2/code/entra-dev | OIDC 코드·state + 로그인 진행 쿠키(JWE) | 로그인 후 리프레시·브라우저 쿠키 설정, 플랫폼 콜백 또는 검증된 앱 복귀 흐름으로 302. 켜진 등록 정보의 주소만 받음 |
 | POST /api/v1/auth/browser-token | 중앙 브라우저 쿠키 + CSRF 검사 | 회전 없이 액세스 JWT JSON 반환 |
 | POST /api/v1/auth/refresh | 리프레시 쿠키 + CSRF 검사 | 액세스 JWT JSON 반환, 리프레시 쿠키 교체 |
 | POST /api/v1/auth/logout | 브라우저/리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
@@ -128,8 +128,9 @@ HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하
 - 누락·형식 오류 진단은 클레임 이름만 기록합니다. 토큰 원문·Secret·개인정보 값은 기록하지 않습니다. Microsoft 액세스·리프레시 토큰은 장기 저장하지 않습니다.
 - AUTH_OIDC_FORCE_LOGIN(기본 true)은 prompt=login으로 Microsoft 화면에서 계정을 다시 확인합니다. false이면 Microsoft에 남은 로그인 세션으로 통과할 수 있습니다.
 - 프론트의 AUTH_ALLOWED_ORIGINS·AUTH_SUCCESS_URL과 플랫폼 JWT 설정은 OIDC 설정과 별개입니다. VITE_ 변수에는 Client Secret을 넣지 않습니다.
-- 임시 `__Host-gscode_oidc` 쿠키는 Secure·HttpOnly·SameSite=Lax이며 GET 콜백에 사용합니다. 진행 중 요청은 10분·최대 8개이고 state별로 한 번 소비합니다.
-- 진행 중 OIDC 요청은 임시 HttpSession을 사용합니다. 다중 인스턴스는 로그인 왕복 동안 세션 고정 또는 공유 저장소가 필요합니다. 로그인 완료 이후의 Redis 세션과는 별개입니다.
+- 진행 중 OIDC 요청(state별 PKCE 검증값·nonce·앱 복귀 state)은 서버에 두지 않고 `__Host-gscode_oidc_<state>` 쿠키(Secure·HttpOnly·SameSite=Lax, 10분)에 `dir`+`A256GCM` JWE로 담습니다([ADR 0059](../docs/wiki/02-architecture/adr/0059-oidc-login-state-jwe-cookie.md)). 브라우저당 최대 4개이고, 콜백에서 그 탭의 쿠키만 지우며 같은 쿠키로는 한 번만 성공합니다. 인증 서버는 HttpSession을 쓰지 않아 시작과 콜백이 다른 pod로 가도 됩니다.
+- 쿠키 암호화 키는 `AUTH_LOGIN_STATE_KEY`(32바이트 난수 base64, `openssl rand -base64 32`)입니다. 바꿀 때는 이전 키를 `AUTH_LOGIN_STATE_PREVIOUS_KEY`에 10분 이상 둡니다. 비우면 기동할 때 임시 키를 만들어 인증 서버가 하나일 때만 로그인이 이어집니다. 운영은 SSM `auth/login-state-key`에서 읽습니다(차트 `secrets.auth.loginStateKey`).
+- 같은 브라우저의 여러 탭이 함께 로그인을 마치면, 로그인 성공 뒤 Redis 잠금(`SET NX`)으로 줄을 세워 브라우저 토큰 하나를 같이 씁니다. Redis에는 토큰 원문 대신 암호화한 값만 둡니다. 로그인 전 단계는 Redis에 쓰지 않습니다.
 - 신뢰할 프록시와 외부 HTTPS 주소를 명시하며 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
 
 설정 파일과 첫 로그인 확인은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md), 결정과 전환 범위는 [ADR 0037](../docs/wiki/02-architecture/adr/0037-entra-oidc-login.md)을 따릅니다.

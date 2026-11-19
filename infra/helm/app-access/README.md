@@ -16,7 +16,7 @@ S15P31A406-173에서는 Authorization을 외부 인증 서버에 전달합니다
 - ALB가 HTTPS를 종료하고 Host를 보존하여 Gateway의 8080 포트로 보냅니다. ALB HTTP 리스너는 HTTPS로 이동시킵니다. 인증 서버의 백엔드 포트도 실제 Service와 맞춥니다.
 - auth DB 계정에는 기존 member 권한과 app SELECT 권한에 더해 `app_daily_access`의 SELECT·INSERT·UPDATE 권한이 필요합니다. UPSERT가 기존 `last_accessed_at`을 읽으므로 INSERT·UPDATE만으로는 부족합니다. 공유 스키마를 먼저 적용하고 테이블이 있는 동일 DB를 연결합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
 - `auth.port`는 인증 Service의 포트(기본 8080), `NetworkPolicy`의 포트는 인증 Pod의 수신 포트(기본 8082)입니다. Service의 `targetPort`도 Pod 포트로 맞춥니다. `SERVER_PORT`를 바꾸면 NetworkPolicy·Service targetPort도 함께 맞춰야 합니다.
-- SAML HttpSession은 기존처럼 서버 메모리에 있으므로 auth 다중 replica에서는 시작·ACS의 세션 고정이 필요합니다.
+- 인증 서버는 HttpSession을 쓰지 않습니다. Entra 로그인 진행 정보는 JWE 쿠키에 있어 여러 replica에서도 세션 고정이 필요 없습니다([ADR 0059](../../../docs/wiki/02-architecture/adr/0059-oidc-login-state-jwe-cookie.md)). 운영 replica 수는 `platform-apps` 차트의 `replicas.auth`입니다.
 
 ## 로컬 정적 검증
 

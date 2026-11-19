@@ -194,6 +194,8 @@ flowchart LR
 
 ### 7.1 auth pod 여러 개
 
+> 구현(S15P31A406-599, [ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)): 7.2의 JWE 쿠키와 함께 차트에 `replicas.auth`, 노드 분산(`topologySpreadConstraints`), PodDisruptionBudget(`minAvailable` = pod 수 - 1), auth CPU 요청 700m를 넣었습니다. 키(SSM `auth/login-state-key`)를 등록하고 켜야 pod를 늘릴 수 있게 렌더링에서 막습니다. 운영 반영 순서는 [운영 인프라 매뉴얼 10-16](../03-conventions/aws-infra-setup.md#10-16-인증-서버-여러-pod-켜기-s15p31a406-599)에 있고, HPA는 metrics-server가 없어 후속입니다.
+
 - 효과(추정): pod 3개를 노드에 나눠 배치하면 평상시 약 2,500~3,000명, 출근 직후 분당 약 2,500~4,000명을 받습니다. pod 하나가 재시작돼도 전면 장애가 되지 않습니다.
 - **막는 문제**: Entra 로그인 진행 정보가 pod 메모리(HttpSession)에 있습니다. 로그인 시작과 콜백이 다른 pod로 가면 로그인이 실패합니다(`ConcurrentOidcRequestRepository.kt`).
 - HttpSession에 있는 것은 두 가지입니다.
@@ -207,6 +209,8 @@ flowchart LR
 - 비용: platform 노드가 1대 늘면 월 약 28.6 USD입니다.
 
 ### 7.2 로그인 전 상태를 JWE 쿠키로
+
+> 구현(S15P31A406-599, [ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)): 아래 설계대로 옮겼습니다. 쿠키 하나는 약 0.55KB(이름 포함)였고, 8개면 긴 Entra 인가 코드를 더한 콜백 요청이 8KB를 넘을 수 있어 **상한을 4개로** 줄였습니다. 성공한 쿠키의 재사용은 로그인 성공 뒤에만 쓰는 Redis 표시(`SET NX`)로 한 번 더 막습니다.
 
 로그인 진행 정보를 서버에 저장하지 않고 암호화한 쿠키에 담아 콜백 때 받습니다. 로그인 전 단계에서 서버에 쌓이는 것이 없어 Redis가 가득 차는 공격(7.3)도 이 경로에서는 생기지 않습니다.
 
@@ -622,7 +626,7 @@ flowchart LR
 | --- | --- |
 | S15P31A406-580 | pod 1개 상태 그대로 스트레스 테스트(기준선), 이 문서의 측정 결과 |
 | S15P31A406-607 | 트러블슈팅·회고 문서([회고](stress-test-retrospective.md)) |
-| S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정 |
+| S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0059](adr/0059-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
 | S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
 | S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한(7.5) |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
