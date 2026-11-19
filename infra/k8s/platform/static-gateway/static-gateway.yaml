@@ -3,7 +3,7 @@
 # 8082(app-shell)는 앱 주소의 플랫폼 머리말입니다(ADR 0024). 앱의 HTTPRoute가 문서 이동과 /_gscode/shell/을 보내고,
 # 머리말 파일은 APP_SHELL_ORIGIN(배포 포털)에서 프록시합니다. 앱 주소의 공통 파비콘(S15P31A406-378)도 이 포트가 응답합니다.
 # 모든 정적 앱이 함께 쓰므로 pod 3개를 노드에 나눠 둡니다(S15P31A406-595). 로컬 오버레이는 1개입니다.
-# 정적 앱 /assets/ 파일은 pod마다 emptyDir(asset-cache)에 캐시합니다(default.conf.template의 static_assets).
+# 정적 앱 파일(/assets/와 그 밖의 확장자 있는 파일, HTML 제외)은 pod마다 emptyDir(asset-cache)에 캐시합니다(default.conf.template의 static_assets, S15P31A406-595·611).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -89,7 +89,7 @@ spec:
         - name: icons
           configMap:
             name: static-gateway-icons
-        # /assets/ 서버 캐시(Nginx max_size 512m). 임시 파일과 캐시 관리자가 지우기 전의 여유를 두고 1Gi로 막습니다.
+        # 정적 앱 파일 서버 캐시(Nginx max_size 512m, 파일 하나 48MiB 미만만 저장). 받는 중인 임시 파일과 캐시 관리자가 지우기 전의 여유를 두고 1Gi로 막습니다.
         - name: asset-cache
           emptyDir:
             sizeLimit: 1Gi
