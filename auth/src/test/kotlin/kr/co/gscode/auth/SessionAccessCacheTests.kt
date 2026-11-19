@@ -1,6 +1,8 @@
 package kr.co.gscode.auth
 
+import kr.co.gscode.auth.accesscache.config.AccessCacheProperties
 import kr.co.gscode.auth.accesscache.service.AccessCacheService
+import kr.co.gscode.auth.accesscache.service.MemberMemoryCache
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
@@ -47,6 +49,8 @@ class SessionAccessCacheTests {
             mock(RefreshTokenService::class.java),
             AuthProperties(listOf("https://front.example.invalid"), "https://front.example.invalid/callback"),
             Clock.fixed(now, ZoneOffset.UTC),
+            // 이 묶음은 매번 DB를 읽는 규칙(캐시 끔)을 확인합니다. 메모리 캐시는 MemberMemoryCacheTests에서 봅니다.
+            MemberMemoryCache(AccessCacheProperties(memberTimeToLive = java.time.Duration.ZERO)),
         )
 
     @Test
