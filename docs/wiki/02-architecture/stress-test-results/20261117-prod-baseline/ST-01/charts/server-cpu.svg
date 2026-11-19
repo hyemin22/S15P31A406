@@ -1,0 +1,139 @@
+<svg width="880" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 880 320">
+<rect width="880" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 220.5L856 220.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 193.5L856 193.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 165.5L856 165.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 138.5L856 138.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 111.5L856 111.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 83.5L856 83.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 56.5L856 56.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr4-cls-15"></path>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#8a8984" stroke-linecap="round" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" xml:space="preserve" y="5.5" transform="translate(456 276)" fill="#52514e">경과 시간 (분:초)</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 248)" fill="#52514e">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 220.5714)" fill="#52514e">10</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 193.1429)" fill="#52514e">20</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 165.7143)" fill="#52514e">30</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 138.2857)" fill="#52514e">40</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 110.8571)" fill="#52514e">50</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 83.4286)" fill="#52514e">60</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 56)" fill="#52514e">70</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(56 256)" fill="#52514e">0:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(150.0255 256)" fill="#52514e">2:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(244.0509 256)" fill="#52514e">4:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(338.0764 256)" fill="#52514e">6:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(432.1019 256)" fill="#52514e">8:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(526.1273 256)" fill="#52514e">10:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(620.1528 256)" fill="#52514e">12:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(714.1783 256)" fill="#52514e">14:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(808.2037 256)" fill="#52514e">16:00</text>
+<polygon points="63.7 248 157.7 248 157.7 56 63.7 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="165.5 248 259.6 248 259.6 56 165.5 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="267.4 248 361.4 248 361.4 56 267.4 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="369.3 248 463.3 248 463.3 56 369.3 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="3" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="471.1 248 565.1 248 565.1 56 471.1 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="4" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="573 248 667 248 667 56 573 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="5" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="674.8 248 768.9 248 768.9 56 674.8 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="6" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<polygon points="777 248 837.9 248 837.9 56 777 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="7" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr4-cls-15"></polygon>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(110.677 60)" fill="#52514e">01-50rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(212.5422 60)" fill="#52514e">02-100rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(314.4071 60)" fill="#52514e">03-200rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(416.266 60)" fill="#52514e">04-300rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(518.1297 60)" fill="#52514e">05-400rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(619.9941 60)" fill="#52514e">06-600rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(721.8711 60)" fill="#52514e">07-800rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(807.4484 60)" fill="#52514e">08-1000rps</text>
+<g clip-path="url(#zr4-c0)">
+<path d="" fill="none" pointer-events="visible" stroke="#5470c6" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-15"></path>
+</g>
+<g clip-path="url(#zr4-c1)">
+<path d="M38 248L44.5 248L51 248L57.8 248L64.2 247.9L70.9 247.9L77.7 247.9L84.3 247.9L90.9 247.9L97.5 247.9L103.8 247.9L110.2 247.9L116.7 247.9L122.9 247.9L129.3 247.9L136.3 247.9L142.9 247.9L149.4 247.9L156 247.9L162.3 247.9L168.6 247.9L175 247.9L181.3 247.9L187.6 247.9L194.1 247.9L200.4 247.9L206.7 247.9L213 247.9L219.4 247.9L225.7 247.9L232.1 247.9L238.4 247.9L245.1 247.9L251.2 247.9L257.6 247.9L264.1 247.9L270.3 247.8L276.8 247.8L283 247.8L289.4 247.8L295.7 247.8L301.8 247.8L308.1 247.8L314.4 247.8L320.8 247.8L327 247.8L333.3 247.8L339.9 247.8L346.3 247.8L352.6 247.8L358.7 247.8L365.3 247.8L371.5 247.8L377.8 247.8L384.2 247.8L390.3 247.8L396.6 247.8L403.1 247.8L409.4 247.8L415.6 247.8L421.8 247.8L428 247.8L434.4 247.8L440.7 247.8L446.8 247.8L453.5 247.8L459.6 247.8L465.8 247.8L472 247.7L478.5 247.7L485 247.7L491.2 247.7L497.5 247.7L503.9 247.7L510.3 247.7L516.5 247.7L522.8 247.7L529.3 247.8L535.3 247.7L541.5 247.7L547.6 247.7L553.8 247.7L560 247.7L566.2 247.7L572.3 247.7L578.5 247.7L584.7 247.7L590.8 247.7L597.2 247.7L603.8 247.7L610.3 247.7L616.6 247.7L623 247.7L629.2 247.7L635.2 247.7L641.4 247.7L647.4 247.7L653.5 247.7L659.7 247.7L665.6 247.7L671.8 247.7L678 247.7L684.1 247.7L690.3 247.7L696.4 247.7L702.5 247.7L708.6 247.7L714.8 247.7L721.2 247.7L727.6 247.7L733.7 247.7L740 247.7L746.1 247.7L752.4 247.7L758.6 247.7L764.7 247.7L771.1 247.7L777.3 247.8L783.4 247.8L789.6 247.8L795.9 247.8L802.1 247.8L808.5 247.8L814.9 247.8L821.2 247.8L827.6 247.8L834.5 247.8L840.9 248L847.1 248L853.5 248" fill="none" pointer-events="visible" stroke="#2a78d6" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<path d="M-5 -5l500.4 0l0 21l-500.4 0Z" transform="translate(61 298)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr4-cls-15"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(61 302)" fill="#2a78d6" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(61 302)" fill="#52514e">redis</text>
+<path d="M0 -4l42.9 0l0 11l-42.9 0Z" transform="translate(61 302)" fill="none" pointer-events="visible" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(119.87 302)" fill="#eb6834" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(119.87 302)" fill="#52514e">portal-fe</text>
+<path d="M0 -4l59.5 0l0 11l-59.5 0Z" transform="translate(119.87 302)" fill="none" pointer-events="visible" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(195.35 302)" fill="#1baf7a" ecmeta_series_index="3" ecmeta_data_index="2" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(195.35 302)" fill="#52514e">gw2-nginx</text>
+<path d="M0 -4l69.3 0l0 11l-69.3 0Z" transform="translate(195.35 302)" fill="none" pointer-events="visible" ecmeta_series_index="3" ecmeta_data_index="2" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(280.62 302)" fill="#eda100" ecmeta_series_index="4" ecmeta_data_index="3" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(280.62 302)" fill="#52514e">ops</text>
+<path d="M0 -4l36.8 0l0 11l-36.8 0Z" transform="translate(280.62 302)" fill="none" pointer-events="visible" ecmeta_series_index="4" ecmeta_data_index="3" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(333.44 302)" fill="#e87ba4" ecmeta_series_index="5" ecmeta_data_index="4" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(333.44 302)" fill="#52514e">gw1-nginx</text>
+<path d="M0 -4l69.3 0l0 11l-69.3 0Z" transform="translate(333.44 302)" fill="none" pointer-events="visible" ecmeta_series_index="5" ecmeta_data_index="4" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(418.71 302)" fill="#008300" ecmeta_series_index="6" ecmeta_data_index="5" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(418.71 302)" fill="#52514e">auth</text>
+<path d="M0 -4l40.6 0l0 11l-40.6 0Z" transform="translate(418.71 302)" fill="none" pointer-events="visible" ecmeta_series_index="6" ecmeta_data_index="5" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(475.27 302)" fill="#6250d6" ecmeta_series_index="7" ecmeta_data_index="6" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(475.27 302)" fill="#52514e">deployment</text>
+<path d="M0 -4l76.1 0l0 11l-76.1 0Z" transform="translate(475.27 302)" fill="none" pointer-events="visible" ecmeta_series_index="7" ecmeta_data_index="6" ecmeta_ssr_type="legend" class="zr4-cls-18"></path>
+<g clip-path="url(#zr4-c2)">
+<path d="M38 248L44.5 248L50.9 248L57.7 248L64.1 248L70.9 248L77.6 248L84.2 248L90.7 248L97.2 248L103.4 248L109.7 248L116.3 248L122.7 248L129 248L135.2 248L141.6 248L147.7 248L154 248L160.5 248L166.7 248L173.1 248L179.4 248L185.7 248L192 248L198.4 248L204.8 248L211.2 248L217.6 248L223.9 248L230.2 248L236.4 248L242.9 248L249 248L255.2 248L261.7 248L267.9 248L274.2 248L280.7 248L287 248L293.4 248L299.6 248L306.1 248L312.4 248L318.8 248L324.9 248L331.1 248L337.4 248L343.5 248L349.8 248L355.9 248L362.3 248L368.5 248L374.7 248L381.3 248L387.6 248L393.9 248L400.3 248L406.5 248L412.6 248L418.8 248L425.1 248L431.7 248L438.1 248L444.3 248L450.7 248L457 248L463.2 248L469.7 248L475.9 248L483.2 248L489.5 248L495.8 248L502.2 248L508.4 248L514.7 248L521.2 248L528.4 248L534.7 248L540.8 248L546.8 248L553 248L559.1 248L565.3 248L571.4 248L577.4 248L583.8 248L590 248L596.5 248L603 248L609.3 248L615.5 248L621.9 248L628.1 248L634.2 248L640.4 248L646.5 248L652.6 248L658.8 248L664.8 248L671 248L677 248L683.1 248L689.3 248L695.5 248L701.7 248L708 248L714.2 248L720.5 248L726.6 248L732.5 248L738.9 248L744.9 248L750.9 248L756.9 248L763 248L769.4 248L775.6 248L781.6 248L787.8 248L793.9 248L800 248L806.7 248L813.1 248L819.5 248L825.8 248L832.3 248L838.5 248L844.7 248L850.9 248" fill="none" pointer-events="visible" stroke="#eb6834" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<g clip-path="url(#zr4-c3)">
+<path d="M38 248L44.6 248L51 248L57.8 248L64.2 248L71 248L77.7 248L84.3 248L90.9 248L97.4 248L103.8 248L110.2 248L116.6 248L122.9 248L129.3 248L136.3 248L142.9 248L149.4 248L156.1 248L162.4 248L168.6 248L175.1 248L181.3 248L187.6 248L194 248L200.3 248L206.8 248L213 248L219.4 248L225.7 248L232 248L238.3 248L244.9 248L251.1 248L257.5 248L263.9 248L270.2 248L276.7 248L284.2 248L290.5 248L296.7 248L303.3 248L309.4 248L315.5 248L321.7 248L327.9 248L334.1 248L340.5 248L347 248L353.1 248L359.3 248L366 248L372.1 247.9L378.6 247.9L384.9 247.9L391.2 247.9L397.6 247.9L403.8 247.9L410.2 247.9L416.5 247.9L422.8 247.9L429 247.9L435.6 247.9L441.7 247.9L447.9 247.9L454.1 247.9L460.3 247.9L466.6 247.9L472.7 247.9L479.2 247.9L485.6 247.9L491.8 247.9L498.1 247.9L504.5 247.9L510.9 247.9L517.2 247.9L523.7 247.9L530.2 247.9L536.6 247.9L542.9 247.9L549.1 247.9L555.5 247.9L561.9 247.9L568.6 247.9L574.8 247.9L581.5 247.9L587.6 247.9L593.7 247.9L600.1 247.9L606.7 247.9L613.1 247.9L619.4 247.9L625.9 247.9L632 247.9L638.3 247.9L644.5 247.9L650.6 247.9L656.8 247.9L663 247.9L669.2 247.9L675.2 247.9L681.3 247.9L687.4 247.9L693.4 247.9L699.6 247.9L705.8 247.9L712.1 247.9L718.2 247.9L724.4 247.9L730.4 247.9L736.6 247.9L742.6 247.9L748.8 247.9L755 247.9L761.1 247.9L767.4 247.9L773.6 247.9L779.7 247.9L785.9 247.9L792 247.9L798.1 247.9L804.5 247.9L810.8 247.9L817 247.9L823.2 247.9L829.5 247.8L836 247.9L842.4 248L848.5 248L855.2 248" fill="none" pointer-events="visible" stroke="#1baf7a" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<path d="M-5 -5l144.5 0l0 24l-144.5 0Z" transform="translate(21 15)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr4-cls-15"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;font-weight:600;" xml:space="preserve" y="7" transform="translate(21 15)" fill="#0b0b0b">서버 CPU 사용 (코어)</text>
+<g clip-path="url(#zr4-c4)">
+<path d="M38 248L45 248L51.5 248L58.4 248L64.9 248L71.7 248L78.5 248L85.2 248L92 248L98.6 248L105 248L111.6 248L118 248L124.7 248L131.1 248L137.9 248L144.8 248L151.6 248L158.6 248L165.2 248L171.9 248L178.5 248L185 248L191.6 248L198.1 248L204.6 248L211.1 248L217.7 248L224.2 248L230.7 248L237.1 248L244.2 248L250.4 248L256.7 248L263.3 248L269.6 248L275.8 248L282.2 248L288.6 248L294.9 248L301.2 248L307.6 248L313.9 248L320.5 248L326.8 248L333.2 248L339.7 248L346.2 248L352.7 248L359.1 248L365.9 248L372.2 248L378.7 248L385.2 248L391.7 248L398.2 248L404.6 248L411.2 248L417.8 248L424.3 248L430.7 248L437.4 248L443.7 248L450.3 248L456.6 248L462.9 248L469.5 248L475.8 248L482.6 248L488.9 248L495.3 248L501.8 248L508.3 248L514.7 248L521.3 248L528.7 248L535.1 248L541.4 248L547.7 248L554.1 248L560.4 248L566.9 248L573.2 248L579.5 248L585.8 248L592.1 248L598.6 248L605.5 248L612.3 248L618.8 247.9L625.4 248L631.6 248L638.3 248L644.6 248L651 248L657.3 248L663.5 248L669.9 248L676.1 248L682.3 248L688.7 248L695 248L701.3 248L707.7 248L714.1 248L720.6 248L726.9 248L733.1 248L739.5 248L745.9 248L752.2 248L758.6 248L764.9 248L771.4 248L777.7 248L784 248L790.3 248L796.8 248L803.5 248L809.9 248L816.3 248L822.7 248L829.1 248L835.9 248L842.3 248L848.6 248L855.4 248" fill="none" pointer-events="visible" stroke="#eda100" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<g clip-path="url(#zr4-c5)">
+<path d="M38 248L44.8 248L51.2 248L57.9 248L64.3 248L71 248L77.7 248L84.3 248L90.9 248L97.4 248L103.7 248L110.1 248L116.5 248L122.7 248L129.2 248L135.4 248L141.8 248L148 248L154.3 248L160.8 248L167 248L173.4 248L179.7 248L186.1 248L192.4 248L198.8 248L205.1 248L211.5 248L217.8 248L224.1 248L230.5 248L236.7 248L243.3 248L249.4 248L255.6 248L262.1 248L268.3 248L274.6 248L281 248L287.4 248L293.8 248L300 248L306.5 248L313 248L319.4 248L325.6 248L332 248L338.2 248L344.3 248L350.6 248L356.6 248L363.1 248L369.2 247.9L375.4 247.9L381.9 247.9L388.2 247.9L394.6 247.9L401.2 247.9L407.5 247.9L413.7 247.9L419.9 247.9L426.1 247.9L432.5 247.9L438.8 247.9L444.9 247.9L451.4 247.9L457.5 247.9L463.8 247.9L470.3 247.9L476.5 247.9L483 247.9L489.2 247.9L495.5 247.9L501.8 247.9L508.1 247.9L514.4 247.9L520.7 247.9L527.9 247.9L533.9 247.9L540.1 247.9L546.1 247.9L552.1 247.9L558.2 247.9L564.3 247.9L570.7 247.9L576.9 247.9L583.3 247.9L589.4 247.9L595.6 247.9L601.9 247.9L608.4 247.9L614.8 247.9L621.4 247.9L627.6 247.9L633.7 247.9L640 247.9L646.2 247.9L652.3 247.9L658.6 247.9L664.6 247.9L670.8 247.9L676.8 247.9L682.9 247.9L689 247.9L695.2 247.9L701.4 247.9L708.5 247.9L714.8 247.9L721.1 247.9L727.4 247.9L733.5 247.9L739.8 247.9L745.9 247.9L752.1 247.9L758.2 247.9L764.3 247.9L770.5 247.9L776.7 247.9L782.9 247.9L789.3 247.9L795.5 247.9L801.8 247.9L808.2 247.9L814.6 247.9L821 247.9L827.6 247.9L834.4 247.9L840.8 248L846.9 248L853.3 248" fill="none" pointer-events="visible" stroke="#e87ba4" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<g clip-path="url(#zr4-c6)">
+<path d="M38 248L45 248L51.5 248L58.4 247.8L64.9 247.7L71.7 247.8L78.5 247.7L85.1 247.7L91.9 247.8L98.5 247.8L105 247.8L111.5 247.8L117.9 247.8L124.4 247.8L130.8 247.8L137.5 247.7L144.3 247.8L151 247.8L157.6 247.8L164 247.6L170.4 247.5L176.7 247.5L183 247.5L189.4 247.5L195.6 247.5L201.9 247.5L208.2 247.6L214.5 247.6L220.7 247.5L227 247.5L233.2 247.5L239.5 247.5L246.1 247.6L252.4 247.5L258.8 247.6L265 247.3L271.5 247.1L278.1 247.2L284.3 247.1L291 247.2L297.5 247.1L304.3 247.2L310.8 247.1L317.3 247.2L323.6 247.1L330.1 247.2L336.4 247.2L342.7 247.1L349.2 247.2L355.4 247.1L361.8 247.1L368.2 246.9L374.6 246.7L381.2 246.8L387.7 246.8L394.3 246.7L401.1 246.8L407.6 246.7L413.9 246.7L420.5 246.8L426.8 246.8L433.3 246.7L440 246.9L446.2 246.7L452.7 246.8L459 246.8L465.4 246.7L471.6 246.4L478.1 246.4L484.6 246.4L490.9 246.4L497.4 246.4L503.9 246.3L510.5 246.4L516.9 246.4L523.5 246.4L530.1 246.5L536.5 246.4L543 246.4L549.4 246.3L556 246.4L562.5 246.4L569.1 246.3L575.4 245.8L581.9 245.9L588.3 245.9L594.7 245.9L601.2 245.7L608 246L614.5 245.8L621.2 245.9L627.6 245.9L633.9 245.8L640.3 245.8L646.6 245.9L652.9 245.8L659.2 245.9L665.3 245.7L671.8 245.7L678.2 245.4L684.6 245.5L690.9 245.4L697.3 245.4L703.8 245.4L710.3 245.5L716.6 245.4L723 245.3L729.5 245.4L735.8 245.3L742.2 245.4L748.4 245.3L754.8 245.5L761 245.2L767.4 245.4L773.8 245.4L780.1 245.3L786.6 245.5L792.8 245.3L799.1 244.9L806.3 245.5L813 245.4L819.6 245.3L826.1 245.2L832.7 245.3L839.4 1351.7L845.8 243.6L852.8 246.9" fill="none" pointer-events="visible" stroke="#008300" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<g clip-path="url(#zr4-c7)">
+<path d="M38.1 248L44.9 248L51.4 247.9L58.3 248L64.8 248L71.6 248L78.4 248L85.2 248L91.9 248L98.5 248L105 248L111.5 248L117.9 248L124.5 248L130.9 248L137.6 248L144.4 248L151.2 248L158 248L164.6 248L171.3 248L178 248L184.6 248L191.2 248L197.5 248L203.8 248L210.2 248L216.5 248L222.9 248L229.2 248L235.4 248L241.9 248L248.4 248L254.7 248L261.3 248L267.5 248L273.9 248L280.5 248L286.9 248L293.6 248L299.9 248L306.5 248L313.1 248L319.6 248L325.9 248L332.5 248L338.8 248L345.3 248L351.6 248L357.9 248L364.7 248L371 248L377.4 248L384 248L390.3 248L396.8 248L403.3 248L409.9 248L416.4 248L422.9 248L429.4 248L436.2 248L442.5 248L449 248L455.6 248L462.1 248L468.7 248L475.1 248L481.8 248L488.1 248L494.5 248L500.8 248L507.1 248L513.5 248L519.9 248L526.7 248L532.9 248L539.1 248L545.3 248L551.5 248L557.9 248L564.2 248L570.7 248L577 248L583.7 248L590.2 248L596.7 248L603.8 248L610.4 248L616.9 248L623.6 248L630 248L636.4 248L642.7 248L648.8 248L655.3 248L661.6 248L667.8 248L674.1 248L680.3 248L686.6 248L692.8 248L699.2 248L705.5 248L711.8 248L718 248L724.3 248L730.4 248L736.6 248L742.8 248L749.1 248L755.3 248L761.6 248L767.9 248L774.2 248L780.5 248L786.7 248L793 248L799.2 248L806.4 248L813 248L819.4 248L826 248L832.4 248L838.9 248L845.3 248L851.8 248" fill="none" pointer-events="visible" stroke="#6250d6" stroke-width="2" stroke-linejoin="bevel" class="zr4-cls-17"></path>
+</g>
+<defs >
+<clipPath id="zr4-c0">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-15"></path>
+</clipPath>
+<clipPath id="zr4-c1">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c2">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c3">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c4">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c5">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c6">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+<clipPath id="zr4-c7">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr4-cls-16"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.zr4-cls-15:hover {
+pointer-events:none;
+}
+.zr4-cls-16:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.zr4-cls-17:hover {
+cursor:pointer;
+}
+.zr4-cls-18:hover {
+cursor:pointer;
+fill:rgba(0,0,0,0);
+}
+
+]]>
+
+</style>
+</svg>

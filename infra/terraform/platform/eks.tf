@@ -4,6 +4,9 @@
 # 워크로드는 nodeSelector(gscode.kr/zone)로 영역을 고릅니다.
 
 locals {
+  # 챌린지 측정 구성(variables.tf challenge_mode)일 때만 platform max를 올립니다. 평상시 max보다 작게 내려가지는 않습니다.
+  platform_node_max = var.challenge_mode ? max(var.platform_node_count.max, var.challenge_platform_node_max) : var.platform_node_count.max
+
   node_group_defaults = {
     # t4g(Graviton)는 ARM64라 이미지를 ARM64 또는 멀티 아키텍처로 빌드해야 합니다.
     ami_type       = "AL2023_ARM_64_STANDARD"
@@ -115,7 +118,7 @@ module "eks" {
     platform = merge(local.node_group_defaults, {
       min_size     = var.platform_node_count.min
       desired_size = var.platform_node_count.desired
-      max_size     = var.platform_node_count.max
+      max_size     = local.platform_node_max
       labels = {
         "gscode.kr/zone" = "platform"
       }

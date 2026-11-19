@@ -70,7 +70,7 @@ class RedisSessionRepository(
             redis.execute(epochScript, listOf(memberKey(memberId)), UUID.randomUUID().toString(), expiresAt.epochSecond.toString()),
         )
 
-    fun isCurrent(session: LoginSession): Boolean = redis.opsForValue().get(memberKey(session.memberId)) == session.epoch
+    fun isCurrent(session: LoginSession): Boolean = isCurrent(session, redis.opsForValue().get(memberKey(session.memberId)))
 
     fun revokeMember(
         memberId: Long,
@@ -111,16 +111,38 @@ class RedisSessionRepository(
         memberId: Long,
     ): Boolean = redis.execute(consumeOnboardingScript, listOf(key(sessionId)), memberId.toString()) == 1L
 
-    fun session(id: UUID): LoginSession? {
-        val values = redis.opsForHash<String, String>().entries(key(id))
-        if (values.isEmpty()) return null
-        return LoginSession(
-            id,
-            values.getValue("memberId").toLong(),
-            Instant.ofEpochSecond(values.getValue("expiresAt").toLong()),
-            values.getValue("version").toLong(),
-            values["epoch"]?.takeIf { it.isNotBlank() } ?: return null,
-        )
+    fun session(id: UUID): LoginSession? = parse(id, redis.opsForHash<String, String>().entries(key(id)))
+
+    private fun memberKey(id: Long) = MEMBER_EPOCH_PREFIX + id + MEMBER_EPOCH_SUFFIX
+
+    private fun key(id: UUID) = SESSION_PREFIX + id
+
+    companion object {
+        /** 판정 경로의 묶음 읽기(Lua)가 브라우저 세션 값으로 키를 만들 때도 같은 이름을 씁니다(S15P31A406-598). */
+        const val SESSION_PREFIX = "auth:session:"
+        const val MEMBER_EPOCH_PREFIX = "auth:member:"
+        const val MEMBER_EPOCH_SUFFIX = ":epoch"
+
+        /** 로그인 세션 해시(memberId·expiresAt·version·epoch)를 읽습니다. 세대(epoch)가 없는 이전 형식은 세션으로 보지 않습니다. */
+        fun parse(
+            id: UUID,
+            values: Map<String, String>,
+        ): LoginSession? {
+            if (values.isEmpty()) return null
+            return LoginSession(
+                id,
+                values.getValue("memberId").toLong(),
+                Instant.ofEpochSecond(values.getValue("expiresAt").toLong()),
+                values.getValue("version").toLong(),
+                values["epoch"]?.takeIf { it.isNotBlank() } ?: return null,
+            )
+        }
+
+        /** 회원의 현재 세대가 세션의 세대와 같아야 합니다. 역할 변경·회수([revokeMember])가 세대를 바꿔 이전 세션을 모두 끝냅니다. */
+        fun isCurrent(
+            session: LoginSession,
+            memberEpoch: String?,
+        ): Boolean = memberEpoch == session.epoch
     }
 
     fun rotate(
@@ -140,8 +162,4 @@ class RedisSessionRepository(
     fun revoke(id: UUID) {
         redis.delete(key(id))
     }
-
-    private fun memberKey(id: Long) = "auth:member:$id:epoch"
-
-    private fun key(id: UUID) = "auth:session:$id"
 }

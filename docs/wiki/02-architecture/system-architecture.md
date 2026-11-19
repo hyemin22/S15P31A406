@@ -225,7 +225,7 @@ flowchart LR
 - **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 fullstack 표준 템플릿에 기본으로 들어 있습니다.
 - **클러스터 지표 수집**([ADR 0032](adr/0032-eks-metrics-prometheus-agent-remote-write.md)): `monitoring` 네임스페이스의 Prometheus Agent(pod 하나)가 노드 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽어, 대시보드에 쓰는 지표만 남기고 NAT를 거쳐 SSAFY EC2의 Prometheus(`:9090 POST /api/v1/write`, HTTPS·지표 전송 계정)로 remote_write합니다. 모든 시계열에 `cluster="gscode-eks"`가 붙고, 사용자 앱 네임스페이스에는 `app_id` 라벨이 붙습니다. node-exporter와 CloudWatch Container Insights는 쓰지 않습니다. 전송량은 하루 0.1~0.2GB로 추정합니다([예산](../04-team/budget.md)).
 - **앱 지표 수집**([ADR 0021](adr/0021-app-monitoring-service-tokens.md)): 사용자 앱의 `/actuator/prometheus`는 EC2 Prometheus가 운영 관리 수집 대상 목록으로 앱 주소에서 직접 수집합니다(`job="gscode-apps"`, 라벨 `app_id`·`app`·`env`). 플랫폼 백엔드의 지표는 아직 수집하지 않습니다.
-- **플랫폼 백엔드 관리 엔드포인트**(S15P31A406-574): 인증·배포·운영 관리 백엔드는 k8s 프로브에 쓰는 상태 확인(`/actuator/health`, 그룹 `liveness`·`readiness`)만 열고 상태 값(`UP`/`DOWN`)만 답합니다. 목록(`/actuator`)·앱 정보(`info`)·지표는 열지 않습니다. 프로브는 Pod 포트로 직접 부르고, 플랫폼 주소(포털·운영 관리·인증)의 `/actuator`는 HTTPRoute가 정적 게이트웨이의 404 안내로 보냅니다. 관리 포트는 서비스 포트와 나누지 않습니다.
+- **플랫폼 백엔드 관리 엔드포인트**(S15P31A406-574): 인증·배포·운영 관리 백엔드는 k8s 프로브에 쓰는 상태 확인(`/actuator/health`, 그룹 `liveness`·`readiness`)만 열고 상태 값(`UP`/`DOWN`)만 답합니다. 목록(`/actuator`)·앱 정보(`info`)·지표는 열지 않습니다. 프로브는 Pod 포트로 직접 부르고, 플랫폼 주소(포털·운영 관리·인증)의 `/actuator`는 HTTPRoute가 정적 게이트웨이의 404 안내로 보냅니다. 관리 포트는 서비스 포트와 나누지 않습니다. 생존·준비 그룹은 DB·Redis를 보지 않고, DB·Redis까지 보는 전체 상태는 시작 확인만 씁니다. 응답 제한은 3초입니다(S15P31A406-596, [차트 README](../../../infra/helm/platform-apps/README.md#백엔드-상태-확인)).
 - **보는 곳**: 현업자·관리자는 운영 관리 화면(OPS-03·04)으로, 플랫폼 개발자는 SSAFY EC2의 Grafana 대시보드 「EKS 인프라」·「앱 지표」·「로그」(플랫폼 앱 `namespace="gscode"`와 사용자 앱 `app_id`)로 봅니다.
 
 ### 비즈니스 데이터 (GS칼텍스 계정)
@@ -283,7 +283,7 @@ flowchart LR
 
 ## 4. 구성 요소
 
-인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 OIDC 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. OIDC 진행 중 요청(PKCE 검증값·nonce·앱 복귀 state)은 서버에 두지 않고 state별 JWE 쿠키에 담아, 로그인 시작과 콜백이 다른 인증 서버 pod로 가도 이어집니다([ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)). 인증 서버는 HttpSession을 쓰지 않으며, 암호화 키(SSM `auth/login-state-key`)를 넣은 뒤 pod를 여러 개(목표 3개, 노드 분산·PodDisruptionBudget)로 띄웁니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |

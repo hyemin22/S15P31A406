@@ -3,7 +3,10 @@
 # 권한 캐시·세션을 담으므로 인증 서버 외에는 읽거나 쓰지 못하게 합니다(S15P31A406-547, 보안 점검 V4-EDGE-01).
 # - redis.auth.enabled: 비밀번호(requirepass). Secret redis-auth(externalsecrets.yaml)를 Redis와 인증 서버에만 넣습니다.
 # - NetworkPolicy redis: 같은 Namespace의 인증 서버 pod에서 오는 6379만 받습니다. EKS vpc-cni 네트워크 정책 기능이 켜져야 동작합니다.
+# - redis.appendOnly: 챌린지 측정 구성(values-challenge.yaml, S15P31A406-603)에서만 켭니다. 켜면 쓰기를 /data(emptyDir)의 AOF에 1초마다 남겨,
+#   컨테이너만 다시 시작될 때(메모리 초과 종료 등) 세션을 되살립니다. pod가 새로 만들어지면(릴리스, 노드 교체) emptyDir와 함께 사라집니다.
 {{- $auth := eq (toString .Values.redis.auth.enabled) "true" }}
+{{- $persistArgs := ternary `"--save", "", "--appendonly", "yes", "--appendfsync", "everysec"` `"--save", "", "--appendonly", "no"` (eq (toString .Values.redis.appendOnly) "true") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,14 +32,14 @@ spec:
           {{- if $auth }}
           # 비밀번호는 Kubernetes 환경 변수 치환($(REDIS_PASSWORD))으로 넣어 매니페스트에 값이 남지 않습니다.
           # redis-cli(준비 상태 검사)는 REDISCLI_AUTH로 같은 비밀번호를 씁니다.
-          args: ["--requirepass", "$(REDIS_PASSWORD)", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+          args: ["--requirepass", "$(REDIS_PASSWORD)", {{ $persistArgs }}, "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
           env:
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.redis.auth.secretName }}, key: password}}
             - name: REDISCLI_AUTH
               valueFrom: {secretKeyRef: {name: {{ .Values.redis.auth.secretName }}, key: password}}
           {{- else }}
-          args: ["--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+          args: [{{ $persistArgs }}, "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
           {{- end }}
           ports: [{name: redis, containerPort: 6379}]
           readinessProbe:

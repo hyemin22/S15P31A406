@@ -99,6 +99,8 @@ class ThumbnailApiTest(
             status { isOk() }
             content { contentType("image/png") }
             content { bytes(PNG) }
+            // 이미지는 저장소에서 읽는 대로 흘려 보내고 크기를 알려 줍니다(S15P31A406-602).
+            header { longValue(HttpHeaders.CONTENT_LENGTH, PNG.size.toLong()) }
             // 공개 범위가 바뀌면 바로 숨기도록 쓸 때마다 다시 확인합니다(S15P31A406-424). 버전이 같으면 304입니다.
             header { string(HttpHeaders.CACHE_CONTROL, "no-cache, private") }
             header { string(HttpHeaders.ETAG, "\"$version\"") }
