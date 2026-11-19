@@ -3,7 +3,7 @@ monitoring_dir: /opt/gscode/monitoring
 monitoring_prometheus_image: prom/prometheus:v3.15.1
 monitoring_loki_image: grafana/loki:3.7.9
 # Prometheus·Loki 앞에서 기본 인증을 맡는 프록시입니다. Loki는 자체 인증이 없습니다.
-monitoring_proxy_image: nginx:1.30.6-alpine
+monitoring_proxy_image: nginx:1.30.7-alpine
 # 플랫폼 개발자가 Prometheus·Loki를 화면에서 보는 Grafana입니다(S15P31A406-308). 데이터는 Docker 볼륨(grafana-data)에 둡니다.
 monitoring_grafana_image: grafana/grafana:13.2.5
 

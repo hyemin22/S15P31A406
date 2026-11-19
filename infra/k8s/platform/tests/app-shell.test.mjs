@@ -19,7 +19,7 @@ const kubectl = process.env.KUBECTL_BINARY || 'kubectl'
 const helm = process.env.HELM_BINARY || 'helm'
 const docker = process.env.DOCKER_BINARY || 'docker'
 const envoyImage = 'envoyproxy/envoy:distroless-v1.39.1'
-const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
+const nginxImage = 'public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine'
 const host = 'fuel-price-dashboard.dev.gscode.localhost'
 const publicHost = 'fuel-price-dashboard.gscode.localhost'
 const command = (binary, args) =>

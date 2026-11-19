@@ -14,7 +14,7 @@ import test from 'node:test'
 // 만든 컨테이너는 끝나면 지웁니다. 공유 Kubernetes 리소스는 쓰지 않습니다.
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const docker = process.env.DOCKER_BINARY || 'docker'
-const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
+const nginxImage = 'public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine'
 const opsOrigin = 'https://admin.gscode.example'
 const authOrigin = 'https://auth.gscode.example'
 const portalOrigin = 'https://gscode.example'
