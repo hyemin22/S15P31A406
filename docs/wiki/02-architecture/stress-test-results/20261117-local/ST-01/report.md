@@ -2,7 +2,7 @@
 
 - 대상: local (`fuel-price-dashboard.gscode.localhost`)
 - 시작: 2026-11-17T04:35:07Z · 부하 시간 8.2분 · 모델 `ramping-arrival-rate`
-- 생성: 2026-11-17T04:43:31.404Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:29:39.700Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

@@ -2,7 +2,7 @@
 
 - 대상: prod (`regional-oil-price.dev.gscode.co.kr`)
 - 시작: 2026-11-19T03:28:59Z · 부하 시간 7.0분 · 모델 `constant-vus`
-- 생성: 2026-11-19T03:44:36.187Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:31:57.885Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 
