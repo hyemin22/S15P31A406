@@ -268,6 +268,20 @@ flowchart LR
 | 머리말 파일 `immutable` 캐시 | 포털 프론트로 가는 반복 요청 감소 |
 | 인기 정적 앱 공개는 업무 시간 밖에 | 배포 직후 몰림 회피(운영 안내) |
 
+**반영(S15P31A406-595)**: 위 표의 앞 네 줄을 매니페스트에 반영했습니다. 운영 반영은 master 릴리스(Argo CD `gscode-platform`)이고, 효과는 재측정(S15P31A406-605)에서 확인합니다. 적용 확인 명령은 [`infra/k8s/README.md`](../../../infra/k8s/README.md)에 있습니다.
+
+| 항목 | 값 |
+| --- | --- |
+| `/assets/` 서버 캐시 | pod마다 emptyDir(1Gi 한도, Nginx `max_size=512m`), 200만 7일, 키 = 정적 루트(`/<앱>/sha256-<digest>`) + 경로, 처음 받는 파일은 pod마다 한 번만 S3로(`proxy_cache_lock`), 사이드카 실패 때 저장한 파일 사용. 응답 헤더 `X-Cache-Status` |
+| 캐시하지 않는 것 | `index.html`·SPA 경로·`/assets/` 밖의 파일(이름이 버전마다 같음). 브라우저도 매번 확인(`no-cache`) |
+| 서명 사이드카 | CPU 상한 250m → 500m, 메모리 한도 256Mi → 512Mi, `GOMEMLIMIT=400MiB`, 요청 CPU 50m·메모리 64Mi |
+| pod | 2 → 3, 노드별 분산(`ScheduleAnyway`), PodDisruptionBudget `maxUnavailable: 1` |
+| 머리말 파일 | 정적 게이트웨이 8082에서 `/_gscode/shell/assets/`에 `immutable`(1년), 그 밖의 머리말 파일은 `no-cache` |
+
+- **캐시와 인증**: 정적 루트 헤더는 앱 HTTPRoute가 외부 인증(`failOpen: false`)을 통과한 요청에만 덮어써 넣고, NetworkPolicy가 Envoy 프록시 밖의 요청을 막습니다. 캐시 응답을 받는 조건이 S3를 읽는 조건과 같으므로 캐시가 접근 범위를 넓히지 않습니다. S3 요청에는 쿠키·인증 헤더를 넘기지 않아 저장한 응답은 사용자와 상관없습니다.
+- **사이드카 메모리 재산정**: 사이드카(aws-sigv4-proxy 1.13.1)는 S3 응답을 `bytes.Buffer`에 다 받은 뒤 돌려줘, 메모리는 진행 중 요청 수 × 파일 크기 × 여유(버퍼가 커지는 몫과 GC를 합쳐 최대 약 4배, 추정)입니다. ST-03에서는 CPU 상한에 막혀 요청이 쌓였습니다. 캐시 뒤 사이드카로 가는 요청은 `index.html`(재방문은 304, 본문 없음)과 `/assets/` 밖의 파일, pod마다 처음 받는 `/assets/` 파일뿐이라 진행 중 요청이 크게 줄 것으로 봅니다(추정). 한도는 노드 메모리(t4g.medium 4GiB)를 고려해 512Mi로 두고, 한도의 약 80%에서 Go가 먼저 회수하게 합니다.
+- **남은 것**: 머리말 문서(8082의 `location /`)는 앱 화면 이동마다 배포 포털 pod 1개로 갑니다. 7.7의 「머리말 pod 2」는 platform-apps 차트 범위라 이 티켓에 넣지 않았습니다.
+
 ### 7.6 배포 백엔드·운영 관리
 
 - 썸네일에 `loading="lazy"`를 붙여 화면에 보이는 것만 요청합니다.
@@ -357,7 +371,7 @@ flowchart LR
 | 3 | auth 판정 비용 줄이기(+ ADR) | auth 처리량 2~3배 | 중간 |
 | 4 | JWE 쿠키 + auth pod 3·HPA | **목표 3,000** | 중간 |
 | 5 | 템플릿 `DataLake` single-flight | 인기 앱 해결 | 중간 |
-| 6 | 노드 최대 5, RDS medium, Redis AOF(측정 시간에만) | **챌린지 5,000** | Terraform, 사람 승인 |
+| 6 | 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2(측정 시간에만, [켜고 끄는 절차](../03-conventions/challenge-capacity-runbook.md)) | **챌린지 5,000** | Terraform `challenge_mode`·`challenge-mode.sh`, 사람 승인 |
 
 - 최종 평가(11-19) 전에는 1~2번과 기준선 측정까지가 현실적입니다. 3번 이후는 발표 뒤 과제로 둡니다.
 - 결정할 것: `SELECT member` 캐시(S15P31A406-548 결정 변경). 캐시하지 않으면 5,000명은 auth pod와 노드를 더 늘려 해결해야 하고, 그만큼 비용이 늘어납니다.
@@ -566,7 +580,7 @@ flowchart LR
 
 | 장치 | 막는 것 | 상태 |
 | --- | --- | --- |
-| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform, 사람 승인) |
+| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform `challenge_mode`, 사람 승인, [절차](../03-conventions/challenge-capacity-runbook.md)) |
 | 측정 중 노드 수 확인 | 의도하지 않은 노드 증가 | 8.6 중단 조건. 개선 후 측정에서는 계획한 노드 수를 넘으면 중단 |
 | Athena 월 예산 5 USD(넘으면 거부 정책), 앱 하루 5GB(약 500건) | Athena 과다 조회 | 있음. **ST-05는 하루 400건 안으로 설계**(아래) |
 | 테스트 전송량 상한 | 전송·ALB 요금 | 시나리오 합계 약 20GB. 한 번 측정에 50GB를 넘기지 않음 |
@@ -628,12 +642,12 @@ flowchart LR
 | S15P31A406-607 | 트러블슈팅·회고 문서([회고](stress-test-retrospective.md)) |
 | S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정 |
 | S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
-| S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한(7.5) |
+| S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한·pod 3·머리말 파일 캐시(7.5). 매니페스트 반영, 운영은 master 릴리스 뒤 K에서 재측정 |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
 | S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
 | S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7). 구현, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), auth 풀 10 → 5 |
-| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF. 측정 시간에만 켜고 되돌림(7.7, 8.7) |
+| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2. 측정 시간에만 켜고 되돌림(7.7, 8.7). Terraform `challenge_mode`와 `infra/k8s/eks/challenge-mode.sh`로 켜고 끔. 절차·비용·공지·점검은 [챌린지 측정 구성 켜고 끄기](../03-conventions/challenge-capacity-runbook.md). 인증 서버 HPA는 A(599)와 metrics-server 뒤로 미룸. 실제 수행은 L(606) 때 |
 | S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1) |
 | S15P31A406-604 (J) | 측정 절차 개선: 측정 전 점검표, 운영 전 로컬 리허설, ST-04 동시 접속 기준 재설계, 전송량 사전 계산, 운영 관리 DB 전후 조회([회고](stress-test-retrospective.md)) |
 | S15P31A406-605 (K) | 개선 후 재측정 - 목표 3,000명(7.7 합격 기준). 최소 C·F·I 적용 뒤 |
