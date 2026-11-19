@@ -252,6 +252,23 @@ eks-network-policy:
           - infra/k8s/eks/tests/network-policy.test.mjs
           - .gitlab-ci.yml
 
+# 챌린지 5,000명 측정 구성(S15P31A406-603)의 켜고 끄는 장치를 검증합니다. Kustomize Component 렌더링, challenge-mode.sh의 patch(가짜 kubectl),
+# Terraform challenge_mode 변수를 봅니다. 차트 values-challenge.yaml은 service-token-tools가 봅니다. AWS·클러스터에 접근하지 않습니다.
+eks-challenge-mode:
+  extends: .node
+  script:
+    - apk add --no-cache kubectl bash
+    - node --test infra/k8s/eks/tests/challenge-mode.test.mjs
+  rules:
+    - changes:
+        paths:
+          - infra/k8s/eks/**/*
+          - infra/k8s/platform/**/*
+          - infra/terraform/platform/variables.tf
+          - infra/terraform/platform/eks.tf
+          - infra/terraform/platform/rds.tf
+          - .gitlab-ci.yml
+
 # 사용자 앱 Namespace 격리 NetworkPolicy의 앱 DB 대역 조립과 bootstrap 연결을 검증합니다(S15P31A406-562). AWS·클러스터에 접근하지 않습니다.
 eks-app-db-cidrs:
   tags: *light-runner

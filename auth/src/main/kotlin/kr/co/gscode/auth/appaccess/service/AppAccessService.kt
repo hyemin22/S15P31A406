@@ -4,6 +4,7 @@ import kr.co.gscode.auth.accesscache.service.AccessCacheService
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppAccess
 import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
+import kr.co.gscode.auth.appaccess.repository.AppAccessSnapshotRepository
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
@@ -31,6 +32,7 @@ class AppAccessService(
     private val flows: AppLoginFlowRepository,
     private val instrumentation: AppInstrumentationTokens,
     private val apps: AppAccessRepository,
+    private val snapshots: AppAccessSnapshotRepository,
 ) {
     fun deployed(host: String): AppAddress {
         val address = policy.address(host)
@@ -41,14 +43,20 @@ class AppAccessService(
     /**
      * 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사용자는
      * 앱이 없거나 멈췄어도 먼저 로그인으로 가고, 404·403은 로그인한 사용자만 봅니다.
+     * 앱의 모든 요청이 거치므로 필요한 Redis 값(브라우저 세션, 로그인 세션, 회원 세대, 앱 캐시)을 한 번에 읽고
+     * 같은 순서·규칙으로 판정합니다(S15P31A406-598).
      */
     fun authorize(
         host: String,
         token: String?,
     ): AuthorizedAppAccess {
         val address = policy.address(host)
-        val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
-        val (app, _) = authorizeIdentity(address, identity)
+        val snapshot = snapshots.read(token, host, address.domain)
+        val identity = snapshot?.identity ?: throw AppAccessFailure(401)
+        val member =
+            sessions.activeMember(snapshot.session, identity.memberId, snapshot.memberEpoch) ?: throw AppAccessFailure(401)
+        val app = (cache.app(address.domain, snapshot.app) ?: throw AppAccessFailure(404)).also { policy.deployed(address, it) }
+        policy.authorize(address, app, member.id, member.role, member.department)
         return AuthorizedAppAccess(app.appId, environment(address), identity.memberId)
     }
 

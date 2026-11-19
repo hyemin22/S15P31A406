@@ -38,7 +38,10 @@ class AccessCacheTests {
     private val clock = Clock.fixed(Instant.parse("2026-10-21T00:00:00Z"), ZoneOffset.UTC)
     private val json = JsonMapper.builder().addModule(KotlinModule.Builder().build()).build()
     private val properties = AccessCacheProperties()
-    private val cache = AccessCacheService(store, apps, members, properties, transactions, json, clock)
+    private val memberMemory =
+        kr.co.gscode.auth.accesscache.service
+            .MemberMemoryCache(properties)
+    private val cache = AccessCacheService(store, apps, members, memberMemory, properties, transactions, json, clock)
     private val app = AppAccess(101, 7, "OPERATING", "dev", "pub")
 
     private fun appKind(): AccessCacheKind = org.mockito.ArgumentMatchers.eq(AccessCacheKind.APPS) ?: AccessCacheKind.APPS

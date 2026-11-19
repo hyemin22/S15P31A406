@@ -4,15 +4,18 @@
 import { sleep } from 'k6';
 import { env, kindThresholds, numberEnv, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 import { firstVisit, poll, revisit, REVISIT_KINDS } from '../lib/visit.js';
+import { DEFAULTS } from '../lib/defaults.js';
 
-const USERS = numberEnv('USERS', 300);
-const DURATION = numberEnv('DURATION_SEC', 1800);
-const RAMP = numberEnv('RAMP_SEC', 30);
-const POLLS = numberEnv('POLLS', 6);
-const THINK = numberEnv('THINK_SEC', 10);
+const D = DEFAULTS.st08;
+
+const USERS = numberEnv('USERS', D.USERS);
+const DURATION = numberEnv('DURATION_SEC', D.DURATION_SEC);
+const RAMP = numberEnv('RAMP_SEC', D.RAMP_SEC);
+const POLLS = numberEnv('POLLS', D.POLLS);
+const THINK = numberEnv('THINK_SEC', D.THINK_SEC);
 const SCENARIO = env('SCENARIO_ID', 'ST-08');
 // 10분마다 구간을 나눠 처음과 끝의 응답 시간을 비교합니다.
-const SLICE = numberEnv('SLICE_SEC', 600);
+const SLICE = numberEnv('SLICE_SEC', D.SLICE_SEC);
 const windows = [{ label: 'ramp', from: 0, to: RAMP, target: USERS }];
 for (let t = 0; t < DURATION; t += SLICE) {
   windows.push({ label: `${String(windows.length).padStart(2, '0')}-${Math.round(t / 60)}m`, from: RAMP + t, to: RAMP + Math.min(t + SLICE, DURATION), target: USERS });

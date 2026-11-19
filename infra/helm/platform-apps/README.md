@@ -91,6 +91,25 @@ deploymentOpsInternal:
 
 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` JWT를 발급해 `<global.ssmPrefix>/service-tokens/deployment-ops-internal`에 등록한 뒤(`publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`) 켭니다. 켜면 ExternalSecret이 그 경로로 `secretName`의 `token` 키를 만들고, ops와 배포 플랫폼에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다. 배포 플랫폼은 클러스터 안 주소(`OPS_BASE_URL=http://ops-backend:8080`)로 부르므로 HTTPRoute를 더하지 않습니다. 운영 관리 주소의 `/internal`은 지표 수집 대상 목록만 ops-backend로 가고 그 밖의 경로는 운영 관리 화면으로 가서, 이 내부 API는 바깥에서 닿지 않습니다.
 
+## 인증 서버 여러 pod
+
+Entra 로그인 진행 정보(PKCE 검증값·nonce)는 HttpSession이 아니라 암호화한 쿠키(JWE)에 있어, 로그인 시작과 콜백이 다른 pod로 가도 로그인이 이어집니다([ADR 0060](../../../docs/wiki/02-architecture/adr/0060-oidc-login-state-jwe-cookie.md), S15P31A406-599). 단, 모든 pod가 같은 암호화 키를 써야 합니다.
+
+```yaml
+secrets:
+  auth:
+    loginStateKey: true          # AUTH_LOGIN_STATE_KEY ← <global.ssmPrefix>/auth/login-state-key
+    loginStatePreviousKey: false # 키를 바꿀 때만 이전 키(auth/login-state-previous-key)를 10분 이상 둠
+replicas:
+  auth: 3
+```
+
+- 기본값은 키를 읽지 않고(`loginStateKey: false`) `replicas.auth: 1`입니다. 키가 없으면 인증 서버가 pod마다 임시 키를 만들어, pod 1개에서는 지금처럼 동작합니다.
+- `loginStateKey`가 꺼진 채 `replicas.auth`를 1보다 크게 두면 렌더링을 멈춥니다. 시작과 콜백이 다른 pod로 가면 로그인이 실패하기 때문입니다.
+- `replicas.auth`가 2 이상이면 노드마다 나눠 두고(`topologySpreadConstraints`, `kubernetes.io/hostname`, `DoNotSchedule`) PodDisruptionBudget(`minAvailable` = pod 수 - 1, 3개면 2)을 만듭니다. pod 1개일 때 PDB를 두면 노드를 비우지 못하므로 만들지 않습니다.
+- auth CPU 요청은 `resources.auth`(700m)입니다. 다른 백엔드는 `resources.backend`(100m) 그대로입니다. 노드가 모자라면 Cluster Autoscaler가 platform 노드를 늘립니다(목표 구성에서 +1대 예상, 월 약 28.6 USD).
+- 켜는 순서는 **SSM 등록 → `loginStateKey`와 `replicas.auth`를 함께 켜기 → 릴리스**입니다. 명령은 [운영 인프라 매뉴얼 10-16](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-16-인증-서버-여러-pod-켜기-s15p31a406-599)에 있습니다.
+
 ## 인증 서버 Redis 보호
 
 인증 서버 Redis에는 로그인 세션과 앱·회원 권한 캐시가 있어, 다른 pod가 읽거나 바꾸면 권한을 올릴 수 있습니다(S15P31A406-547, 보안 점검 V4-EDGE-01). 차트는 두 겹으로 막습니다.
@@ -107,6 +126,14 @@ redis:
 
 - SSM 값 없이 켜면 ExternalSecret이 실패해 Redis와 인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다. 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 - 켜거나 비밀번호를 바꾸면 Redis가 다시 떠서 로그인 세션·MCP 등록이 모두 사라집니다(전체 재로그인). 비밀번호를 바꿀 때는 SSM 값을 바꾸고 `secretName` 버전을 올려 Redis와 인증 서버가 함께 새 Secret으로 다시 뜨게 합니다.
+
+## 챌린지 측정 구성
+
+`values-challenge.yaml`은 챌린지 5,000명 측정 때만 기본 값 위에 더하는 파일입니다(S15P31A406-603). 운영 관리 백엔드 pod 2, Redis AOF(`redis.appendOnly`, `/data` emptyDir에 1초마다 기록)와 Redis 메모리 한도 384Mi만 바꿉니다. `infra/k8s/eks/challenge-mode.sh`가 Argo CD Application `gscode-platform-apps`의 valueFiles 끝에 더하거나 빼고, 켜고 끌 때 Redis가 다시 떠서 전원 로그아웃됩니다. 순서·비용은 [챌린지 측정 구성 켜고 끄기](../../../docs/wiki/03-conventions/challenge-capacity-runbook.md)에 있습니다.
+
+```sh
+helm template v infra/helm/platform-apps -f infra/helm/platform-apps/values-challenge.yaml ...   # 바뀌는 값 보기
+```
 
 ## 거버넌스 RAG
 

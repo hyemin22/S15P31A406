@@ -24,21 +24,11 @@ class RedisAccessCacheStore(
 ) {
     private val readScript =
         DefaultRedisScript(
-            """
-            local generation = redis.call('GET', KEYS[1]) or '0'
-            local fields = redis.call('HMGET', KEYS[2], 'generation', 'value')
-            if ARGV[3] == '1' and fields[1] == generation and fields[2] and fields[2] ~= '__missing__' then
-                -- 여러 인증 서버의 동시 요청도 같은 항목은 30초에 한 번만 기록합니다.
-                local lastUsed = redis.call('ZSCORE', KEYS[3], ARGV[1])
-                if not lastUsed or tonumber(ARGV[2]) - tonumber(lastUsed) >= 30000 then
-                    redis.call('ZADD', KEYS[3], ARGV[2], ARGV[1])
-                    redis.call('EXPIRE', KEYS[3], 300)
-                    redis.call('ZREMRANGEBYRANK', KEYS[3], 0, -513)
-                end
-            end
-            if fields[1] == generation and fields[2] then return {generation, fields[2]} end
-            return {generation, ''}
-            """.trimIndent(),
+            readLua("KEYS[1]", "KEYS[2]", "KEYS[3]", "ARGV[1]", "ARGV[2]", "ARGV[3] == '1'") + "\n" +
+                """
+                if fields[1] == generation and fields[2] then return {generation, fields[2]} end
+                return {generation, ''}
+                """.trimIndent(),
             List::class.java,
         )
 
@@ -134,9 +124,9 @@ class RedisAccessCacheStore(
         return redis.opsForZSet().reverseRange(hotKey(kind), 0, 511).orEmpty()
     }
 
-    private fun generationKey(kind: AccessCacheKind) = "auth:{access-cache}:" + kind.value + ":generation"
+    internal fun generationKey(kind: AccessCacheKind) = "auth:{access-cache}:" + kind.value + ":generation"
 
-    private fun dataKey(
+    internal fun dataKey(
         kind: AccessCacheKind,
         key: String,
     ) = "auth:{access-cache}:" + kind.value + ":data:" + dataVersion(kind) + key
@@ -156,5 +146,33 @@ class RedisAccessCacheStore(
         key: String,
     ) = "auth:{access-cache}:" + kind.value + ":lock:" + key
 
-    private fun hotKey(kind: AccessCacheKind) = "auth:{access-cache}:" + kind.value + ":hot"
+    internal fun hotKey(kind: AccessCacheKind) = "auth:{access-cache}:" + kind.value + ":hot"
+
+    internal companion object {
+        /**
+         * 캐시 값 하나를 읽는 Lua 조각입니다. `generation`과 `fields`(값의 세대, 값)를 남깁니다.
+         * 판정 경로의 묶음 읽기([kr.co.gscode.auth.appaccess.repository.AppAccessSnapshotRepository])도 같은 조각을 써서
+         * 세대 비교와 사용 기록 규칙이 한곳에만 있게 합니다(S15P31A406-598).
+         */
+        fun readLua(
+            generationKey: String,
+            dataKey: String,
+            hotKey: String,
+            member: String,
+            now: String,
+            track: String,
+        ) = """
+            local generation = redis.call('GET', $generationKey) or '0'
+            local fields = redis.call('HMGET', $dataKey, 'generation', 'value')
+            if ($track) and fields[1] == generation and fields[2] and fields[2] ~= '__missing__' then
+                -- 여러 인증 서버의 동시 요청도 같은 항목은 30초에 한 번만 기록합니다.
+                local lastUsed = redis.call('ZSCORE', $hotKey, $member)
+                if not lastUsed or tonumber($now) - tonumber(lastUsed) >= 30000 then
+                    redis.call('ZADD', $hotKey, $now, $member)
+                    redis.call('EXPIRE', $hotKey, 300)
+                    redis.call('ZREMRANGEBYRANK', $hotKey, 0, -513)
+                end
+            end
+            """.trimIndent()
+    }
 }

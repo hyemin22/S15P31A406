@@ -1,6 +1,7 @@
 package kr.co.gscode.auth.session.service
 
 import kr.co.gscode.auth.accesscache.service.AccessCacheService
+import kr.co.gscode.auth.accesscache.service.MemberMemoryCache
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.session.config.AuthProperties
@@ -53,6 +54,7 @@ class SessionService(
     private val refreshTokens: RefreshTokenService,
     private val properties: AuthProperties,
     private val clock: Clock,
+    private val memberMemory: MemberMemoryCache,
 ) {
     @Transactional(timeout = 10)
     fun login(
@@ -181,17 +183,34 @@ class SessionService(
     ): Boolean = activeMember(sessionId, memberId) != null
 
     /**
-     * 로그인 세션이 살아 있는 회원을 DB의 현재 역할·활성 여부·부서로 돌려줍니다.
+     * 로그인 세션이 살아 있는 회원을 DB의 역할·활성 여부·부서로 돌려줍니다.
      * 플랫폼 JWT 발급과 앱 접근 판정이 이 값을 쓰므로 Redis 권한 캐시를 거치지 않습니다(S15P31A406-548).
+     * DB 값은 pod 메모리에 짧게(기본 1초) 둡니다. 변경 알림·역할 변경이 바로 지우고, 알림이 없어도 그 시간이 지나면 다시 읽습니다(ADR 0059).
      */
     fun activeMember(
         sessionId: UUID,
         memberId: Long,
     ): kr.co.gscode.auth.session.repository.Member? {
         val session = sessions.session(sessionId) ?: return null
+        return activeMember(session, memberId) { sessions.isCurrent(session) }
+    }
+
+    /** 앱 요청 판정이 로그인 세션과 회원 세대를 다른 Redis 값과 한 번에 읽은 뒤 같은 규칙으로 확인합니다(S15P31A406-598). */
+    fun activeMember(
+        session: LoginSession?,
+        memberId: Long,
+        memberEpoch: String?,
+    ): kr.co.gscode.auth.session.repository.Member? =
+        session?.let { activeMember(it, memberId) { RedisSessionRepository.isCurrent(it, memberEpoch) } }
+
+    private fun activeMember(
+        session: LoginSession,
+        memberId: Long,
+        isCurrent: () -> Boolean,
+    ): kr.co.gscode.auth.session.repository.Member? {
         if (session.memberId != memberId || !session.expiresAt.isAfter(clock.instant())) return null
-        if (!sessions.isCurrent(session)) return null
-        return repository.member(memberId)?.takeIf { it.id == memberId && it.active }
+        if (!isCurrent()) return null
+        return memberMemory.get(memberId, repository::member)?.takeIf { it.id == memberId && it.active }
     }
 
     /** 역할 변경 같은 쓰기 작업은 캐시를 사용하지 않고 현재 DB 권한을 확인합니다. */
