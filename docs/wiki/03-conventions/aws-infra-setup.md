@@ -235,6 +235,44 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 
 여러 번 실행해도 결과가 같습니다. 차트 버전·값을 바꾸면 다시 실행합니다.
 
+### Envoy Gateway 값 바꾸기
+
+[`envoy-gateway-values.yaml`](../../../infra/k8s/eks/envoy-gateway-values.yaml)은 Argo CD가 아니라 `bootstrap.sh`만 읽으므로, 값을 바꾸면 사람이 Helm으로 올립니다. `bootstrap.sh --yes` 전체를 다시 돌리지 않고 컨트롤러만 올리는 순서입니다.
+
+> 운영 상태(2026-11-20, S15P31A406-612): 리더 선출 시간(`config.envoyGateway.provider.kubernetes.leaderElection`: `leaseDuration` 90s, `renewDeadline` 60s, `retryPeriod` 5s)을 develop에 반영했고 **운영에는 아직 올리지 않았습니다**(지금 Helm 리비전 16, 기본값 15s/10s/2s).
+>
+> 이유: 2026-11-20 스트레스 테스트 ST-04 끝 무렵 컨트롤러가 있던 platform 노드가 약 50초 동안 Kubernetes API와 제대로 통신하지 못해(kubelet NotReady 10초, 같은 노드의 Load Balancer Controller도 리더를 잃음) 컨트롤러가 리더 갱신 제한 10초를 넘겼습니다. 리더를 잃으면 provider가 멈춰 `/healthz`가 닫히고, 생존 확인 3회 실패로 재시작됩니다. 트래픽을 나르는 Envoy 프록시는 영향이 없었습니다. 컨트롤러 CPU(약 1m)·노드 CPU(분 평균 최대 39%, 크레딧 충분)는 원인이 아니어서 CPU 요청과 생존 확인 값은 그대로 둡니다. 자세한 근거는 [스트레스 테스트 계획 9.4](../02-architecture/stress-test-plan.md#94-개선-후-재측정-2026-11-20-s15p31a406-605)에 있습니다.
+
+언제: 배포 요청이 없는 시간에 합니다. 컨트롤러가 다시 뜬 뒤 리더가 되기까지 최대 약 90초 걸리고, 그동안 경로 번역·xDS는 돌지만 Gateway·Route 상태 기록과 Envoy 프록시 Deployment 관리는 기다립니다. 이미 떠 있는 Envoy 프록시는 받은 설정으로 계속 트래픽을 나릅니다.
+
+자리: 요청은 그대로(50m/128Mi)라 platform 노드 여유는 바뀌지 않습니다. 롤아웃 동안 새 pod가 먼저 하나 더 뜨므로 50m/128Mi가 들어갈 platform 노드가 하나 있어야 합니다. 2026-11-20 요청 기준 여유(할당 가능 1,930m·약 3,288Mi): `ip-10-0-26-67` 380m·66Mi, `ip-10-0-25-193` 705m·약 1,736Mi, `ip-10-0-18-4` 1,030m·약 2,712Mi(최대 3대 모두 떠 있음)라 뒤의 두 노드에 들어갑니다. 노드가 2대로 줄어 있으면 `kubectl describe node`의 `Allocated resources`로 먼저 봅니다.
+
+```sh
+CTX=gscode-eks; NS=envoy-gateway-system
+# 1. 지금 상태 백업(되돌릴 때 씀)
+helm --kube-context $CTX -n $NS history eg --max 3
+helm --kube-context $CTX -n $NS get values eg -o yaml > /secure/gscode/eg-values-before.yaml
+# 2. 미리보기: ConfigMap envoy-gateway-config의 provider.kubernetes에 leaderElection만 더해지는지 봅니다
+helm template eg oci://docker.io/envoyproxy/gateway-helm --version 1.9.2 -n $NS \
+  -f infra/k8s/eks/envoy-gateway-values.yaml | sed -n '/name: envoy-gateway-config/,/^---/p'
+# 3. 적용(팀원 확인 뒤). 차트는 ConfigMap이 바뀌어도 pod를 다시 띄우지 않으므로 재시작까지 합니다
+helm --kube-context $CTX upgrade eg oci://docker.io/envoyproxy/gateway-helm --version 1.9.2 -n $NS \
+  -f infra/k8s/eks/envoy-gateway-values.yaml --wait --timeout 5m
+kubectl --context $CTX -n $NS rollout restart deploy/envoy-gateway
+kubectl --context $CTX -n $NS rollout status deploy/envoy-gateway --timeout 5m
+```
+
+확인:
+
+| 확인 | 기대 |
+| --- | --- |
+| `kubectl -n envoy-gateway-system get lease 5b9825d2.gateway.envoyproxy.io -o jsonpath='{.spec.leaseDurationSeconds} {.spec.holderIdentity}'` | 2분 안에 `90`과 새 pod 이름 |
+| `kubectl -n envoy-gateway-system logs deploy/envoy-gateway \| grep -i 'acquired lease'` | `successfully acquired lease` |
+| `kubectl -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
+| `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 |
+
+되돌리기: `helm --kube-context $CTX -n $NS rollback eg <1단계의 이전 리비전>` 뒤 3단계의 `rollout restart`와 `rollout status`를 다시 합니다. 저장소 값도 함께 되돌립니다.
+
 ## 8. 앱 주소 DNS
 
 7단계가 출력한 ALB 주소를 `terraform.tfvars`에 넣고 다시 plan·apply합니다.

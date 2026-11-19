@@ -235,12 +235,12 @@ eks-inbound-cidrs:
     - changes:
         paths: [infra/k8s/eks/inbound-cidrs.sh, infra/k8s/eks/tests/inbound-cidrs_test.sh, .gitlab-ci.yml]
 
-# 운영 EKS의 NetworkPolicy 적용 설정(VPC CNI enableNetworkPolicy, Argo CD·정적 게이트웨이 정책)을 파일 값으로 검증합니다(S15P31A406-552).
+# 운영 EKS의 NetworkPolicy 적용 설정(VPC CNI enableNetworkPolicy, Argo CD·정적 게이트웨이 정책)과 Envoy Gateway 컨트롤러 값(리더 선출 시간, S15P31A406-612)을 파일 값으로 검증합니다(S15P31A406-552).
 # Terraform init·plan, AWS·클러스터 접근 없이 저장소 파일만 읽습니다.
 eks-network-policy:
   extends: .node
   script:
-    - node --test infra/k8s/eks/tests/network-policy.test.mjs
+    - node --test infra/k8s/eks/tests/network-policy.test.mjs infra/k8s/eks/tests/envoy-gateway-values.test.mjs
   rules:
     - changes:
         paths:
@@ -250,6 +250,7 @@ eks-network-policy:
           - infra/k8s/eks/envoy-gateway-values.yaml
           - infra/k8s/platform/static-gateway/static-gateway.yaml
           - infra/k8s/eks/tests/network-policy.test.mjs
+          - infra/k8s/eks/tests/envoy-gateway-values.test.mjs
           - .gitlab-ci.yml
 
 # 챌린지 5,000명 측정 구성(S15P31A406-603)의 켜고 끄는 장치를 검증합니다. Kustomize Component 렌더링, challenge-mode.sh의 patch(가짜 kubectl),
