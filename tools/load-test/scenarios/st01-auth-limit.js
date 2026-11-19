@@ -5,11 +5,14 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import { appCookieHeader, appUrl, env, guard, listEnv, numberEnv, plan, required, stageAt, stageThresholds, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
+import { DEFAULTS } from '../lib/defaults.js';
 
-const RATES = listEnv('RATES', [50, 100, 200, 300, 400, 600, 800]);
-const HOLD = numberEnv('HOLD_SEC', 180);
-const RAMP = numberEnv('RAMP_SEC', 10);
-const HOLD_LAST = numberEnv('HOLD_LAST_SEC', 0);
+const D = DEFAULTS.st01;
+
+const RATES = listEnv('RATES', D.RATES);
+const HOLD = numberEnv('HOLD_SEC', D.HOLD_SEC);
+const RAMP = numberEnv('RAMP_SEC', D.RAMP_SEC);
+const HOLD_LAST = numberEnv('HOLD_LAST_SEC', D.HOLD_LAST_SEC);
 const p = plan(RATES, HOLD, RAMP, 'rps');
 if (HOLD_LAST > 0) {
   const last = RATES[RATES.length - 1];
@@ -27,8 +30,8 @@ export const options = {
       executor: 'ramping-arrival-rate',
       startRate: RATES[0],
       timeUnit: '1s',
-      preAllocatedVUs: numberEnv('PRE_VUS', 200),
-      maxVUs: numberEnv('MAX_VUS', 2000),
+      preAllocatedVUs: numberEnv('PRE_VUS', D.PRE_VUS),
+      maxVUs: numberEnv('MAX_VUS', D.MAX_VUS),
       stages: p.stages,
     },
   },

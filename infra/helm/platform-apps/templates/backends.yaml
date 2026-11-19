@@ -18,6 +18,8 @@
       "SPRING_PROFILES_ACTIVE" "prod"
       "AUTH_DB_URL" (include "platform-apps.jdbcUrl" .)
       "AUTH_DB_USERNAME" $g.db.username
+      "AUTH_DB_POOL_SIZE" (toString .Values.authDecision.dbPoolSize)
+      "AUTH_MEMBER_CACHE_TTL" (toString .Values.authDecision.memberCacheTtl)
       "AUTH_JWT_PRIVATE_KEY_LOCATION" "file:/etc/gscode/jwt-private/jwt-private.pem"
       "AUTH_ALLOWED_ORIGINS" $authOrigins
       "AUTH_SUCCESS_URL" (printf "%s/auth/callback" $portal)

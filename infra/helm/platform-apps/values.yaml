@@ -223,6 +223,16 @@ rag:
     requests: {cpu: 100m, memory: 1200Mi}
     limits: {memory: 1600Mi}
 
+# 인증 서버 앱 요청 판정 비용 설정(S15P31A406-598, ADR 0059).
+authDecision:
+  # 회원(역할·활성 여부·부서)을 pod 메모리에 두는 시간(AUTH_MEMBER_CACHE_TTL, 최대 2s). 권한 회수가 길어야 이만큼 늦습니다.
+  # 0s로 두면 캐시를 끄고 판정마다 DB를 읽습니다(S15P31A406-548 동작). 되돌릴 때 이 값만 바꿔 릴리스합니다.
+  memberCacheTtl: 1s
+  # DB 연결 풀 크기(Hikari maximum-pool-size, AUTH_DB_POOL_SIZE). pod마다 이만큼 공용 RDS 연결을 씁니다.
+  # 회원 메모리 캐시로 SELECT member가 줄어 기본 10에서 5로 줄였습니다. 하나는 변경 알림(LISTEN) 전용입니다.
+  # memberCacheTtl을 0s로 되돌리면 이 값도 10으로 함께 올립니다.
+  dbPoolSize: 5
+
 # 앱별 pod 수.
 replicas:
   auth: 1
@@ -245,6 +255,10 @@ resources:
 
 redis:
   image: redis:7.4-alpine
+  # AOF(쓰기 기록 파일)를 /data(emptyDir)에 남길지. 평상시는 끄고 챌린지 측정 구성(values-challenge.yaml)에서만 켭니다(S15P31A406-603).
+  # 컨테이너만 다시 시작될 때(메모리 초과 종료 등) 세션을 되살리지만, pod가 새로 만들어지면 함께 사라집니다.
+  # 값을 바꾸면 Redis pod가 다시 떠서 로그인 세션이 모두 사라지므로(전체 재로그인), RDS 등급 변경 중단 시간에 함께 바꿉니다.
+  appendOnly: false
   # Redis 비밀번호(requirepass, S15P31A406-547). 켜면 ExternalSecret이 SSM <global.ssmPrefix>/auth/redis-password를 읽어
   # Secret(secretName, 키 password)을 만들고 Redis와 인증 서버(AUTH_REDIS_PASSWORD)에만 넣습니다.
   # 값을 등록하기 전에 켜면 ExternalSecret이 실패해 Redis·인증 서버가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 하고,

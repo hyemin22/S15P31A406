@@ -815,11 +815,17 @@ class AppAccessIntegrationTests {
 
     @Autowired lateinit var transactionManager: org.springframework.transaction.PlatformTransactionManager
 
-    /** 앱 정보는 Redis 캐시를 쓰고, 권한을 만드는 회원 역할은 요청마다 DB에서 읽습니다(S15P31A406-548). */
+    @Autowired lateinit var memberMemory: kr.co.gscode.auth.accesscache.service.MemberMemoryCache
+
+    /**
+     * 앱 정보는 Redis 캐시를 쓰고, 권한을 만드는 회원 역할은 DB에서 읽어 pod 메모리에만 짧게(1초) 둡니다
+     * (S15P31A406-548, ADR 0059). 회원 무효화는 다음 요청이 바로 DB를 다시 읽게 합니다.
+     */
     @Test
-    fun repeatedAuthorizedRequestsUseRedisForAppAndDatabaseForMemberRole() {
+    fun repeatedAuthorizedRequestsUseRedisForAppAndShortMemoryCacheForMemberRole() {
         val cookie = appCookie(owner)
         val ownerId = requireNotNull(jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'owner'", Long::class.java))
+        cache.invalidateMembers()
         org.mockito.Mockito.clearInvocations(appQueries, memberQueries)
         repeat(5) {
             mvc
@@ -829,8 +835,23 @@ class AppAccessIntegrationTests {
                 }.andExpect { status { isOk() } }
         }
         org.mockito.Mockito.verifyNoInteractions(appQueries)
+        // 다섯 요청이 1초 TTL 경계에 걸쳐도 두 번을 넘지 않습니다(예전에는 요청마다 다섯 번).
+        val memberReads = {
+            org.mockito.Mockito
+                .mockingDetails(memberQueries)
+                .invocations
+                .count { it.method.name == "member" }
+        }
+        assertTrue(memberReads() in 1..2, "member 조회 " + memberReads() + "회")
+        org.mockito.Mockito.clearInvocations(memberQueries)
+        cache.invalidateMembers()
+        mvc
+            .get("/internal/v1/app-access/check/assets/main.js") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isOk() } }
         org.mockito.Mockito
-            .verify(memberQueries, org.mockito.Mockito.times(5))
+            .verify(memberQueries, org.mockito.Mockito.times(1))
             .member(ownerId)
         cache.invalidateApps()
         mvc
@@ -841,6 +862,93 @@ class AppAccessIntegrationTests {
         org.mockito.Mockito
             .verify(appQueries, org.mockito.Mockito.times(1))
             .find("sales")
+    }
+
+    /**
+     * 앱 요청 판정은 Redis를 한 번만 오갑니다(S15P31A406-598). 예전에는 브라우저 세션 GET, 로그인 세션 HGETALL,
+     * 회원 세대 GET, 앱 캐시 EVALSHA로 네 번이었습니다. Lettuce가 서버로 보내는 명령을 세어 확인합니다.
+     */
+    @Test
+    fun appRequestDecisionReadsRedisInOneRoundTrip() {
+        val cookie = appCookie(owner)
+        val factory = requireNotNull(redis.connectionFactory) as org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
+        val client = requireNotNull(factory.nativeClient)
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val listener =
+            object : io.lettuce.core.event.command.CommandListener {
+                override fun commandStarted(event: io.lettuce.core.event.command.CommandStartedEvent) {
+                    sent += event.command.type.toString()
+                }
+            }
+        client.addListener(listener)
+        // 명령 기록기는 새 연결에만 붙으므로 공유 연결을 새로 엽니다.
+        factory.resetConnection()
+        try {
+            fun check(status: Int) =
+                mvc
+                    .get("/internal/v1/app-access/check/assets/main.js") {
+                        header("Host", host)
+                        cookie(cookie)
+                    }.andExpect { status { isEqualTo(status) } }
+            // 첫 요청은 스크립트를 서버에 올리느라(EVALSHA 실패 → EVAL) 한 번 더 오갈 수 있습니다.
+            check(200)
+            val reads = setOf("GET", "HGETALL", "HMGET", "EVALSHA", "EVAL")
+            sent.clear()
+            check(200)
+            assertEquals(listOf("EVALSHA"), sent.filter { it in reads })
+            // 거절되는 요청(로그인 세션 회수)도 판정에 필요한 값은 한 번에 읽습니다.
+            val ownerId = jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'owner'", Long::class.java)
+            sessions.revokeMember(requireNotNull(ownerId))
+            sent.clear()
+            check(401)
+            assertEquals(listOf("EVALSHA"), sent.filter { it in reads })
+        } finally {
+            client.removeListener(listener)
+            factory.resetConnection()
+        }
+    }
+
+    /**
+     * 별도 SQL로 회원을 바꾸고 `gscode_access_changed`의 members 알림을 보내면, 알림을 받은 즉시 메모리의 회원 값을 지워
+     * 다음 판정이 새 값을 씁니다(ADR 0059). 캐시 TTL이 지나서가 아니라 알림으로 지웠음을 메모리가 비었는지로 확인합니다.
+     */
+    @Test
+    fun membersNotificationDropsCachedMemberSoTheNextDecisionUsesTheNewValue() {
+        val cookie = appCookie(owner)
+        val listener =
+            kr.co.gscode.auth.accesscache.service.AccessCacheMaintenance(
+                cache,
+                dataSource,
+                kr.co.gscode.auth.accesscache.config
+                    .AccessCacheProperties(),
+            )
+        try {
+            listener.receiveChanges()
+            mvc
+                .get("/internal/v1/app-access/check/assets/main.js") {
+                    header("Host", host)
+                    cookie(cookie)
+                }.andExpect { status { isOk() } }
+            assertTrue(memberMemory.size > 0)
+            org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult {
+                jdbc.update("UPDATE member SET status = 'INACTIVE' WHERE sso_subject = 'owner'")
+                jdbc.query("SELECT pg_notify('gscode_access_changed', 'members')") { _, _ -> Unit }
+            }
+            val deadline = System.nanoTime() + 2_000_000_000
+            do {
+                listener.receiveChanges()
+                if (memberMemory.size == 0) break
+                Thread.sleep(10)
+            } while (System.nanoTime() < deadline)
+            assertEquals(0, memberMemory.size)
+            mvc
+                .get("/internal/v1/app-access/check/assets/main.js") {
+                    header("Host", host)
+                    cookie(cookie)
+                }.andExpect { status { isUnauthorized() } }
+        } finally {
+            listener.close()
+        }
     }
 
     @Test

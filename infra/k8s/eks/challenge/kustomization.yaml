@@ -1,0 +1,17 @@
+# 챌린지 5,000명 측정 구성(S15P31A406-603, 스트레스 테스트 계획 7.7·8.7). 측정하는 시간에만 켜고 끝나면 끕니다.
+# 운영 EKS 오버레이(infra/k8s/eks)에 붙이는 Kustomize Component입니다. kustomization.yaml의 resources에는 넣지 않고,
+# infra/k8s/eks/challenge-mode.sh가 Argo CD Application gscode-platform의 spec.source.kustomize.components에 더하거나 뺍니다.
+# 순서·공지·점검은 docs/wiki/03-conventions/challenge-capacity-runbook.md에 있습니다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  # Envoy 프록시를 2개에서 3개로 늘립니다(계획 7.7 「챌린지 5,000」 열). 요청량은 envoyproxy.yaml 그대로입니다.
+  - target:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: gscode
+    patch: |-
+      - op: replace
+        path: /spec/provider/kubernetes/envoyDeployment/replicas
+        value: 3

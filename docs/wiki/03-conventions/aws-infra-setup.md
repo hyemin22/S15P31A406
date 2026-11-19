@@ -995,6 +995,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
     --scaling-config minSize=1,maxSize=3,desiredSize=1
   ```
 
+- 챌린지 5,000명 측정 때만 platform 노드 최대 5와 RDS db.t4g.medium을 켜는 값은 `challenge_mode`(기본 `false`)입니다. 클러스터 쪽과 함께 켜고 되돌리는 순서는 [챌린지 측정 구성 켜고 끄기](challenge-capacity-runbook.md)를 따릅니다.
 - 노드 한 대는 pod를 110개까지 받습니다(VPC CNI prefix delegation과 시작 템플릿의 `maxPods`, ADR 0022). `kubectl get nodes -o custom-columns=NAME:.metadata.name,PODS:.status.allocatable.pods`로 확인합니다. 17이 나오면 prefix delegation을 켜기 전 시작 템플릿으로 뜬 노드입니다.
 - 시작 템플릿을 바꾸는 apply(노드 설정 변경)는 노드 그룹의 노드를 차례로 교체합니다. 그동안 노드 수를 두고 엇갈리지 않게 Cluster Autoscaler를 잠시 멈춥니다.
 

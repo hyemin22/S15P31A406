@@ -3,12 +3,15 @@
 import { sleep } from 'k6';
 import { env, kindThresholds, numberEnv, SUMMARY_TREND_STATS, summaryWriter, tlsOptions } from '../lib/common.js';
 import { unreadNotifications } from '../lib/portal.js';
+import { DEFAULTS, PORTAL_TOKEN_MAX_SEC } from '../lib/defaults.js';
 
-const USERS = numberEnv('USERS', 3000);
-const DURATION = numberEnv('DURATION_SEC', 210);
-const RAMP = numberEnv('RAMP_SEC', 30);
-const PERIOD = numberEnv('PERIOD_SEC', 30);
-if (RAMP + DURATION > 240) throw new Error('포털 토큰이 5분이면 만료되므로 RAMP_SEC + DURATION_SEC는 240 이하로 둡니다.');
+const D = DEFAULTS.st07;
+
+const USERS = numberEnv('USERS', D.USERS);
+const DURATION = numberEnv('DURATION_SEC', D.DURATION_SEC);
+const RAMP = numberEnv('RAMP_SEC', D.RAMP_SEC);
+const PERIOD = numberEnv('PERIOD_SEC', D.PERIOD_SEC);
+if (RAMP + DURATION > PORTAL_TOKEN_MAX_SEC) throw new Error('포털 토큰이 5분이면 만료되므로 RAMP_SEC + DURATION_SEC는 240 이하로 둡니다.');
 const SCENARIO = env('SCENARIO_ID', 'ST-07');
 const label = `01-${USERS}tabs`;
 

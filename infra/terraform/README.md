@@ -31,9 +31,9 @@ infra/terraform/
 | --- | --- | --- |
 | VPC | 2개 AZ, public / private / database 서브넷 | NAT Gateway 1개 (비용 절감) |
 | EKS | 클러스터 1개 | API 엔드포인트 public, 허용 CIDR로 제한 |
-| Node Group `platform` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=platform` |
+| Node Group `platform` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=platform`. 챌린지 측정 때만 `challenge_mode = true`로 최대 5([절차](../../docs/wiki/03-conventions/challenge-capacity-runbook.md)) |
 | Node Group `service` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=service` |
-| RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일, 저장공간 자동 확장 없음. IAM 인증 켬, 파라미터 그룹 `gscode-postgres16`(pgaudit, 느린 쿼리 1초), `postgresql` 로그를 CloudWatch Logs로 30일 |
+| RDS | PostgreSQL 16, db.t4g.small(챌린지 측정 때만 `challenge_mode`로 db.t4g.medium), gp3 30GB | Single-AZ, 백업 7일, 저장공간 자동 확장 없음. IAM 인증 켬, 파라미터 그룹 `gscode-postgres16`(pgaudit, 느린 쿼리 1초), `postgresql` 로그를 CloudWatch Logs로 30일 |
 | 앱 전용 DB 권한 | IAM 역할 `gscode-app-db-connect`(`app-db.tf`) | 앱 pod가 `<Namespace>.<ServiceAccount>`와 같은 DB 사용자에만 IAM 토큰으로 접속. 배포 플랫폼이 Pod Identity 연결을 만듦([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)) |
 | 경보 | SNS `gscode-ops-alerts`, CloudWatch 경보 3개 | RDS 남은 공간 10GB·5GB 아래, 연결 수 150 초과. `alarm_emails`로 받음 |
 | ECR 플랫폼 | `gscode/auth`, `gscode/deployment-backend` 등 5개(`ecr_repositories`) | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책(untagged 7일 후 삭제, 최근 10개 보관 `platform_ecr_keep_images`) |

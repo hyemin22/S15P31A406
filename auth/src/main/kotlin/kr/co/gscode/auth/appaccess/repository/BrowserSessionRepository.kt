@@ -51,13 +51,21 @@ class BrowserSessionRepository(
         host: String,
     ): BrowserIdentity? {
         if (token == null || !SECRET.matches(token)) return null
-        val parts = redis.opsForValue().get(key(token))?.split('\n') ?: return null
+        return parse(redis.opsForValue().get(key(token)), host)
+    }
+
+    /** Redis에 저장한 값([create])을 [host]의 아직 만료되지 않은 세션으로 읽습니다. 판정 경로의 묶음 읽기도 같은 규칙을 씁니다. */
+    fun parse(
+        value: String?,
+        host: String,
+    ): BrowserIdentity? {
+        val parts = value?.split('\n') ?: return null
         if (parts.size != 4 || parts[3] != host) return null
         val identity = BrowserIdentity(UUID.fromString(parts[0]), parts[1].toLong(), Instant.ofEpochSecond(parts[2].toLong()), parts[3])
         return identity.takeIf { it.expiresAt.isAfter(clock.instant()) }
     }
 
-    private fun key(token: String) = "auth:browser:" + digest(token)
+    fun key(token: String) = "auth:browser:" + digest(token)
 
     companion object {
         val SECRET = Regex("[a-f0-9]{64}")
