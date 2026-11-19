@@ -37,7 +37,7 @@ spec:
               app.kubernetes.io/name: static-gateway
       containers:
         - name: nginx
-          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          image: public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine
           ports:
             - name: http
               containerPort: 8080

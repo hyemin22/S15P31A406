@@ -4,7 +4,7 @@ jenkins_dir: /opt/gscode/jenkins
 jenkins_source_dir: "{{ playbook_dir }}/../jenkins"
 # 서버 밖에 여는 HTTPS 포트입니다. Jenkins 컨테이너는 이 포트를 직접 열지 않고, 앞의 Nginx(tls-proxy)가 받습니다.
 jenkins_port: 8090
-jenkins_proxy_image: nginx:1.30.6-alpine
+jenkins_proxy_image: nginx:1.30.7-alpine
 jenkins_admin_id: admin
 # Jenkins 포트로 들어오는 외부 요청을 받을 인터페이스입니다. 기본 경로의 인터페이스를 씁니다.
 jenkins_public_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
