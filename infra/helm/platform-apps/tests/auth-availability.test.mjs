@@ -24,9 +24,18 @@ const required = (yaml, kind, name) => {
 const secretData = (part) => [...part.matchAll(/- secretKey: (\S+)\n\s+remoteRef:\n\s+key: (\S+)/g)].map((m) => [m[1], m[2]])
 const keyOn = ['--set', 'secrets.auth.loginStateKey=true']
 const threePods = ['--set', 'replicas.auth=3']
+const keyOff = ['--set', 'secrets.auth.loginStateKey=false']
 
-test('운영 기본값은 키를 읽지 않고 auth pod 1개라 분산 배치·PodDisruptionBudget을 만들지 않는다', () => {
+test('운영 기본값은 키를 읽고 auth pod 3개다(S15P31A406-609, SSM 등록 뒤 켬)', () => {
   const yaml = render()
+  assert.match(required(yaml, 'Deployment', 'auth'), /\n {2}replicas: 3\n/)
+  assert.ok(secretData(required(yaml, 'ExternalSecret', 'auth-env'))
+    .some(([env, path]) => env === 'AUTH_LOGIN_STATE_KEY' && path === '/gscode/prod/auth/login-state-key'))
+  assert.ok(required(yaml, 'PodDisruptionBudget', 'auth'))
+})
+
+test('키를 끄고 auth pod 1개로 두면 분산 배치·PodDisruptionBudget을 만들지 않는다', () => {
+  const yaml = render(...keyOff, '--set', 'replicas.auth=1')
   const auth = required(yaml, 'Deployment', 'auth')
   assert.match(auth, /\n {2}replicas: 1\n/)
   assert.ok(!auth.includes('topologySpreadConstraints'))
@@ -36,8 +45,8 @@ test('운영 기본값은 키를 읽지 않고 auth pod 1개라 분산 배치·P
 })
 
 test('키 없이 auth pod를 늘리면 렌더링을 멈춘다(시작과 콜백이 다른 pod로 가면 로그인이 실패하므로)', () => {
-  assert.throws(() => render(...threePods), /replicas\.auth를 1보다 크게 두려면 secrets\.auth\.loginStateKey를 켜야 합니다/)
-  assert.throws(() => render('--set', 'replicas.auth=2'), /secrets\.auth\.loginStateKey/)
+  assert.throws(() => render(...keyOff, ...threePods), /replicas\.auth를 1보다 크게 두려면 secrets\.auth\.loginStateKey를 켜야 합니다/)
+  assert.throws(() => render(...keyOff, '--set', 'replicas.auth=2'), /secrets\.auth\.loginStateKey/)
 })
 
 test('키를 켜면 auth-env가 SSM auth/login-state-key를 AUTH_LOGIN_STATE_KEY로 읽고 다른 앱에는 넣지 않는다', () => {
