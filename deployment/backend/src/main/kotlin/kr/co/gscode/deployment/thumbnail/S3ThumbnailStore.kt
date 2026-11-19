@@ -47,17 +47,18 @@ class S3ThumbnailStore(
         Unit
     }
 
-    override fun get(key: String): ByteArray? =
+    override fun open(key: String): ThumbnailObject? =
         call("읽지", key) {
             try {
-                client
-                    .getObjectAsBytes(
+                val stream =
+                    client.getObject(
                         GetObjectRequest
                             .builder()
                             .bucket(properties.bucket)
                             .key(key)
                             .build(),
-                    ).asByteArray()
+                    )
+                ThumbnailObject(stream, stream.response().contentLength())
             } catch (_: NoSuchKeyException) {
                 null
             }

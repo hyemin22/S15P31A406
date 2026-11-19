@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { getSession } from '@/auth/runtime'
 import { roleLabels, type UserRole } from '@/api/roles'
@@ -7,6 +7,7 @@ import { opsUrl } from '@/router/movedToOps'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
+import { useVisiblePolling } from '@/lib/useVisiblePolling'
 import AppNavigation from './AppNavigation.vue'
 import { useLnbIconOnly } from './lnbMedia'
 import UserInfoDialog from './UserInfoDialog.vue'
@@ -165,9 +166,10 @@ const roleName = computed(() =>
 const accountLabel = computed(() =>
   info.value ? `내 정보(${info.value.name} · ${roleName.value})` : '내 정보',
 )
-// 헤더 알림 버튼. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 관리 헤더와 같음).
-// 알림 API가 실패하면 버튼을 숨기고, 숨긴 동안은 30초 갱신을 건너뛰어 화면을 옮길 때만 다시 확인합니다.
-const UNREAD_REFRESH_MS = 30_000
+// 헤더 알림 버튼. 화면이 바뀔 때와, 탭이 보이는 동안 60초마다 읽지 않은 알림 수를 다시 셉니다(운영 관리 헤더와 같음).
+// 숨긴 탭에서는 세지 않고 다시 보이면 바로 셉니다(S15P31A406-602, 스트레스 테스트 계획 7.6).
+// 알림 API가 실패하면 버튼을 숨기고, 숨긴 동안은 주기 갱신을 건너뛰어 화면을 옮길 때만 다시 확인합니다.
+const UNREAD_REFRESH_MS = 60_000
 const MAX_BADGE_COUNT = 99
 const { unreadCount, available, refreshUnreadCount } = useUnreadNotifications()
 const unreadBadge = computed(() => {
@@ -178,14 +180,10 @@ const unreadBadge = computed(() => {
 const bellLabel = computed(() =>
   unreadCount.value ? `알림, 읽지 않은 알림 ${unreadCount.value}개` : '알림',
 )
-let refreshTimer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  void refreshUnreadCount()
-  refreshTimer = setInterval(() => {
-    if (available.value) void refreshUnreadCount()
-  }, UNREAD_REFRESH_MS)
-})
-onBeforeUnmount(() => clearInterval(refreshTimer))
+onMounted(() => void refreshUnreadCount())
+useVisiblePolling(() => {
+  if (available.value) void refreshUnreadCount()
+}, UNREAD_REFRESH_MS)
 watch(
   () => route.fullPath,
   () => void refreshUnreadCount(),
