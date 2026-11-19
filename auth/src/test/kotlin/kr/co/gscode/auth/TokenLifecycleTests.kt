@@ -69,6 +69,10 @@ class TokenLifecycleTests {
                 refresh,
                 AuthProperties(listOf("https://front.example.invalid"), "https://front.example.invalid/callback"),
                 clock,
+                kr.co.gscode.auth.accesscache.service.MemberMemoryCache(
+                    kr.co.gscode.auth.accesscache.config
+                        .AccessCacheProperties(),
+                ),
             )
         assertEquals(115L, service.refresh("refresh").expiresIn)
     }
@@ -101,6 +105,10 @@ class TokenLifecycleTests {
                 refresh,
                 AuthProperties(listOf("https://front.example.invalid"), "https://front.example.invalid/callback"),
                 clock,
+                kr.co.gscode.auth.accesscache.service.MemberMemoryCache(
+                    kr.co.gscode.auth.accesscache.config
+                        .AccessCacheProperties(),
+                ),
             )
         assertFailsWith<BadCredentialsException> { service.refresh("refresh") }
     }

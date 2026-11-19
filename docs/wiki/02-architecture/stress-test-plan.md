@@ -76,6 +76,7 @@ flowchart LR
 - 포털 API는 플랫폼 JWT 서명만 확인하고 auth·Redis를 거치지 않습니다.
 - 앱 주소는 문서뿐 아니라 JS·CSS·이미지·API까지 **모든 요청**이 auth 외부 인증을 거칩니다. 실패해도 통과시키지 않고(failOpen false), 5초 안에 답이 없으면 503입니다(`infra/helm/app-access/templates/routes.yaml`).
 - 판정 1회는 Redis 4회(브라우저 세션, 로그인 세션, 세션 세대, 앱 캐시)와 DB 1회(`SELECT member`)입니다. `SELECT member`는 권한 변경을 바로 반영하려고 캐시하지 않습니다(`SessionService.activeMember`, S15P31A406-548).
+  - 측정(2026-11-17) 뒤 S15P31A406-598에서 Redis 4회를 Lua 1회로 묶고, `SELECT member`를 pod 메모리에 1초 두도록 바꿨습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)). 이 절의 수치는 바꾸기 전 기준선입니다.
 - 앱 화면 1번은 머리말 문서, 머리말 세션 조회(DB 2회), iframe 문서, 정적 파일을 합쳐 auth 판정 약 15~20회(첫 방문), 약 5회(재방문)입니다(추정).
 - 운영 관리의 앱 헬스체크도 앱의 공개 주소로 가서 같은 경로(ALB → Envoy → auth → 앱)를 지납니다.
 
@@ -171,6 +172,7 @@ flowchart LR
 ### 5.7 공용 RDS·노드·Redis
 
 - **RDS**: 연결 수는 플랫폼 풀 3 × 10과 앱 DB마다 1개라 여유가 있습니다. 하지만 auth의 `SELECT member`가 앱 요청 수만큼 늘고, 앱 DB와 CPU를 함께 씁니다. 다른 곳을 모두 늘린 뒤 남는 한계입니다.
+  - S15P31A406-598 이후 `SELECT member`는 활동 중인 사용자당 pod마다 1초에 한 번으로 줄었고, auth 풀은 10에서 5가 됐습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)).
 - **노드**: pod를 늘리면 platform·service 그룹이 각각 최대 3대에 닿습니다. 노드 1대가 늘 때마다 월 약 28.6 USD가 듭니다([예산](../04-team/budget.md)).
 - **Redis**: 3,000명 세션으로는 여유가 있습니다(추정). 다만 재시작되면 전원이 로그아웃되고, 다시 로그인하는 요청이 auth로 몰립니다.
 
@@ -323,6 +325,7 @@ flowchart LR
      - S15P31A406-548에서 「권한 즉시 반영을 위해 캐시하지 않음」으로 정한 결정을 바꾸는 것입니다.
      - 지연은 1초 안쪽이지만 결정을 바꾸는 것이므로 **ADR과 팀 합의**가 필요합니다.
    - 둘을 하면 판정 1회 약 0.7~1ms를 기대합니다(추정, ST-01 전후로 확인).
+   - **구현(S15P31A406-598, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), 사용자 결정으로 채택)**: Redis는 Lua 한 번으로 읽고(판정 요청 하나가 `EVALSHA` 하나임을 테스트로 확인), 회원은 pod 메모리에 1초(최대 1만 명, 0s면 끔) 둡니다. 권한 회수는 역할 변경 API·로그아웃이면 즉시, 알림 없는 SQL 변경이면 최대 1초 늦습니다. 효과는 재측정(S15P31A406-605)으로 확인합니다.
    - 필요 CPU는 3,000명 약 1.6 vCPU, 5,000명 약 2.6 vCPU이고, DB 쿼리도 거의 사라집니다.
 2. **auth 여러 pod**: 7.1·7.2(JWE 쿠키, 분산 배치, PodDisruptionBudget, CPU 요청 현실화)에 HPA를 더합니다. 목표는 최소 3·최대 4, 챌린지는 최대 6입니다.
 3. **상태 확인 분리**
@@ -372,6 +375,7 @@ flowchart LR
 
 - 최종 평가(11-19) 전에는 1~2번과 기준선 측정까지가 현실적입니다. 3번 이후는 발표 뒤 과제로 둡니다.
 - 결정할 것: `SELECT member` 캐시(S15P31A406-548 결정 변경). 캐시하지 않으면 5,000명은 auth pod와 노드를 더 늘려 해결해야 하고, 그만큼 비용이 늘어납니다.
+  - **결정됨(2026-11-19)**: pod 메모리 1초 캐시를 켜기로 했습니다([ADR 0059](adr/0059-auth-decision-member-memory-cache.md)). 되돌릴 때는 차트 `authDecision.memberCacheTtl`을 `0s`로 둡니다.
 
 ## 8. 테스트 시나리오
 
@@ -643,7 +647,7 @@ flowchart LR
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
 | S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
-| S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7) |
+| S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7). 구현, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), auth 풀 10 → 5 |
 | S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2. 측정 시간에만 켜고 되돌림(7.7, 8.7). Terraform `challenge_mode`와 `infra/k8s/eks/challenge-mode.sh`로 켜고 끔. 절차·비용·공지·점검은 [챌린지 측정 구성 켜고 끄기](../03-conventions/challenge-capacity-runbook.md). 인증 서버 HPA는 A(599)와 metrics-server 뒤로 미룸. 실제 수행은 L(606) 때 |
 | S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1). → 내장 글꼴을 빼고 기기 글꼴(설치된 Pretendard, 없으면 시스템 한글 글꼴)로 표시. 응답 약 43KB, 생성기와 auth 테스트가 64KiB 상한을 검사. 측정은 9.1 |
 | S15P31A406-604 (J) | 측정 절차 개선: 측정 전 점검표, 운영 전 로컬 리허설, ST-04 동시 접속 기준 재설계, 전송량 사전 계산, 운영 관리 DB 전후 조회([회고](stress-test-retrospective.md)) |
