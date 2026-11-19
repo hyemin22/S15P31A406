@@ -2,7 +2,7 @@
 
 - 대상: prod
 - 시작: 2026-11-17T06:00:32Z · 부하 시간 3.8분 · 모델 `ramping-vus`
-- 생성: 2026-11-17T06:05:21.906Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:31:12.202Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

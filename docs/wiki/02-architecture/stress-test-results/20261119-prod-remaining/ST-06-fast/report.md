@@ -2,7 +2,7 @@
 
 - 대상: prod
 - 시작: 2026-11-19T05:04:46Z · 부하 시간 1.0분 · 모델 `constant-arrival-rate`
-- 생성: 2026-11-19T05:06:48.348Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:32:01.309Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

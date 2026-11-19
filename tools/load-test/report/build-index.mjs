@@ -2,7 +2,7 @@
 // 한 번의 측정(results/<RUN_ID>/) 안의 시나리오 결과(report.json)를 모아 한 페이지 HTML(index.html)과 요약 Markdown(index.md)을 만듭니다.
 // 측정 해석·발견 사항은 <RUN_ID>/notes.json에 사람이 적습니다(형식은 아래 readNotes 참고).
 //   node tools/load-test/report/build-index.mjs <측정 폴더>
-// HTML은 외부 자원 없이 한 파일로 열리며, 그래프는 페이지 안의 스크립트가 report.json 값으로 그립니다(밝은·어두운 테마).
+// HTML은 외부 자원 없이 한 파일로 열립니다. 그래프는 build-report.mjs가 ECharts로 만든 charts/*.svg를 그대로 넣습니다.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -15,12 +15,21 @@ if (!runDir) {
 // notes.json: { title, environment, summary: [문단], findings: [{level:'critical'|'warning'|'info'|'good', title, body}],
 //               scenarios: { "ST-01": "해석 문단" }, prediction: [{scenario, predicted, measured, verdict}] }
 const notes = fs.existsSync(path.join(runDir, 'notes.json')) ? JSON.parse(fs.readFileSync(path.join(runDir, 'notes.json'), 'utf8')) : {};
+// 시나리오 그래프(charts/*.svg)를 페이지에 넣습니다. 한 페이지에 여러 SVG가 들어가므로 clipPath id·클래스 접두사를 그림마다 바꿉니다.
+let figureNo = 0;
+const FIGURES = [['latency.svg', '응답 시간'], ['throughput.svg', '처리량과 실패 요청'], ['status.svg', '상태 코드'], ['server-cpu.svg', '서버 CPU'], ['server-mem.svg', '서버 메모리']];
+function figures(dir) {
+  return FIGURES.filter(([file]) => fs.existsSync(path.join(dir, 'charts', file))).map(([file, caption]) => {
+    const prefix = 'f' + figureNo++ + '-';
+    const svg = fs.readFileSync(path.join(dir, 'charts', file), 'utf8').replace(/zrd+-/g, prefix).replace(/<svg width="d+" height="d+"/, '<svg class="chart" role="img" aria-label="' + caption + '"');
+    return { caption, svg };
+  });
+}
 const scenarios = fs
   .readdirSync(runDir, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(runDir, d.name, 'report.json')))
   .map((d) => {
     const r = JSON.parse(fs.readFileSync(path.join(runDir, d.name, 'report.json'), 'utf8'));
-    // 페이지 크기를 줄이려고 시계열은 그래프에 필요한 값만 남깁니다.
     return {
       id: d.name,
       meta: r.meta,
@@ -29,8 +38,7 @@ const scenarios = fs
       kinds: r.kinds,
       checks: r.checks,
       bands: r.bands,
-      series: r.series.map((p) => ({ t: +p.t.toFixed(1), rps: +p.rps.toFixed(2), err: +p.errRps.toFixed(2), p50: p.p50 && +p.p50.toFixed(1), p95: p.p95 && +p.p95.toFixed(1), p99: p.p99 && +p.p99.toFixed(1), vus: p.vus })),
-      server: Object.fromEntries(Object.entries(r.serverSeries || {}).map(([k, pts]) => [k, pts.map((p) => ({ t: +p.t.toFixed(1), cores: +p.cores.toFixed(3), mem: +p.memMiB.toFixed(0) }))])),
+      figures: figures(path.join(runDir, d.name)),
     };
   })
   .sort((a, b) => a.id.localeCompare(b.id));
@@ -129,13 +137,10 @@ td.bad { color: var(--critical); font-weight: 600 } td.ok { color: var(--good) }
 .scenario-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px }
 .scenario-head .id { font-family: var(--mono); color: var(--primary); font-weight: 600 }
 .note { color: var(--fg-2); font-size: 14px }
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px }
+.charts { display: grid; gap: 16px }
 figure { margin: 0; min-width: 0; display: grid; gap: 4px }
 figcaption { font-size: 12px; color: var(--fg-2); font-weight: 600 }
-svg.chart { width: 100%; height: auto; display: block }
-svg.chart text { fill: var(--fg-3); font-size: 10px; font-family: var(--font) }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--fg-2) }
-.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 4px }
+svg.chart { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 6px; background: #fff }
 footer { color: var(--fg-3); font-size: 12px }
 code { font-family: var(--mono); font-size: .92em }
 </style>
@@ -169,57 +174,12 @@ if (n.prediction && n.prediction.length) {
     n.prediction.map((p) => '<tr><td class="l">' + esc(p.scenario) + '</td><td class="l">' + esc(p.predicted) + '</td><td class="l">' + esc(p.measured) + '</td><td class="l">' + esc(p.verdict) + '</td></tr>').join('') + '</tbody>';
 } else $('prediction-section').hidden = true;
 
-function niceMax(v) {
-  if (!(v > 0)) return 1;
-  const e = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * e >= v) return m * e;
-  return 10 * e;
-}
-const short = (v) => (v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : String(+v.toFixed(v < 10 ? 2 : 0)));
-const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
-
-// 선 그래프: series [{name, color(css var), pts:[[x,y]]}], bands [{label,from,to}], ref {y,label}
-function chart(series, bands, ref) {
-  const W = 480, H = 220, L = 40, R = 8, T = 18, B = 26;
-  const all = series.flatMap((s) => s.pts).filter((p) => p[1] !== null && p[1] !== undefined);
-  const xMax = Math.max(1, ...all.map((p) => p[0]), ...bands.map((b) => b.to));
-  let yRaw = Math.max(0, ...all.map((p) => p[1]));
-  if (ref && ref.y > yRaw * 0.2 && ref.y < yRaw * 3) yRaw = Math.max(yRaw, ref.y);
-  const yMax = niceMax(yRaw);
-  const X = (x) => L + (x / xMax) * (W - L - R), Y = (y) => T + (H - T - B) - (Math.min(y, yMax) / yMax) * (H - T - B);
-  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img">';
-  bands.forEach((b, i) => {
-    if (i % 2 === 0) s += '<rect x="' + X(b.from) + '" y="' + T + '" width="' + Math.max(0, X(b.to) - X(b.from)) + '" height="' + (H - T - B) + '" fill="var(--band)"/>';
-    const label = b.label.replace(/^\\d+-/, '');
-    if (X(b.to) - X(b.from) > label.length * 5) s += '<text x="' + (X(b.from) + X(b.to)) / 2 + '" y="' + (T - 5) + '" text-anchor="middle">' + esc(label) + '</text>';
-  });
-  for (let i = 0; i <= 4; i++) {
-    const v = (yMax * i) / 4;
-    s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="var(--grid)"/><text x="' + (L - 4) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + short(v) + '</text>';
-  }
-  for (let i = 0; i <= 5; i++) { const v = (xMax * i) / 5; s += '<text x="' + X(v) + '" y="' + (H - 8) + '" text-anchor="middle">' + mmss(v) + '</text>'; }
-  if (ref && ref.y <= yMax) s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(ref.y) + '" y2="' + Y(ref.y) + '" stroke="var(--critical)" stroke-dasharray="5 4"/><text x="' + (W - R - 2) + '" y="' + (Y(ref.y) - 3) + '" text-anchor="end" style="fill:var(--critical)">' + esc(ref.label) + '</text>';
-  for (const ser of series) {
-    const pts = ser.pts.filter((p) => p[1] !== null && p[1] !== undefined);
-    if (pts.length) s += '<polyline fill="none" stroke="' + ser.color + '" stroke-width="1.6" stroke-linejoin="round" points="' + pts.map((p) => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ') + '"/>';
-  }
-  return s + '</svg><div class="legend">' + series.map((x) => '<span><i style="background:' + x.color + '"></i>' + esc(x.name) + '</span>').join('') + '</div>';
-}
-
-const COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
 $('scenarios').innerHTML = DATA.scenarios.map((sc) => {
   const servers = [...new Set(sc.stages.flatMap((s) => Object.keys(s.server || {})))];
   const head = '<tr><th class="l">단계</th><th>실제 req/s</th><th>요청 수</th><th>p50</th><th>p95</th><th>p99</th><th>오류율</th><th class="l">상태 코드</th>' + servers.map((x) => '<th>' + esc(x) + ' CPU</th><th>' + esc(x) + ' ms/req</th>').join('') + '</tr>';
   const rows = sc.stages.map((s) => '<tr><td>' + esc(s.stage) + '</td><td>' + f(s.rps) + '</td><td>' + s.requests.toLocaleString('ko-KR') + '</td><td>' + f(s.p50) + '</td><td class="' + (s.p95 > 500 ? 'bad' : '') + '">' + f(s.p95) + '</td><td>' + f(s.p99) + '</td><td class="' + (s.errorRate >= 0.01 ? 'bad' : '') + '">' + f(s.errorRate * 100, 2) + '%</td><td class="l">' + statusText(s.statuses) + '</td>' +
     servers.map((x) => (s.server && s.server[x] ? '<td>' + f(s.server[x].cores, 2) + '</td><td>' + f(s.server[x].cpuMsPerReq, 2) + '</td>' : '<td>—</td><td>—</td>')).join('') + '</tr>').join('');
-  const ser = sc.series;
-  const charts = [
-    '<figure><figcaption>응답 시간 (ms)</figcaption>' + chart([{ name: 'p50', color: COLORS[0], pts: ser.map((p) => [p.t, p.p50]) }, { name: 'p95', color: COLORS[1], pts: ser.map((p) => [p.t, p.p95]) }, { name: 'p99', color: COLORS[2], pts: ser.map((p) => [p.t, p.p99]) }], sc.bands, { y: 500, label: '합격선 p95 500ms' }) + '</figure>',
-    '<figure><figcaption>처리량 (req/s)</figcaption>' + chart([{ name: '전체', color: COLORS[0], pts: ser.map((p) => [p.t, p.rps]) }, { name: '실패', color: 'var(--critical)', pts: ser.map((p) => [p.t, p.err]) }], sc.bands) + '</figure>',
-  ];
-  Object.entries(sc.server || {}).forEach(([name, pts]) => {
-    charts.push('<figure><figcaption>' + esc(name) + ' CPU (코어)</figcaption>' + chart([{ name: name, color: COLORS[3], pts: pts.map((p) => [p.t, p.cores]) }], sc.bands) + '</figure>');
-  });
+  const charts = sc.figures.map((g) => '<figure>' + g.svg + '</figure>');
   const kinds = sc.kinds.length > 1 ? '<div class="table-wrap"><table><thead><tr><th class="l">요청 종류</th><th>요청 수</th><th>p50</th><th>p95</th><th>p99</th><th>오류율</th><th class="l">상태 코드</th></tr></thead><tbody>' +
     sc.kinds.map((k) => '<tr><td>' + esc(k.kind) + '</td><td>' + k.requests.toLocaleString('ko-KR') + '</td><td>' + f(k.p50) + '</td><td>' + f(k.p95) + '</td><td>' + f(k.p99) + '</td><td>' + f(k.errorRate * 100, 2) + '%</td><td class="l">' + statusText(k.statuses) + '</td></tr>').join('') + '</tbody></table></div>' : '';
   return '<article class="scenario"><div class="scenario-head"><span class="id">' + esc(sc.id) + '</span><h3>' + esc(sc.meta.title || '') + '</h3><span class="meta">' + esc(sc.meta.model || '') + ' · ' + f(sc.durationSec / 60, 1) + '분' + (sc.meta.host ? ' · ' + esc(sc.meta.host) : '') + '</span></div>' +

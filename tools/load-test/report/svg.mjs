@@ -1,105 +1,174 @@
-// 보고서용 SVG 그래프(의존성 없음). GitLab 위키·Markdown에서 이미지로 보이도록 흰 배경을 깔고 글꼴은 시스템 글꼴을 씁니다.
+// 보고서용 SVG 그래프. Apache ECharts를 서버 렌더링(ssr + svg)으로 돌려 정적 SVG 문자열을 만듭니다.
+// GitLab 위키·Markdown에서 이미지로 보이도록 흰 배경을 깔고, 그래프 영역 밖으로 나가는 선은 잘라 냅니다.
+// 색은 dataviz 기준 팔레트(범주 8색, 고정 순서)와 상태 색(심각·위험)을 씁니다.
+import * as echarts from 'echarts';
+
 const W = 880;
-const H = 300;
-const PAD = { l: 64, r: 16, t: 36, b: 56 };
-// 구분되는 색(색각 이상에서도 구분되는 순서). 오류 계열은 빨강으로 고정합니다.
-const PALETTE = ['#2563eb', '#d97706', '#059669', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#475569'];
-const ERROR = '#dc2626';
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const H = 320;
+const FONT = "Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+const INK = { primary: '#0b0b0b', secondary: '#52514e', muted: '#8a8984', grid: '#e9e8e4', band: '#f3f2ef' };
+// 범주 색: 순서가 색각 이상 구분을 보장하므로 바꾸지 않고, 순환시키지 않습니다(9번째부터는 회색).
+const CATEGORICAL = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+const OTHER = '#8a8984';
+const STATUS = { critical: '#d03b3b', serious: '#ec835a', warning: '#c98500', neutral: '#52514e' };
+// 상태 코드는 같은 코드가 어느 보고서에서나 같은 색이 되도록 고정합니다. 실패 계열은 상태 색을 씁니다.
+const STATUS_CODE_COLORS = {
+  200: CATEGORICAL[0], 304: CATEGORICAL[2], 405: CATEGORICAL[6], 302: CATEGORICAL[3], 401: CATEGORICAL[4], 403: CATEGORICAL[5],
+  502: STATUS.serious, 503: STATUS.critical, 504: STATUS.warning, 0: STATUS.neutral,
+};
+export const statusColor = (code) => STATUS_CODE_COLORS[code];
+export const ERROR_COLOR = STATUS.critical;
 
-function niceMax(v) {
-  if (!(v > 0)) return 1;
-  const exp = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * exp >= v) return m * exp;
-  return 10 * exp;
-}
-
-function ticks(max, n = 5) {
-  return Array.from({ length: n + 1 }, (_, i) => (max * i) / n);
-}
-
-const num = (v) => (Math.abs(v) >= 1000 ? `${+(v / 1000).toFixed(1)}k` : `${+v.toFixed(v < 10 ? 2 : 0)}`);
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const num = (v) => {
+  const a = Math.abs(v);
+  if (a >= 1000) return `${+(v / 1000).toFixed(a >= 10000 ? 0 : 1)}k`;
+  if (a >= 10 || v === 0) return `${Math.round(v)}`;
+  return `${+v.toFixed(a >= 1 ? 1 : 2)}`;
+};
 
-function frame(title, body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
-<rect width="${W}" height="${H}" fill="#ffffff"/>
-<text x="${PAD.l}" y="22" font-size="14" font-weight="600" fill="#111827">${esc(title)}</text>
-${body}
-</svg>
-`;
+// 가로축 눈금 간격: 6~10칸이 되도록 사람이 읽기 쉬운 초 단위를 고릅니다.
+function timeInterval(xMax) {
+  for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800]) if (xMax / s <= 10) return s;
+  return 3600;
+}
+
+function render(option) {
+  const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: W, height: H });
+  chart.setOption({ animation: false, backgroundColor: '#ffffff', textStyle: { fontFamily: FONT, color: INK.secondary }, ...option });
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  return svg + '\n';
+}
+
+const title = (text, subtext = '') => ({
+  text, subtext, left: 16, top: 10, itemGap: 4,
+  textStyle: { fontSize: 14, fontWeight: 600, color: INK.primary, fontFamily: FONT },
+  subtextStyle: { fontSize: 11, color: INK.secondary, fontFamily: FONT },
+});
+const legend = (names) => ({
+  show: names.length > 1, data: names, left: 56, bottom: 6, itemWidth: 14, itemHeight: 3, itemGap: 16, icon: 'rect',
+  textStyle: { fontSize: 11, color: INK.secondary, fontFamily: FONT },
+});
+const GRID = { left: 56, right: 24, top: 56, bottom: 72 };
+
+// 단계 구간: 번갈아 옅은 배경, 이름은 구간 폭에 맞춰 줄입니다.
+function bandArea(bands, xMax) {
+  const plotW = W - GRID.left - GRID.right;
+  return bands.map((b, i) => {
+    const px = Math.max(0, ((Math.min(b.to, xMax) - b.from) / xMax) * plotW);
+    return [
+      {
+        xAxis: b.from,
+        itemStyle: { color: i % 2 === 0 ? INK.band : 'rgba(0,0,0,0)' },
+        label: { show: px >= 24, position: 'insideTop', distance: 4, fontSize: 10, color: INK.secondary, width: Math.max(0, px - 6), overflow: 'truncate', formatter: b.label },
+      },
+      { xAxis: Math.min(b.to, xMax) },
+    ];
+  });
 }
 
 /**
- * 선 그래프. series: [{name, points:[[x,y]...], color?:'error'|hex}], bands: [{label, from, to}] (x 단위 초),
- * refLine: {y, label} — 합격선 같은 기준선.
+ * 선 그래프(단위는 제목에 적습니다). series: [{name, points:[[x초,y]...], color?}], bands: [{label, from, to}](초),
+ * refLine: {y, label}(합격선 같은 기준선), yScale: 'linear' | 'log'(값의 범위가 몇 자릿수에 걸칠 때).
  */
-export function lineChart({ title, yLabel, series, bands = [], refLine }) {
-  const all = series.flatMap((s) => s.points).filter(([, y]) => y !== null && y !== undefined && !Number.isNaN(y));
+export function lineChart({ title: text, series, bands = [], refLine, yScale = 'linear' }) {
+  const log = yScale === 'log';
+  const clean = (y) => (y === null || y === undefined || Number.isNaN(y) ? null : log && y <= 0 ? null : y);
+  const all = series.flatMap((s) => s.points.map(([x, y]) => [x, clean(y)])).filter(([, y]) => y !== null);
   const xMax = Math.max(1, ...all.map(([x]) => x), ...bands.map((b) => b.to));
-  let yRaw = Math.max(0, ...all.map(([, y]) => y));
-  if (refLine && refLine.y > yRaw * 0.2 && refLine.y < yRaw * 3) yRaw = Math.max(yRaw, refLine.y);
-  const yMax = niceMax(yRaw);
-  const iw = W - PAD.l - PAD.r;
-  const ih = H - PAD.t - PAD.b;
-  const X = (x) => PAD.l + (x / xMax) * iw;
-  const Y = (y) => PAD.t + ih - (Math.min(y, yMax) / yMax) * ih;
-  const parts = [];
-  bands.forEach((b, i) => {
-    if (i % 2 === 0) parts.push(`<rect x="${X(b.from)}" y="${PAD.t}" width="${Math.max(0, X(b.to) - X(b.from))}" height="${ih}" fill="#f1f5f9"/>`);
-    parts.push(`<text x="${(X(b.from) + X(b.to)) / 2}" y="${PAD.t + 12}" text-anchor="middle" font-size="10" fill="#64748b">${esc(b.label)}</text>`);
+  let catIndex = 0;
+  const colored = series.map((s) => ({ ...s, color: s.color || (catIndex < CATEGORICAL.length ? CATEGORICAL[catIndex++] : OTHER) }));
+  const out = colored.map((s, i) => ({
+    name: s.name,
+    type: 'line',
+    showSymbol: false,
+    clip: true,
+    connectNulls: false,
+    lineStyle: { width: 2, color: s.color },
+    itemStyle: { color: s.color },
+    data: s.points.map(([x, y]) => [x, clean(y)]),
+    z: 3 + i,
+  }));
+  // 구간·기준선은 보이지 않는 보조 계열에 붙여 데이터 선 아래에 깝니다.
+  const marks = { name: '__marks', type: 'line', data: [], silent: true, z: 1 };
+  if (bands.length) marks.markArea = { silent: true, data: bandArea(bands, xMax) };
+  let yMin;
+  if (log) {
+    const ys = all.map(([, y]) => y);
+    const lo = Math.min(...ys, refLine ? refLine.y : Infinity);
+    yMin = ys.length ? Math.pow(10, Math.floor(Math.log10(Math.max(lo, 0.1)))) : 1;
+  }
+  if (refLine) {
+    marks.markLine = {
+      silent: true, symbol: 'none',
+      lineStyle: { color: STATUS.critical, type: [6, 4], width: 1.5 },
+      label: { position: 'insideStartTop', formatter: refLine.label, fontSize: 10, color: STATUS.critical, fontFamily: FONT },
+      data: [{ yAxis: refLine.y }],
+    };
+  }
+  return render({
+    title: title(text, log ? '세로축은 로그 눈금(10배마다 같은 간격)' : ''),
+    legend: legend(colored.map((s) => s.name)),
+    grid: GRID,
+    xAxis: {
+      type: 'value', min: 0, max: Math.ceil(xMax), interval: timeInterval(xMax),
+      name: '경과 시간 (분:초)', nameLocation: 'middle', nameGap: 28, nameTextStyle: { fontSize: 11, color: INK.secondary },
+      axisLine: { lineStyle: { color: INK.muted } }, axisTick: { show: false },
+      axisLabel: { formatter: (v) => mmss(v), color: INK.secondary, fontSize: 11, hideOverlap: true, showMaxLabel: false },
+      splitLine: { show: false },
+    },
+    yAxis: {
+      type: log ? 'log' : 'value', logBase: 10, min: log ? yMin : 0,
+      boundaryGap: log ? undefined : [0, '15%'],
+      axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { formatter: (v) => num(v), color: INK.secondary, fontSize: 11 },
+      splitLine: { lineStyle: { color: INK.grid } },
+    },
+    series: [marks, ...out],
   });
-  for (const t of ticks(yMax)) {
-    parts.push(`<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="#e5e7eb"/>`);
-    parts.push(`<text x="${PAD.l - 6}" y="${Y(t) + 4}" text-anchor="end" fill="#6b7280">${num(t)}</text>`);
-  }
-  for (const t of ticks(xMax, 8)) parts.push(`<text x="${X(t)}" y="${H - PAD.b + 16}" text-anchor="middle" fill="#6b7280">${mmss(t)}</text>`);
-  parts.push(`<text x="${PAD.l + iw / 2}" y="${H - PAD.b + 32}" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>`);
-  parts.push(`<text transform="translate(14 ${PAD.t + ih / 2}) rotate(-90)" text-anchor="middle" fill="#6b7280">${esc(yLabel)}</text>`);
-  if (refLine && refLine.y <= yMax) {
-    parts.push(`<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(refLine.y)}" y2="${Y(refLine.y)}" stroke="${ERROR}" stroke-dasharray="6 4"/>`);
-    parts.push(`<text x="${W - PAD.r - 4}" y="${Y(refLine.y) - 4}" text-anchor="end" font-size="10" fill="${ERROR}">${esc(refLine.label)}</text>`);
-  }
-  let colorIndex = 0;
-  const legend = [];
-  for (const s of series) {
-    const color = s.color === 'error' ? ERROR : s.color || PALETTE[colorIndex++ % PALETTE.length];
-    const pts = s.points.filter(([, y]) => y !== null && y !== undefined && !Number.isNaN(y));
-    if (!pts.length) continue;
-    parts.push(`<polyline fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" points="${pts.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' ')}"/>`);
-    legend.push({ name: s.name, color });
-  }
-  let lx = PAD.l;
-  for (const l of legend) {
-    parts.push(`<rect x="${lx}" y="${H - 16}" width="10" height="10" fill="${l.color}"/><text x="${lx + 14}" y="${H - 7}" fill="#374151">${esc(l.name)}</text>`);
-    lx += 24 + l.name.length * 8;
-  }
-  return frame(title, parts.join('\n'));
 }
 
-/** 막대 그래프. items: [{label, value, bad}] — bad는 합격선을 넘긴 단계(빨강). */
-export function barChart({ title, items, refLine }) {
-  const vals = items.map((i) => i.value || 0);
-  const yMax = niceMax(Math.max(...vals, refLine ? refLine.y : 0));
-  const iw = W - PAD.l - PAD.r;
-  const ih = H - PAD.t - PAD.b;
-  const bw = iw / items.length;
-  const Y = (y) => PAD.t + ih - (Math.min(y, yMax) / yMax) * ih;
-  const parts = [];
-  for (const t of ticks(yMax)) {
-    parts.push(`<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="#e5e7eb"/>`);
-    parts.push(`<text x="${PAD.l - 6}" y="${Y(t) + 4}" text-anchor="end" fill="#6b7280">${num(t)}</text>`);
-  }
-  items.forEach((it, i) => {
-    const x = PAD.l + i * bw + bw * 0.15;
-    const v = it.value || 0;
-    parts.push(`<rect x="${x}" y="${Y(v)}" width="${bw * 0.7}" height="${PAD.t + ih - Y(v)}" fill="${it.bad ? ERROR : PALETTE[0]}"/>`);
-    parts.push(`<text x="${x + bw * 0.35}" y="${Y(v) - 4}" text-anchor="middle" fill="#111827">${num(v)}</text>`);
-    parts.push(`<text x="${x + bw * 0.35}" y="${H - PAD.b + 16}" text-anchor="middle" font-size="10" fill="#6b7280">${esc(it.label)}</text>`);
-  });
+/** 막대 그래프. items: [{label, value, bad}] — bad는 합격선을 넘기거나 오류율 1% 이상인 단계(상태 색 + 범례). */
+export function barChart({ title: text, items, refLine }) {
+  const hasBad = items.some((i) => i.bad);
+  const data = items.map((it) => ({
+    value: it.value || 0,
+    itemStyle: { color: it.bad ? STATUS.critical : CATEGORICAL[0], borderRadius: [4, 4, 0, 0] },
+  }));
+  const series = [{
+    name: '단계별 p95', type: 'bar', barMaxWidth: 40, data,
+    label: { show: true, position: 'top', formatter: (p) => num(p.value), color: INK.primary, fontSize: 11 },
+  }];
   if (refLine) {
-    parts.push(`<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(refLine.y)}" y2="${Y(refLine.y)}" stroke="${ERROR}" stroke-dasharray="6 4"/>`);
-    parts.push(`<text x="${W - PAD.r - 4}" y="${Y(refLine.y) - 4}" text-anchor="end" font-size="10" fill="${ERROR}">${esc(refLine.label)}</text>`);
+    series[0].markLine = {
+      silent: true, symbol: 'none',
+      lineStyle: { color: STATUS.critical, type: [6, 4], width: 1.5 },
+      label: { position: 'insideStartTop', formatter: refLine.label, fontSize: 10, color: STATUS.critical },
+      data: [{ yAxis: refLine.y }],
+    };
   }
-  return frame(title, parts.join('\n'));
+  return render({
+    title: title(text),
+    legend: { show: hasBad, data: [], left: 56, bottom: 6 },
+    graphic: hasBad ? [
+      { type: 'rect', left: 56, bottom: 10, shape: { width: 12, height: 8 }, style: { fill: CATEGORICAL[0] } },
+      { type: 'text', left: 72, bottom: 8, style: { text: '합격', fontSize: 11, fill: INK.secondary, font: `11px ${FONT}` } },
+      { type: 'rect', left: 116, bottom: 10, shape: { width: 12, height: 8 }, style: { fill: STATUS.critical } },
+      { type: 'text', left: 132, bottom: 8, style: { text: 'p95 500ms 초과 또는 오류율 1% 이상', fontSize: 11, fill: INK.secondary, font: `11px ${FONT}` } },
+    ] : [],
+    grid: { ...GRID, bottom: 64 },
+    xAxis: {
+      type: 'category', data: items.map((i) => i.label),
+      axisLine: { lineStyle: { color: INK.muted } }, axisTick: { show: false },
+      axisLabel: { color: INK.secondary, fontSize: 10, interval: 0, width: Math.max(40, (W - GRID.left - GRID.right) / items.length - 8), overflow: 'truncate' },
+    },
+    yAxis: {
+      type: 'value', min: 0,
+      axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { formatter: (v) => num(v), color: INK.secondary, fontSize: 11 },
+      splitLine: { lineStyle: { color: INK.grid } },
+    },
+    series,
+  });
 }

@@ -1,46 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" font-family="Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif" font-size="12">
-<rect width="880" height="300" fill="#ffffff"/>
-<text x="64" y="22" font-size="14" font-weight="600" fill="#111827">응답 시간 (ms)</text>
-<rect x="80.16765857047679" y="36" width="97.76225685452735" height="208" fill="#f1f5f9"/>
-<text x="129.04878699774048" y="48" text-anchor="middle" font-size="10" fill="#64748b">01-50rps</text>
-<text x="243.15147909463394" y="48" text-anchor="middle" font-size="10" fill="#64748b">02-100rps</text>
-<rect x="308.36163298404466" y="36" width="97.78670638356829" height="208" fill="#f1f5f9"/>
-<text x="357.2549861758288" y="48" text-anchor="middle" font-size="10" fill="#64748b">03-200rps</text>
-<text x="471.3536033512154" y="48" text-anchor="middle" font-size="10" fill="#64748b">04-300rps</text>
-<rect x="536.5539774290097" y="36" width="97.79811616378743" height="208" fill="#f1f5f9"/>
-<text x="585.4530355109034" y="48" text-anchor="middle" font-size="10" fill="#64748b">05-400rps</text>
-<text x="699.5532826548929" y="48" text-anchor="middle" font-size="10" fill="#64748b">06-600rps</text>
-<rect x="764.7609915913995" y="36" width="99.23900840860051" height="208" fill="#f1f5f9"/>
-<text x="814.3804957956997" y="48" text-anchor="middle" font-size="10" fill="#64748b">07-800rps</text>
-<line x1="64" x2="864" y1="244" y2="244" stroke="#e5e7eb"/>
-<text x="58" y="248" text-anchor="end" fill="#6b7280">0</text>
-<line x1="64" x2="864" y1="202.4" y2="202.4" stroke="#e5e7eb"/>
-<text x="58" y="206.4" text-anchor="end" fill="#6b7280">300</text>
-<line x1="64" x2="864" y1="160.8" y2="160.8" stroke="#e5e7eb"/>
-<text x="58" y="164.8" text-anchor="end" fill="#6b7280">600</text>
-<line x1="64" x2="864" y1="119.2" y2="119.2" stroke="#e5e7eb"/>
-<text x="58" y="123.2" text-anchor="end" fill="#6b7280">900</text>
-<line x1="64" x2="864" y1="77.6" y2="77.6" stroke="#e5e7eb"/>
-<text x="58" y="81.6" text-anchor="end" fill="#6b7280">1.2k</text>
-<line x1="64" x2="864" y1="36" y2="36" stroke="#e5e7eb"/>
-<text x="58" y="40" text-anchor="end" fill="#6b7280">1.5k</text>
-<text x="64" y="260" text-anchor="middle" fill="#6b7280">0:00</text>
-<text x="164" y="260" text-anchor="middle" fill="#6b7280">1:01</text>
-<text x="264" y="260" text-anchor="middle" fill="#6b7280">2:03</text>
-<text x="364" y="260" text-anchor="middle" fill="#6b7280">3:04</text>
-<text x="464" y="260" text-anchor="middle" fill="#6b7280">4:05</text>
-<text x="563.9999999999999" y="260" text-anchor="middle" fill="#6b7280">5:07</text>
-<text x="664" y="260" text-anchor="middle" fill="#6b7280">6:08</text>
-<text x="764.0000000000001" y="260" text-anchor="middle" fill="#6b7280">7:09</text>
-<text x="864" y="260" text-anchor="middle" fill="#6b7280">8:11</text>
-<text x="464" y="276" text-anchor="middle" fill="#6b7280">경과 시간 (분:초)</text>
-<text transform="translate(14 140) rotate(-90)" text-anchor="middle" fill="#6b7280">ms</text>
-<line x1="64" x2="864" y1="174.66666666666669" y2="174.66666666666669" stroke="#dc2626" stroke-dasharray="6 4"/>
-<text x="860" y="170.66666666666669" text-anchor="end" font-size="10" fill="#dc2626">합격선 p95 500ms</text>
-<polyline fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" points="60.6,236.6 68.8,242.4 76.9,242.6 85.1,242.5 93.2,242.5 101.4,242.5 109.5,242.5 117.7,242.5 125.8,242.5 134.0,242.5 142.1,242.4 150.3,242.5 158.4,242.5 166.6,242.4 174.7,242.4 182.9,242.5 191.0,242.6 199.2,242.6 207.3,242.6 215.5,242.6 223.6,242.6 231.8,242.3 239.9,242.2 248.1,242.6 256.2,242.5 264.4,242.7 272.5,242.5 280.7,242.6 288.8,242.7 297.0,242.6 305.1,242.7 313.3,242.7 321.4,242.7 329.6,242.6 337.7,242.7 345.9,242.6 354.0,242.6 362.2,242.6 370.3,242.6 378.5,242.5 386.6,242.6 394.8,242.5 402.9,242.6 411.1,242.4 419.2,242.4 427.4,242.4 435.5,242.5 443.7,242.5 451.8,242.5 460.0,242.6 468.1,242.6 476.3,242.5 484.4,242.6 492.6,242.6 500.7,242.6 508.9,242.6 517.0,242.5 525.2,242.4 533.3,242.2 541.5,242.2 549.6,242.0 557.8,242.2 565.9,242.2 574.1,242.0 582.2,241.7 590.4,241.6 598.5,241.7 606.7,241.7 614.8,241.9 623.0,241.7 631.1,242.0 639.3,241.7 647.4,241.9 655.6,242.1 663.7,242.2 671.9,242.1 680.0,242.2 688.2,242.2 696.3,242.2 704.5,242.2 712.6,242.2 720.8,242.1 728.9,242.1 737.1,242.0 745.2,242.0 753.4,241.8 761.5,241.6 769.7,241.5 777.8,241.4 786.0,241.7 794.1,241.7 802.3,241.9 810.4,240.6 818.6,241.7 826.7,241.6 834.9,241.8 843.0,241.8 851.2,241.8 859.3,230.7"/>
-<polyline fill="none" stroke="#d97706" stroke-width="1.6" stroke-linejoin="round" points="60.6,235.1 68.8,236.4 76.9,242.3 85.1,242.2 93.2,242.3 101.4,242.2 109.5,242.2 117.7,242.2 125.8,242.4 134.0,242.1 142.1,242.2 150.3,242.2 158.4,242.2 166.6,242.1 174.7,242.2 182.9,242.2 191.0,242.4 199.2,242.3 207.3,242.3 215.5,242.3 223.6,242.3 231.8,241.4 239.9,241.0 248.1,242.3 256.2,242.1 264.4,242.5 272.5,241.8 280.7,242.3 288.8,242.4 297.0,242.3 305.1,242.3 313.3,242.3 321.4,242.3 329.6,242.3 337.7,242.3 345.9,242.2 354.0,242.3 362.2,242.3 370.3,242.3 378.5,242.1 386.6,242.3 394.8,242.2 402.9,242.2 411.1,242.0 419.2,242.0 427.4,242.0 435.5,242.1 443.7,242.1 451.8,242.2 460.0,242.2 468.1,242.1 476.3,242.1 484.4,242.3 492.6,242.2 500.7,242.2 508.9,242.2 517.0,242.1 525.2,241.9 533.3,241.8 541.5,241.8 549.6,241.2 557.8,241.7 565.9,241.8 574.1,241.5 582.2,240.7 590.4,237.8 598.5,241.1 606.7,240.7 614.8,241.3 623.0,240.6 631.1,240.1 639.3,229.7 647.4,240.9 655.6,241.6 663.7,241.5 671.9,241.5 680.0,241.7 688.2,241.8 696.3,241.8 704.5,241.6 712.6,241.7 720.8,241.3 728.9,241.5 737.1,241.5 745.2,241.2 753.4,240.1 761.5,239.6 769.7,239.9 777.8,212.3 786.0,240.7 794.1,239.8 802.3,241.0 810.4,230.5 818.6,240.2 826.7,238.6 834.9,240.2 843.0,240.9 851.2,240.3 859.3,96.5"/>
-<polyline fill="none" stroke="#059669" stroke-width="1.6" stroke-linejoin="round" points="60.6,234.3 68.8,235.8 76.9,242.1 85.1,242.0 93.2,242.2 101.4,242.0 109.5,241.6 117.7,241.9 125.8,242.3 134.0,241.5 142.1,241.5 150.3,241.6 158.4,241.9 166.6,241.6 174.7,241.9 182.9,241.9 191.0,241.8 199.2,241.7 207.3,242.1 215.5,241.9 223.6,242.0 231.8,241.1 239.9,240.6 248.1,242.1 256.2,241.6 264.4,242.2 272.5,241.6 280.7,241.7 288.8,242.3 297.0,241.8 305.1,241.9 313.3,242.0 321.4,242.0 329.6,242.0 337.7,242.1 345.9,241.8 354.0,242.0 362.2,242.0 370.3,241.8 378.5,241.8 386.6,241.9 394.8,241.8 402.9,242.0 411.1,241.7 419.2,241.7 427.4,241.0 435.5,241.8 443.7,241.9 451.8,241.9 460.0,241.8 468.1,241.7 476.3,241.7 484.4,242.1 492.6,241.7 500.7,242.0 508.9,242.0 517.0,241.7 525.2,241.6 533.3,241.4 541.5,241.4 549.6,239.7 557.8,240.5 565.9,241.6 574.1,241.1 582.2,240.2 590.4,235.9 598.5,240.4 606.7,240.1 614.8,240.8 623.0,238.4 631.1,238.5 639.3,206.8 647.4,240.1 655.6,241.1 663.7,240.1 671.9,241.0 680.0,240.8 688.2,241.4 696.3,240.7 704.5,241.0 712.6,241.1 720.8,240.2 728.9,240.7 737.1,240.6 745.2,240.5 753.4,239.1 761.5,237.3 769.7,237.8 777.8,203.9 786.0,239.2 794.1,238.2 802.3,239.7 810.4,226.1 818.6,238.8 826.7,236.8 834.9,237.2 843.0,240.2 851.2,237.5 859.3,76.0"/>
-<rect x="64" y="284" width="10" height="10" fill="#2563eb"/><text x="78" y="293" fill="#374151">p50</text>
-<rect x="112" y="284" width="10" height="10" fill="#d97706"/><text x="126" y="293" fill="#374151">p95</text>
-<rect x="160" y="284" width="10" height="10" fill="#059669"/><text x="174" y="293" fill="#374151">p99</text>
+<svg width="880" height="320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 880 320">
+<rect width="880" height="320" x="0" y="0" fill="#ffffff"></rect>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr1-cls-4"></path>
+<path d="M56 200.5L856 200.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr1-cls-4"></path>
+<path d="M56 152.5L856 152.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr1-cls-4"></path>
+<path d="M56 104.5L856 104.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr1-cls-4"></path>
+<path d="M56 56.5L856 56.5" fill="none" pointer-events="visible" stroke="#e9e8e4" class="zr1-cls-4"></path>
+<path d="M56 248.5L856 248.5" fill="none" pointer-events="visible" stroke="#8a8984" stroke-linecap="round" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" xml:space="preserve" y="5.5" transform="translate(456 276)" fill="#52514e">경과 시간 (분:초)</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 248)" fill="#52514e">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 200)" fill="#52514e">10</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 152)" fill="#52514e">100</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 104)" fill="#52514e">1k</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" transform="translate(48 56)" fill="#52514e">10k</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(56 256)" fill="#52514e">0:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(153.7597 256)" fill="#52514e">1:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(251.5193 256)" fill="#52514e">2:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(349.279 256)" fill="#52514e">3:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(447.0387 256)" fill="#52514e">4:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(544.7984 256)" fill="#52514e">5:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(642.558 256)" fill="#52514e">6:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(740.3177 256)" fill="#52514e">7:00</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5.5" transform="translate(838.0774 256)" fill="#52514e">8:00</text>
+<polygon points="72.2 248 169.9 248 169.9 56 72.2 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="186.2 248 284 248 284 56 186.2 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="300.3 248 398 248 398 56 300.3 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="414.3 248 512.1 248 512.1 56 414.3 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="3" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="528.4 248 626.1 248 626.1 56 528.4 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="4" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="642.4 248 740.2 248 740.2 56 642.4 56" fill="rgb(0,0,0)" fill-opacity="0" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="5" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<polygon points="756.5 248 855.7 248 855.7 56 756.5 56" fill="#f3f2ef" stroke="#5470c6" stroke-width="0" ecmeta_series_index="0" ecmeta_data_index="6" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></polygon>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(121.0232 60)" fill="#52514e">01-50rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(235.0811 60)" fill="#52514e">02-100rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(349.1397 60)" fill="#52514e">03-200rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(463.1935 60)" fill="#52514e">04-300rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(577.2481 60)" fill="#52514e">05-400rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(691.3035 60)" fill="#52514e">06-600rps</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" y="5" transform="translate(806.0855 60)" fill="#52514e">07-800rps</text>
+<g clip-path="url(#zr1-c0)">
+<path d="" fill="none" pointer-events="visible" stroke="#5470c6" stroke-width="2" stroke-linejoin="bevel" class="zr1-cls-4"></path>
+</g>
+<g clip-path="url(#zr1-c1)">
+<path d="M58.4 165L64.8 197.6L73 199.1L81.1 198.1L89.3 198.7L97.4 198.3L105.6 197.9L113.7 198.5L121.9 198.8L130 198.1L138.2 197.5L146.3 198.4L154.5 198L162.6 197.5L170.8 197.5L178.9 198.8L187 199.5L195.2 199.9L203.3 200.2L211.5 200L219.6 199.8L227.8 196.3L235.9 195L244.1 199.2L252.2 198.6L260.4 201.3L268.5 198.3L276.7 200.1L284.8 200.6L293 199.7L301.1 201L309.2 200.9L317.4 200.7L325.5 200.4L333.7 200.9L341.8 200L350 200.5L358.1 200L366.3 200.1L374.4 198L382.6 200.1L390.7 198.7L398.9 199.3L407 197.7L415.2 197.6L423.3 197.3L431.4 198.7L439.6 197.9L447.7 199L455.9 199.8L464 199.2L472.2 197.9L480.3 199.9L488.5 199.2L496.6 199.5L504.8 199.6L512.9 197.8L521.1 196.7L529.2 195.1L537.4 194.9L545.5 192.2L553.6 194.4L561.8 194L569.9 192.8L578.1 189.7L586.2 188.8L594.4 189.7L602.5 189.1L610.7 191.7L618.8 189.4L627 192.7L635.1 189.1L643.3 191.5L651.4 193.4L659.6 194.3L667.7 193.5L675.8 194.9L684 195L692.1 194.9L700.3 194.6L708.4 194.5L716.6 193.2L724.7 193L732.9 192.7L741 192.3L749.2 190.4L757.3 188.6L765.5 188L773.6 187.1L781.8 189.1L789.9 189.2L798 191L806.2 181.5L814.3 189.7L822.5 188.5L830.6 190L838.8 190.6L846.9 190.5L853.3 152.8" fill="none" pointer-events="visible" stroke="#2a78d6" stroke-width="2" stroke-linejoin="bevel" class="zr1-cls-6"></path>
+</g>
+<path d="M-5 -5l154.4 0l0 21l-154.4 0Z" transform="translate(61 298)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr1-cls-4"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(61 302)" fill="#2a78d6" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(61 302)" fill="#52514e">p50</text>
+<path d="M0 -4l37.5 0l0 11l-37.5 0Z" transform="translate(61 302)" fill="none" pointer-events="visible" ecmeta_series_index="1" ecmeta_data_index="0" ecmeta_ssr_type="legend" class="zr1-cls-7"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(114.48 302)" fill="#eb6834" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(114.48 302)" fill="#52514e">p95</text>
+<path d="M0 -4l37.5 0l0 11l-37.5 0Z" transform="translate(114.48 302)" fill="none" pointer-events="visible" ecmeta_series_index="2" ecmeta_data_index="1" ecmeta_ssr_type="legend" class="zr1-cls-7"></path>
+<path d="M0 0l14 0l0 3l-14 0Z" transform="translate(167.96 302)" fill="#1baf7a" ecmeta_series_index="3" ecmeta_data_index="2" ecmeta_ssr_type="legend" ecmeta_silent="true" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" x="19" y="1.5" transform="translate(167.96 302)" fill="#52514e">p99</text>
+<path d="M0 -4l37.5 0l0 11l-37.5 0Z" transform="translate(167.96 302)" fill="none" pointer-events="visible" ecmeta_series_index="3" ecmeta_data_index="2" ecmeta_ssr_type="legend" class="zr1-cls-7"></path>
+<g clip-path="url(#zr1-c2)">
+<path d="M58.4 161.3L64.8 164.5L73 196.3L81.1 194.8L89.3 195.9L97.4 195L105.6 194.6L113.7 194.7L121.9 196.9L130 193.9L138.2 194.5L146.3 195L154.5 194L162.6 193L170.8 194.3L178.9 194.6L187 196.7L195.2 196.1L203.3 195.8L211.5 196.2L219.6 195.3L227.8 187.2L235.9 183.9L244.1 195.9L252.2 193.4L260.4 198L268.5 190.2L276.7 195.8L284.8 196.9L293 195.7L301.1 195.4L309.2 195.5L317.4 195.6L325.5 195.2L333.7 195.8L341.8 194.8L350 196.3L358.1 196.3L366.3 195.8L374.4 193.6L382.6 195.4L390.7 194.4L398.9 194.8L407 192.4L415.2 192.4L423.3 191.9L431.4 193.9L439.6 193.5L447.7 194.6L455.9 194.6L464 193.6L472.2 193.5L480.3 195.6L488.5 194.1L496.6 194.3L504.8 194.9L512.9 193L521.1 191.2L529.2 190.3L537.4 190.1L545.5 185L553.6 189L561.8 190.3L569.9 187.7L578.1 182.1L586.2 168.8L594.4 184.6L602.5 182.1L610.7 186.2L618.8 181.6L627 178.4L635.1 151.3L643.3 183.3L651.4 188.6L659.6 187.6L667.7 188L675.8 189.8L684 190.5L692.1 190.2L700.3 188.4L708.4 189.7L716.6 186.3L724.7 187.6L732.9 187.6L741 185.2L749.2 178.5L757.3 176.1L765.5 177.6L773.6 134.8L781.8 181.9L789.9 176.9L798 183.9L806.2 152.6L814.3 178.9L822.5 171.5L830.6 179.3L838.8 183L846.9 179.5L853.3 102.7" fill="none" pointer-events="visible" stroke="#eb6834" stroke-width="2" stroke-linejoin="bevel" class="zr1-cls-6"></path>
+</g>
+<path d="M56 119L856 119" fill="none" pointer-events="visible" stroke="#d03b3b" stroke-width="1.5" stroke-dasharray="6,4" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" ecmeta_silent="true" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:10px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" xml:space="preserve" y="-5" transform="translate(61 113.4494)" fill="#d03b3b">합격선 p95 500ms</text>
+<g clip-path="url(#zr1-c3)">
+<path d="M58.4 159.4L64.8 162.8L73 193.6L81.1 192.7L89.3 194.5L97.4 192.2L105.6 188.6L113.7 191.1L121.9 195.8L130 187.7L138.2 187.9L146.3 188.7L154.5 191.8L162.6 188.3L170.8 191.3L178.9 191L187 190L195.2 189.7L203.3 193.3L211.5 191.4L219.6 192.4L227.8 184.6L235.9 181.1L244.1 193.3L252.2 188.7L260.4 194.2L268.5 188.5L276.7 189.9L284.8 195.2L293 190.8L301.1 191.7L309.2 192.1L317.4 192.1L325.5 192.6L333.7 192.9L341.8 190.7L350 192.3L358.1 192.5L366.3 190.4L374.4 190.6L382.6 191.8L390.7 189.9L398.9 192.2L407 189.6L415.2 189.2L423.3 184L431.4 190.2L439.6 191L447.7 191.8L455.9 190.9L464 189.5L472.2 189.4L480.3 194L488.5 189.4L496.6 192.1L504.8 192.6L512.9 189.3L521.1 188.7L529.2 187.2L537.4 186.9L545.5 176.4L553.6 180.7L561.8 188.3L569.9 184.4L578.1 179L586.2 163.3L594.4 180.4L602.5 178.2L610.7 182.7L618.8 170.9L627 171.4L635.1 131.5L643.3 178.7L651.4 184.7L659.6 178.7L667.7 183.6L675.8 182.3L684 187L692.1 181.6L700.3 183.7L708.4 184.9L716.6 179.1L724.7 181.9L732.9 181.2L741 180.7L749.2 173.9L757.3 167.3L765.5 168.8L773.6 129.9L781.8 174.2L789.9 170L798 176.4L806.2 146.7L814.3 172.3L822.5 165.8L830.6 166.9L838.8 178.9L846.9 167.7L853.3 100" fill="none" pointer-events="visible" stroke="#1baf7a" stroke-width="2" stroke-linejoin="bevel" class="zr1-cls-6"></path>
+</g>
+<path d="M-5 -5l206.9 0l0 39l-206.9 0Z" transform="translate(21 15)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#ccc" stroke-width="0" class="zr1-cls-4"></path>
+<text dominant-baseline="central" text-anchor="start" style="font-size:14px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;font-weight:600;" xml:space="preserve" y="7" transform="translate(21 15)" fill="#0b0b0b">응답 시간 (ms)</text>
+<text dominant-baseline="central" text-anchor="start" style="font-size:11px;font-family:Pretendard, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;" xml:space="preserve" y="23.5" transform="translate(21 15)" fill="#52514e">세로축은 로그 눈금(10배마다 같은 간격)</text>
+<defs >
+<clipPath id="zr1-c0">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr1-cls-4"></path>
+</clipPath>
+<clipPath id="zr1-c1">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr1-cls-5"></path>
+</clipPath>
+<clipPath id="zr1-c2">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr1-cls-5"></path>
+</clipPath>
+<clipPath id="zr1-c3">
+<path d="M55 55l802 0l0 194l-802 0Z" fill="#000" class="zr1-cls-5"></path>
+</clipPath>
+</defs>
+<style ><![CDATA[
+.zr1-cls-4:hover {
+pointer-events:none;
+}
+.zr1-cls-5:hover {
+cursor:pointer;
+fill:rgba(0,0,0,1);
+}
+.zr1-cls-6:hover {
+cursor:pointer;
+}
+.zr1-cls-7:hover {
+cursor:pointer;
+fill:rgba(0,0,0,0);
+}
+
+]]>
+
+</style>
 </svg>

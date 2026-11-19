@@ -3,7 +3,7 @@
 [스트레스 테스트 계획](../../docs/wiki/02-architecture/stress-test-plan.md)의 시나리오 ST-00~09를 k6로 실행하고, 서버 지표와 함께 표·그래프 보고서를 만듭니다. 도구 선택은 [ADR 0058](../../docs/wiki/02-architecture/adr/0058-k6-load-testing.md)에 있습니다.
 
 - k6는 설치하지 않고 Docker 이미지 `grafana/k6:1.3.0`으로 실행합니다(Docker Desktop 필요).
-- 보고서 생성은 Node(의존성 없음)로 합니다.
+- 보고서 생성은 Node로 하고, 그래프는 Apache ECharts 5.6.0을 서버 렌더링해 정적 SVG로 만듭니다. 처음 한 번 `tools/load-test`에서 `npm ci`를 실행합니다(k6 실행에는 필요 없음).
 - **운영 측정은 계획 8.6 「운영 측정 수칙」을 따르고, 실행 직전에 사람의 확인을 다시 받습니다.**
 
 ## 폴더

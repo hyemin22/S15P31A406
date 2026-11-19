@@ -2,7 +2,7 @@
 
 - 대상: prod (`learning-guide.dev.gscode.co.kr`)
 - 시작: 2026-11-17T05:58:30Z · 부하 시간 30.7분 · 모델 `ramping-vus`
-- 생성: 2026-11-17T06:30:19.711Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:31:45.156Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

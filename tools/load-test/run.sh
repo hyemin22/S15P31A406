@@ -101,5 +101,6 @@ fi
 set -e
 stop_samplers; trap - EXIT
 echo "k6 종료 코드: $CODE"
+[ -d "$HERE/node_modules/echarts" ] || echo "그래프 라이브러리가 없습니다. tools/load-test에서 npm ci를 먼저 실행하세요."
 node "$HERE/report/build-report.mjs" "$OUT" || echo "보고서 생성 실패(원본 결과는 $OUT에 있음)"
 exit "$CODE"

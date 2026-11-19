@@ -2,7 +2,7 @@
 
 - 대상: prod (`refining-news.dev.gscode.co.kr`)
 - 시작: 2026-11-17T05:30:02Z · 부하 시간 7.0분 · 모델 `constant-vus`
-- 생성: 2026-11-17T05:38:10.893Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:31:07.356Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 

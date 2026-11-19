@@ -2,7 +2,7 @@
 
 - 대상: prod (`stress-static.dev.gscode.co.kr`)
 - 시작: 2026-11-19T04:49:58Z · 부하 시간 5.4분 · 모델 `ramping-arrival-rate`
-- 생성: 2026-11-19T04:56:47.732Z (tools/load-test/report/build-report.mjs)
+- 생성: 2026-11-19T05:32:33.274Z (tools/load-test/report/build-report.mjs)
 
 ## 단계별 결과
 
