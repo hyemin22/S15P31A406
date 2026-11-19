@@ -5,6 +5,7 @@ import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppAccess
 import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.appaccess.repository.AppAccessSnapshotRepository
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlow
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
@@ -104,27 +105,26 @@ class AppAccessService(
         browsers.find(token, properties.authHost)?.takeIf { sessions.isActive(it.sessionId, it.memberId) }
 
     fun login(
-        state: String,
+        flow: AppLoginFlow,
         token: String,
     ): String {
-        val flow = flows.find(state)
         val address = policy.address(flow.host)
         val identity = browsers.find(token, properties.authHost) ?: throw AppAccessFailure(401)
         authorizeIdentity(address, identity)
-        val code = flows.bind(state, identity)
-        return "https://" + flow.host + "/_gscode/auth/callback?state=" + state + "&code=" + code
+        val code = flows.bind(flow, identity)
+        return "https://" + flow.host + "/_gscode/auth/callback?state=" + flow.id + "&code=" + code
     }
 
     fun complete(
-        state: String,
+        id: String,
         code: String,
-        verifier: String,
+        flowCookie: String?,
         host: String,
     ): Triple<String, BrowserIdentity, String> {
-        val completion = flows.consume(state, code, verifier, host)
+        val completion = flows.consume(id, code, flowCookie, host)
         val address = policy.address(host)
         authorizeIdentity(address, completion.identity)
-        return Triple(browsers.create(completion.identity), completion.identity, completion.flow.path)
+        return Triple(browsers.create(completion.identity), completion.identity, completion.path)
     }
 
     private fun environment(address: AppAddress) = if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD

@@ -40,6 +40,10 @@ enum class LoginStateType(
 ) {
     OIDC_REQUEST("gscode-oidc-request"),
     BROWSER_REUSE("gscode-oidc-browser"),
+
+    /** 앱 로그인 흐름: 인증 주소로 넘기는 state(흐름 ID·앱 호스트)와 앱 주소의 흐름 쿠키(흐름 ID·앱 호스트·돌아갈 경로). */
+    APP_FLOW_STATE("gscode-app-state"),
+    APP_FLOW_COOKIE("gscode-app-flow"),
 }
 
 data class OpenedLoginState(
