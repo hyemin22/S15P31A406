@@ -15,8 +15,9 @@ import { fileURLToPath } from 'node:url'
 // - Terraform(static.tf)의 버킷 정책에 익명(Principal *) 허용이 없고, 정적 게이트웨이 역할만 읽는지 봅니다.
 // - Docker가 있으면 렌더링한 사이드카·Nginx 설정을 한 네트워크 네임스페이스(pod처럼)에 띄웁니다. 서명을 확인하는 SeaweedFS(익명 읽기 없음)와
 //   EKS Pod Identity 에이전트 흉내(토큰을 확인하고 자격 증명을 주는 서버)를 써서, 서명 요청만 읽히고 실패 때 내부 오류 문구가 새지 않는지 봅니다.
-// - 정적 게이트웨이의 /assets/ 서버 캐시·pod 수·노드 분산·사이드카 자원 한도(S15P31A406-595)를 렌더링 결과로 보고,
-//   Docker가 있으면 두 번째 요청부터 캐시에서 나가는지(HIT), 사이드카가 멈춰도 캐시한 파일은 나가는지 봅니다.
+// - 정적 게이트웨이의 서버 캐시(/assets/는 S15P31A406-595, 그 밖의 확장자 있는 파일은 S15P31A406-611)·pod 수·노드 분산·사이드카 자원 한도를 렌더링 결과로 보고,
+//   Docker가 있으면 두 번째 요청부터 캐시에서 나가는지(HIT), 정적 루트(버전)가 바뀌면 새로 받는지, HTML 문서·큰 파일은 저장하지 않는지,
+//   사이드카가 멈춰도 캐시한 파일은 나가는지 봅니다.
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const kubectl = process.env.KUBECTL_BINARY || 'kubectl'
 const docker = process.env.DOCKER_BINARY || 'docker'
@@ -131,7 +132,11 @@ const nginxLocation = (text, header) => {
   return text.slice(start, text.indexOf('\n    }\n', start))
 }
 
-test('정적 게이트웨이는 /assets/만 정적 루트를 넣은 키로 pod의 디스크에 캐시한다(S15P31A406-595)', () => {
+// 서버 캐시를 쓰는 location이 공통으로 가져야 하는 줄입니다. 두 location이 따로 놀지 않게 같은 줄인지 봅니다.
+const cacheLines = (location) => location.split('\n').map((line) => line.trim())
+  .filter((line) => /^(proxy_cache|proxy_no_cache|proxy_ignore_headers)\b/.test(line))
+
+test('정적 게이트웨이는 HTML이 아닌 파일을 정적 루트를 넣은 키로 pod의 디스크에 캐시한다(S15P31A406-595·611)', () => {
   const cachePath = template.match(/^proxy_cache_path (\S+) (.+);$/m)
   assert.ok(cachePath, 'proxy_cache_path가 필요합니다')
   assert.equal(cachePath[1], '/var/cache/nginx/static-assets')
@@ -148,8 +153,30 @@ test('정적 게이트웨이는 /assets/만 정적 루트를 넣은 키로 pod�
   assert.ok(assets.indexOf('if ($unsafe_path) { return 404; }') < assets.indexOf('proxy_cache '))
   assert.match(assets, /^\s+proxy_ignore_headers Set-Cookie Cache-Control Expires /m)
   assert.match(assets, /add_header Cache-Control "public, max-age=31536000, immutable";/)
-  // 이름이 버전마다 같은 파일(index.html, SPA 경로, 확장자 있는 파일)과 다른 포트는 서버에 캐시하지 않습니다.
-  assert.equal([...template.matchAll(/^\s+proxy_cache /gm)].length, 1)
+  assert.match(assets, /^\s+proxy_no_cache \$cache_skip_large;$/m)
+
+  // /assets/ 밖의 확장자 있는 파일(앱 public/)도 같은 키·같은 설정으로 캐시합니다(S15P31A406-611). 브라우저는 이름이 버전마다 같아 매번 확인합니다.
+  const files = nginxLocation(template, 'location ~ \\.[A-Za-z0-9]+$')
+  assert.deepEqual(cacheLines(files), cacheLines(assets))
+  assert.match(files, /add_header Cache-Control "no-cache";/)
+  assert.ok(!/immutable/.test(files))
+  assert.match(files, /add_header X-Cache-Status \$upstream_cache_status;/)
+  assert.ok(files.indexOf('if ($static_root = "") { return 404; }') < files.indexOf('proxy_cache '))
+  assert.ok(files.indexOf('if ($unsafe_path) { return 404; }') < files.indexOf('proxy_cache '))
+  // HTML 문서는 확장자 location보다 먼저 잡아 서버에 캐시하지 않습니다(정규식 location은 적힌 순서로 고름).
+  const html = nginxLocation(template, 'location ~* \\.html?$')
+  assert.ok(template.indexOf('location ~* \\.html?$') < template.indexOf('location ~ \\.[A-Za-z0-9]+$'))
+  assert.deepEqual(cacheLines(html), [])
+  assert.match(html, /add_header Cache-Control "no-cache";/)
+  // SPA 경로·index.html(location /, @spa)과 다른 포트는 서버에 캐시하지 않습니다.
+  assert.equal([...template.matchAll(/^\s+proxy_cache /gm)].length, 2)
+
+  // 큰 응답(Content-Length 50,000,000바이트 이상 또는 없음)은 저장하지 않습니다. nginx map의 정규식을 같은 값으로 따져 봅니다.
+  const skip = template.match(/^map \$upstream_http_content_length \$cache_skip_large \{\n\s+default 1;\n\s+"~(.+)" 0;\n\}$/m)
+  assert.ok(skip, 'cache_skip_large map이 필요합니다')
+  const cacheable = (length) => new RegExp(skip[1]).test(length)
+  for (const length of ['0', '1', '4194304', '9999999', '10000000', '49999999']) assert.ok(cacheable(length), length)
+  for (const length of ['', '50000000', '99999999', '100000000', '5000000000', '-1', '1e9']) assert.ok(!cacheable(length), length)
 
   // 머리말 JS·CSS(해시 이름)는 브라우저에 오래, 나머지 머리말 파일은 매번 확인합니다.
   assert.match(nginxLocation(template, 'location ^~ /_gscode/shell/assets/'), /add_header Cache-Control "public, max-age=31536000, immutable";/)
@@ -243,7 +270,10 @@ const request = (port, pathname, { method = 'GET', headers = {}, body } = {}) =>
     const outgoing = http.request({ host: '127.0.0.1', port, path: pathname, method, headers }, (response) => {
       const chunks = []
       response.on('data', (chunk) => chunks.push(chunk))
-      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }))
+      response.on('end', () => {
+        const raw = Buffer.concat(chunks)
+        resolve({ status: response.statusCode, headers: response.headers, raw, body: raw.toString('utf8') })
+      })
     })
     outgoing.on('error', reject)
     outgoing.end(body)
@@ -342,16 +372,31 @@ test('서명 사이드카와 Nginx를 한 pod처럼 띄우면 서명 요청만 �
       // 한글·공백 파일 이름은 인코딩된 경로 그대로 서명돼야 합니다(ADR 0015).
       '/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js': ['text/javascript', 'console.log("한글")'],
       '/logo.svg': ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+      '/about.html': ['text/html', '<!doctype html><title>about</title>'],
     }
+    // 앱 public/에 둔 큰 파일 자리(S15P31A406-611). Go 서버가 Content-Length를 스스로 붙이는 크기(수 KB)보다 커야
+    // 사이드카가 S3의 Content-Length를 넘기는지(큰 응답 제외 map이 읽음)까지 확인됩니다.
+    const largePath = '/loadtest/large-1mb.bin'
+    const largeBody = Buffer.alloc(1024 * 1024, 'gscode-611-')
+    // 다음 버전(다른 정적 루트)의 같은 경로는 내용이 다릅니다.
+    const nextRoot = '/fuel-price-3/sha256-' + 'c'.repeat(64)
+    const nextBody = Buffer.alloc(1024 * 1024 + 7, 'next-release-')
+    // 서버 캐시에 넣지 않는 크기(50,000,000바이트)입니다.
+    const hugePath = '/loadtest/huge.bin'
+    const hugeBody = Buffer.alloc(50_000_000, 'h')
     const uploadPort = port(uploader)
-    for (const [file, [type, body]] of Object.entries(files)) {
+    const upload = async (prefix, file, type, body) => {
       let response
       for (let attempt = 0; attempt < 20 && response?.status !== 200; attempt++) {
-        response = await request(uploadPort, '/' + bucket + appRoot + file, { method: 'PUT', headers: { 'Content-Type': type }, body }).catch(() => null)
+        response = await request(uploadPort, '/' + bucket + prefix + file, { method: 'PUT', headers: { 'Content-Type': type }, body }).catch(() => null)
         if (response?.status !== 200) await delay(500)
       }
       assert.equal(response?.status, 200, file + ' 올리기 실패: ' + response?.body)
     }
+    for (const [file, [type, body]] of Object.entries(files)) await upload(appRoot, file, type, body)
+    await upload(appRoot, largePath, 'application/octet-stream', largeBody)
+    await upload(nextRoot, largePath, 'application/octet-stream', nextBody)
+    await upload(appRoot, hugePath, 'application/octet-stream', hugeBody)
 
     // 서명 없는 요청(지금까지 VPC 엔드포인트로 허용되던 익명 읽기)은 막힙니다.
     const anonymous = spawnSync(docker, ['exec', seaweed, 'wget', '-q', '-O', '-', 'http://127.0.0.1:8333/' + bucket + appRoot + '/index.html'],
@@ -420,6 +465,61 @@ test('서명 사이드카와 Nginx를 한 pod처럼 띄우면 서명 요청만 �
       assert.equal(index.headers['cache-control'], 'no-cache')
     })
 
+    await t.test('/assets/ 밖의 파일도 정적 루트별로 캐시하고, HTML 문서와 큰 파일은 캐시하지 않는다(S15P31A406-611)', async () => {
+      const first = await get(largePath)
+      assert.equal(first.status, 200)
+      assert.equal(first.headers['x-cache-status'], 'MISS')
+      assert.ok(first.raw.equals(largeBody))
+      // 사이드카가 S3의 Content-Length를 넘겨야 큰 응답 제외 map이 크기를 읽습니다(없으면 저장하지 않음).
+      assert.equal(first.headers['content-length'], String(largeBody.length))
+      const second = await get(largePath)
+      assert.equal(second.status, 200)
+      assert.equal(second.headers['x-cache-status'], 'HIT')
+      assert.ok(second.raw.equals(largeBody))
+      assert.equal(second.headers['content-type'], 'application/octet-stream')
+      // 이름이 버전마다 같으므로 브라우저는 계속 매번 확인합니다. 확인(304)·Range·HEAD도 캐시에서 답합니다.
+      assert.equal(second.headers['cache-control'], 'no-cache')
+      assert.ok(!Object.keys(second.headers).some((key) => key.startsWith('x-amz-') || key === 'set-cookie'))
+      assert.equal((await get(largePath, { 'If-None-Match': second.headers.etag })).status, 304)
+      const range = await get(largePath, { Range: 'bytes=0-5' })
+      assert.equal(range.status, 206)
+      assert.equal(range.body, 'gscode')
+      assert.equal((await request(gateway, largePath, { method: 'HEAD', headers: { 'X-GSCode-Static-Root': appRoot } })).status, 200)
+      // 앞의 하위 테스트에서 받은 작은 파일도 저장돼 있습니다.
+      assert.equal((await get('/logo.svg')).headers['x-cache-status'], 'HIT')
+
+      // 새 버전(정적 루트가 다름)은 같은 경로라도 새로 받고, 이전 버전 키의 내용은 그대로입니다.
+      const getNext = (pathname) => request(gateway, pathname, { headers: { 'X-GSCode-Static-Root': nextRoot } })
+      const next = await getNext(largePath)
+      assert.equal(next.status, 200)
+      assert.equal(next.headers['x-cache-status'], 'MISS')
+      assert.ok(next.raw.equals(nextBody))
+      assert.equal((await getNext(largePath)).headers['x-cache-status'], 'HIT')
+      const previous = await get(largePath)
+      assert.equal(previous.headers['x-cache-status'], 'HIT')
+      assert.ok(previous.raw.equals(largeBody))
+      // 다른 버전에 없는 파일은 캐시와 상관없이 404입니다.
+      assert.equal((await getNext('/logo.svg')).status, 404)
+
+      // HTML 문서(SPA 경로, index.html, 다른 .html)는 서버에 저장하지 않습니다.
+      for (const pathname of ['/', '/reports/2026', '/index.html', '/about.html']) {
+        for (let i = 0; i < 2; i++) {
+          const response = await get(pathname)
+          assert.equal(response.status, 200, pathname)
+          assert.equal(response.headers['x-cache-status'], undefined, pathname)
+          assert.equal(response.headers['cache-control'], 'no-cache', pathname)
+        }
+      }
+
+      // 큰 응답은 저장하지 않고 매번 사이드카로 읽습니다.
+      for (let i = 0; i < 2; i++) {
+        const huge = await get(hugePath)
+        assert.equal(huge.status, 200)
+        assert.equal(huge.raw.length, hugeBody.length)
+        assert.equal(huge.headers['x-cache-status'], 'MISS')
+      }
+    })
+
     await t.test('사이드카는 pod 밖에서 닿지 않는다(서명을 빌려 쓸 수 없음)', () => {
       const outside = spawnSync(docker, ['exec', seaweed, 'wget', '-T', '3', '-q', '-O', '-', 'http://' + pod + ':8090/' + bucket + appRoot + '/index.html'],
         { encoding: 'utf8', windowsHide: true })
@@ -434,7 +534,8 @@ test('서명 사이드카와 Nginx를 한 pod처럼 띄우면 서명 요청만 �
         response = await get('/').catch(() => null)
         if (response?.status !== 502) await delay(200)
       }
-      for (const pathname of ['/', '/reports/2026', '/logo.svg', '/assets/app-1a2b.js']) {
+      // 아직 캐시하지 않은 파일만 봅니다(앞에서 받은 /logo.svg 등은 캐시에서 나감).
+      for (const pathname of ['/', '/reports/2026', '/about.html', '/never-fetched.svg', '/assets/app-1a2b.js']) {
         const failed = await get(pathname)
         assert.equal(failed.status, 502, pathname)
         assert.equal(failed.body, 'Bad Gateway\n', pathname)
@@ -444,13 +545,17 @@ test('서명 사이드카와 Nginx를 한 pod처럼 띄우면 서명 요청만 �
       assert.match(logs.stdout + logs.stderr, /NoCredentialProviders/, '사이드카 로그에는 원인이 남아야 합니다')
     })
 
-    await t.test('사이드카가 멈추면 502를 준다. 캐시한 /assets/ 파일은 그대로 나간다', async () => {
+    await t.test('사이드카가 멈추면 502를 준다. 캐시한 파일(/assets/와 그 밖)은 그대로 나간다', async () => {
       run(docker, ['rm', '-f', name('signer')])
-      const failed = await get('/')
-      assert.equal(failed.status, 502)
-      assert.equal(failed.body, 'Bad Gateway\n')
-      const cached = await get('/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js')
-      assert.equal(cached.status, 200)
-      assert.equal(cached.headers['x-cache-status'], 'HIT')
+      for (const pathname of ['/', '/about.html', hugePath]) {
+        const failed = await get(pathname)
+        assert.equal(failed.status, 502, pathname)
+        assert.equal(failed.body, 'Bad Gateway\n', pathname)
+      }
+      for (const pathname of ['/assets/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC-1a2b.js', '/logo.svg', largePath]) {
+        const cached = await get(pathname)
+        assert.equal(cached.status, 200, pathname)
+        assert.equal(cached.headers['x-cache-status'], 'HIT', pathname)
+      }
     })
   })
