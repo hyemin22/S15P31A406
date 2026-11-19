@@ -120,6 +120,11 @@ class OidcBrowserFlowTests {
         val query: Map<String, String>,
     )
 
+    // 앱 로그인 state를 연 값(흐름 ID·앱 호스트·만료). 로그인 진행 쿠키에는 이 값만 담겨 콜백에서 그대로 돌아옵니다.
+    private val flowExpiry = Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+
+    private fun flowFor(appState: String) = AppLoginFlow(appState.take(43), "sales.dev.gscode.co.kr", flowExpiry)
+
     @TestConfiguration(proxyBeanMethods = false)
     class RedisOnly {
         @Bean
@@ -157,7 +162,7 @@ class OidcBrowserFlowTests {
         browserCookie: Cookie? = null,
         provider: IdentityProvider = IdentityProvider.DEV,
     ): Started {
-        appState?.let { given(flows.find(it)).willReturn(AppLoginFlow("sales.dev.gscode.co.kr", "/dashboard")) }
+        appState?.let { given(flows.find(it)).willReturn(flowFor(it)) }
         browserCookie?.let { browser.cookies[it.name] = it.value }
         val sent = browser.snapshot()
         val result =
@@ -223,7 +228,7 @@ class OidcBrowserFlowTests {
         }
         // 둘 다 켜져 있으면 고를 수 있는 포털 로그인 화면으로, 고른 뒤에는 그 등록 정보로 보냅니다.
         mvc.get("/api/v1/auth/sso/login").andExpect { redirectedUrl("https://gscode.localhost:5173/login") }
-        given(flows.find("5".repeat(64))).willReturn(AppLoginFlow("sales.dev.gscode.co.kr", "/dashboard"))
+        given(flows.find("5".repeat(64))).willReturn(flowFor("5".repeat(64)))
         mvc.get("/api/v1/auth/sso/login?appState=" + "5".repeat(64)).andExpect {
             redirectedUrl("https://gscode.localhost:5173/login?appState=" + "5".repeat(64))
         }
@@ -304,7 +309,7 @@ class OidcBrowserFlowTests {
             .willReturn(BrowserLoginGrant("a".repeat(64), Instant.now().plusSeconds(300), newMemberId = 41))
         val state = "6".repeat(64)
         val target = "https://app.example.invalid/_gscode/auth/callback?state=synthetic"
-        given(access.login(state, "a".repeat(64))).willReturn(target)
+        given(access.login(flowFor(state), "a".repeat(64))).willReturn(target)
         assertEquals(target, complete(start(state)).response.redirectedUrl)
     }
 
@@ -471,7 +476,7 @@ class OidcBrowserFlowTests {
         assertEquals(started.authorization.redirectUri, restored.redirectUri)
         assertEquals(started.authorization.additionalParameters, restored.additionalParameters)
         assertEquals(started.authorization.attributes, restored.attributes)
-        assertEquals("7".repeat(64), callback.getAttribute(ConcurrentOidcRequestRepository.APP_STATE))
+        assertEquals(flowFor("7".repeat(64)), callback.getAttribute(ConcurrentOidcRequestRepository.APP_FLOW))
         assertTrue(assertNotNull(response.getHeader("Set-Cookie")).contains("Max-Age=0"))
         // 키를 바꾼 직후 이전 키를 previous-key로 둔 pod도 엽니다. 키가 다른 pod는 열지 못합니다.
         val rotated = Base64.getEncoder().encodeToString(ByteArray(32) { 7 })
@@ -479,7 +484,7 @@ class OidcBrowserFlowTests {
         assertNull(instance(LoginStateProperties(rotated)).loadAuthorizationRequest(callback))
         // 시작한 요청의 메모리를 쓰지 않으므로 쿠키만 받은 콜백도 성공합니다.
         val target = "https://sales.dev.gscode.co.kr/_gscode/auth/callback?state=pod-b"
-        given(access.login("7".repeat(64), "a".repeat(64))).willReturn(target)
+        given(access.login(flowFor("7".repeat(64)), "a".repeat(64))).willReturn(target)
         assertEquals(target, complete(started).response.redirectedUrl)
     }
 
@@ -499,7 +504,7 @@ class OidcBrowserFlowTests {
         val second = start("2".repeat(64), first.browser)
         for ((started, state) in listOf(second to "2".repeat(64), first to "1".repeat(64))) {
             val target = "https://sales.dev.gscode.co.kr/_gscode/auth/callback?state=$state&code=synthetic"
-            given(access.login(state, "a".repeat(64))).willReturn(target)
+            given(access.login(flowFor(state), "a".repeat(64))).willReturn(target)
             val result = complete(started)
             assertEquals(302, result.response.status)
             assertEquals(target, result.response.redirectedUrl)
@@ -514,7 +519,7 @@ class OidcBrowserFlowTests {
         assertFalse(first.browser.cookies.containsKey(first.cookie.name))
         assertTrue(first.browser.cookies.containsKey(second.cookie.name))
         val target = "https://sales.dev.gscode.co.kr/_gscode/auth/callback?state=second"
-        given(access.login("4".repeat(64), "a".repeat(64))).willReturn(target)
+        given(access.login(flowFor("4".repeat(64)), "a".repeat(64))).willReturn(target)
         assertEquals(target, complete(second).response.redirectedUrl)
         assertEquals(401, complete(first).response.status)
     }

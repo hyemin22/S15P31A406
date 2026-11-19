@@ -47,7 +47,7 @@ GS칼텍스는 비상장사지만 정기보고서를 DART에 공시합니다. �
 | --- | --- | --- |
 | 플랫폼 백엔드(auth·deployment·ops) | 각 pod 1개, CPU 요청 100m·상한 없음, 메모리 한도 1Gi(deployment는 RAG로 1600Mi), 힙은 한도의 75%(deployment는 768MB 고정) | `infra/helm/platform-apps/values.yaml` |
 | 커넥션 풀·스레드 | 따로 설정하지 않아 Hikari 기본 10, Tomcat 기본 200 | 각 모듈 `application.*` |
-| 상태 확인 | `/actuator/health`, 응답 제한은 Kubernetes 기본 1초, 준비 확인 10초마다, 생존 확인 20초마다 3회 실패 시 재시작 | `infra/helm/platform-apps/templates/_helpers.tpl` |
+| 상태 확인 | `/actuator/health`, 응답 제한은 Kubernetes 기본 1초, 준비 확인 10초마다, 생존 확인 20초마다 3회 실패 시 재시작. 측정 뒤 S15P31A406-596에서 생존·준비를 나누고 응답 제한을 3초로 바꿈([7.7](#77-목표-3000명--챌린지-5000명-용량-설계) 핵심 전략 3) | `infra/helm/platform-apps/templates/_helpers.tpl` |
 | 자동 확장 | HPA 없음. pod가 늘지 않으므로 Cluster Autoscaler도 노드를 늘리지 않음 | 차트 |
 | 노드 | t4g.medium(2 vCPU, 4GiB), platform·service 그룹 각각 최대 3대 | `infra/terraform/platform/`, [ADR 0022](adr/0022-eks-node-autoscaling.md) |
 | Envoy | pod 2개 | `infra/k8s/eks/envoyproxy.yaml` |
@@ -232,6 +232,8 @@ flowchart LR
 
 ### 7.3 Redis가 가득 차는 공격
 
+> 구현(S15P31A406-600, [ADR 0060 보완](adr/0060-oidc-login-state-jwe-cookie.md#보완-앱-로그인-흐름도-로그인-전에는-서버에-두지-않는다-s15p31a406-600-2026-11-19)): 앱 로그인 흐름의 로그인 전 Redis 키를 없앴습니다. 시작은 흐름 쿠키·state(JWE)만 만들고, 중앙 로그인을 확인한 뒤에만 일회용 코드를 Redis에 둡니다. 7.2와 합쳐 로그인 전 경로는 Redis에 쓰지 않습니다. 아래 방어 층 1·2·5(IP 제한, Envoy 요청 제한, Redis 메모리 감시)는 여전히 후속입니다.
+
 - 로그인 전 주소가 Redis에 쓰면, 익명 요청으로 128MB(noeviction)를 채워 모든 사용자의 로그인·세션 쓰기를 실패시킬 수 있습니다.
 - **같은 위험이 지금도 있습니다**: `/_gscode/auth/start`가 로그인 전에 `auth:app-flow:*` 키를 10분 TTL로 만듭니다(`AppLoginFlowRepository.kt`). 브라우저당 8개 제한은 쿠키 개수로 세므로 쿠키를 보내지 않으면 우회됩니다.
 - 방어 층:
@@ -342,11 +344,14 @@ S15P31A406-602에서 반영했습니다.
    - **구현(S15P31A406-598, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), 사용자 결정으로 채택)**: Redis는 Lua 한 번으로 읽고(판정 요청 하나가 `EVALSHA` 하나임을 테스트로 확인), 회원은 pod 메모리에 1초(최대 1만 명, 0s면 끔) 둡니다. 권한 회수는 역할 변경 API·로그아웃이면 즉시, 알림 없는 SQL 변경이면 최대 1초 늦습니다. 효과는 재측정(S15P31A406-605)으로 확인합니다.
    - 필요 CPU는 3,000명 약 1.6 vCPU, 5,000명 약 2.6 vCPU이고, DB 쿼리도 거의 사라집니다.
 2. **auth 여러 pod**: 7.1·7.2(JWE 쿠키, 분산 배치, PodDisruptionBudget, CPU 요청 현실화)에 HPA를 더합니다. 목표는 최소 3·최대 4, 챌린지는 최대 6입니다.
-3. **상태 확인 분리**
+3. **상태 확인 분리** (S15P31A406-596에서 반영, 운영은 다음 릴리스부터)
    - 세 백엔드 모두 이미 `management.endpoint.health.probes.enabled=true`입니다.
    - 생존은 `/actuator/health/liveness`(DB·Redis를 보지 않음), 준비는 `/actuator/health/readiness`로 나눕니다.
-   - 응답 제한을 1초에서 3초로 늘립니다.
-   - 그러면 바쁘다는 이유만으로는 재시작되지 않습니다. 차트 설정만 바꾸면 됩니다.
+   - 각 백엔드 설정에 그룹을 적어 둡니다(`management.endpoint.health.group.liveness.include=livenessState`, `readiness.include=readinessState`). 그룹에 DB·Redis가 없는지 각 모듈 테스트가 확인합니다.
+   - 준비 확인에도 DB·Redis를 넣지 않습니다. pod가 1개라 포화 때 DB 연결 대기로 준비 확인이 실패하면, 느려지는 대신 연결 대상이 0개가 되어 전면 503이 되기 때문입니다.
+   - DB·Redis까지 보는 전체 상태(`/actuator/health`)는 처음 뜰 때의 시작 확인(startupProbe)만 씁니다. 연결이 안 되는 새 pod가 기존 pod를 대신하지 않게 합니다.
+   - 세 확인 모두 응답 제한을 1초에서 3초로 늘립니다. 주기와 실패 횟수(시작 5초 × 36, 준비 10초, 생존 20초 × 3)는 그대로입니다.
+   - 그러면 바쁘다는 이유만으로는 재시작되지 않습니다. 앱이 3초 안에 생존 확인에도 답하지 못하는 상태가 약 1분 이어질 때만 재시작합니다. 효과는 재측정(S15P31A406-605)의 ST-01로 확인합니다.
 
 #### 구성 요소별 설계
 
@@ -659,11 +664,11 @@ S15P31A406-602에서 반영했습니다.
 | S15P31A406-580 | pod 1개 상태 그대로 스트레스 테스트(기준선), 이 문서의 측정 결과 |
 | S15P31A406-607 | 트러블슈팅·회고 문서([회고](stress-test-retrospective.md)) |
 | S15P31A406-599 (A) | Entra 진행 정보를 JWE 쿠키로 옮기고(7.2) auth pod 3개(7.1). 분산 배치, PDB, 「시작 A·콜백 B」 통합 테스트, 문서 갱신. 같은 시나리오로 다시 측정. **코드·차트 병합**([ADR 0060](adr/0060-oidc-login-state-jwe-cookie.md)), SSM 키 등록·켜기·재측정은 사람(운영 인프라 매뉴얼 10-16), HPA는 metrics-server 설치 뒤 |
-| S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3) |
+| S15P31A406-600 (B · 보안) | 앱 로그인 흐름(`/_gscode/auth/start`)의 로그인 전 Redis 키를 같은 방식으로 바꿈(7.3). **병합**([ADR 0060 보완](adr/0060-oidc-login-state-jwe-cookie.md)), 운영은 auth 릴리스만 하면 됨 |
 | S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한·pod 3·머리말 파일 캐시(7.5). 매니페스트 반영, 운영은 master 릴리스 뒤 K에서 재측정 |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한·만료 전 미리 갱신(7.4). 템플릿 반영 완료, 운영 재측정(ST-05 만료 순간 실행 1건)은 릴리스와 측정 앱 반영 뒤 |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩·스트리밍, 알림 주기 조회 조건(보이는 탭, 60초), 헬스체크 공통 경로 장애 묶기(7.6, 반영). ST-06·ST-09 재측정은 K에서 |
-| S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
+| S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7). 설정·차트 반영, 운영은 다음 플랫폼 릴리스부터 |
 | S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7). 구현, [ADR 0059](adr/0059-auth-decision-member-memory-cache.md), auth 풀 10 → 5 |
 | S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2. 측정 시간에만 켜고 되돌림(7.7, 8.7). Terraform `challenge_mode`와 `infra/k8s/eks/challenge-mode.sh`로 켜고 끔. 절차·비용·공지·점검은 [챌린지 측정 구성 켜고 끄기](../03-conventions/challenge-capacity-runbook.md). 인증 서버 HPA는 A(599)와 metrics-server 뒤로 미룸. 실제 수행은 L(606) 때 |
 | S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1). → 내장 글꼴을 빼고 기기 글꼴(설치된 Pretendard, 없으면 시스템 한글 글꼴)로 표시. 응답 약 43KB, 생성기와 auth 테스트가 64KiB 상한을 검사. 측정은 9.1 |
