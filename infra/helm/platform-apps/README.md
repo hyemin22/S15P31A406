@@ -35,6 +35,20 @@ GUIDE-05 다운로드의 S3 최초 읽기·검증과 파일 전송이 Envoy 기�
 
 세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 애플리케이션 기본값도 꺼짐이고 로컬 `bootRun`만 켜므로(S15P31A406-573), 이 값은 이미지 기본값이 바뀌어도 운영에서 문서가 새지 않게 하는 이중 안전장치입니다. 바깥에서는 Gateway 경로상으로도 닿지 않습니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
 
+## 백엔드 상태 확인
+
+세 백엔드(인증·배포 플랫폼·운영 관리)의 프로브는 `_helpers.tpl`의 `platform-apps.backendProbes` 하나로 그립니다(S15P31A406-596).
+
+| 프로브 | 경로 | 보는 것 | 주기 · 응답 제한 · 실패 횟수 |
+| --- | --- | --- | --- |
+| 시작(startup) | `/actuator/health` | 앱 + DB(+ 인증 서버는 Redis) | 5초 · 3초 · 36번(최대 3분) |
+| 준비(readiness) | `/actuator/health/readiness` | 앱 상태(`readinessState`)만 | 10초 · 3초 · 3번 |
+| 생존(liveness) | `/actuator/health/liveness` | 앱 상태(`livenessState`)만 | 20초 · 3초 · 3번 |
+
+- 스트레스 테스트에서 auth가 초당 약 900~1,060건에 포화되자, DB·Redis까지 보는 `/actuator/health`가 응답 제한 1초를 넘겨 생존 확인 실패로 재시작했고 pod가 1개라 전면 503이 났습니다([계획 7.7](../../../docs/wiki/02-architecture/stress-test-plan.md#77-목표-3000명--챌린지-5000명-용량-설계)).
+- 생존·준비 그룹 구성은 각 백엔드 설정(`management.endpoint.health.group.*`)에 있고, 그룹에 DB·Redis가 없는지 각 모듈 테스트가 확인합니다.
+- 준비 확인에도 DB·Redis를 넣지 않습니다. pod가 1개라 준비 확인이 실패하면 느려지는 대신 전면 503이 되기 때문입니다. DB·Redis 연결은 처음 뜰 때 시작 확인이 봅니다.
+
 ## 모니터링·알림 비밀값
 
 운영 관리와 인증 서버가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, Teams·Outlook 웹훅은 Parameter Store `<global.ssmPrefix>/service-tokens/...`·`<global.ssmPrefix>/ops/...`에서 읽습니다(S15P31A406-271). `secrets.auth.*`·`secrets.ops.*`로 키마다 켭니다. 운영 SSM에 모두 등록해(2026-10-27) 차트 기본값은 모두 true입니다. 다른 환경에서 값을 등록하지 않았으면 그 키를 false로 넘깁니다. 경로 목록과 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
@@ -124,4 +138,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. `redis-auth.test.mjs`는 Redis 비밀번호 인자·Secret 참조(Redis와 인증 서버만)와 인증 서버 pod만 받는 Redis NetworkPolicy를 검사합니다. `actuator-routes.test.mjs`는 세 플랫폼 주소의 `/actuator`를 정적 게이트웨이 404 안내로 보내는지와 백엔드 프로브 경로를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. `redis-auth.test.mjs`는 Redis 비밀번호 인자·Secret 참조(Redis와 인증 서버만)와 인증 서버 pod만 받는 Redis NetworkPolicy를 검사합니다. `actuator-routes.test.mjs`는 세 플랫폼 주소의 `/actuator`를 정적 게이트웨이 404 안내로 보내는지와 세 백엔드의 프로브 경로(시작은 전체 상태, 준비·생존은 프로브 그룹)·응답 제한 3초를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.

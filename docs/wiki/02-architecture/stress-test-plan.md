@@ -47,7 +47,7 @@ GS칼텍스는 비상장사지만 정기보고서를 DART에 공시합니다. �
 | --- | --- | --- |
 | 플랫폼 백엔드(auth·deployment·ops) | 각 pod 1개, CPU 요청 100m·상한 없음, 메모리 한도 1Gi(deployment는 RAG로 1600Mi), 힙은 한도의 75%(deployment는 768MB 고정) | `infra/helm/platform-apps/values.yaml` |
 | 커넥션 풀·스레드 | 따로 설정하지 않아 Hikari 기본 10, Tomcat 기본 200 | 각 모듈 `application.*` |
-| 상태 확인 | `/actuator/health`, 응답 제한은 Kubernetes 기본 1초, 준비 확인 10초마다, 생존 확인 20초마다 3회 실패 시 재시작 | `infra/helm/platform-apps/templates/_helpers.tpl` |
+| 상태 확인 | `/actuator/health`, 응답 제한은 Kubernetes 기본 1초, 준비 확인 10초마다, 생존 확인 20초마다 3회 실패 시 재시작. 측정 뒤 S15P31A406-596에서 생존·준비를 나누고 응답 제한을 3초로 바꿈([7.7](#77-목표-3000명--챌린지-5000명-용량-설계) 핵심 전략 3) | `infra/helm/platform-apps/templates/_helpers.tpl` |
 | 자동 확장 | HPA 없음. pod가 늘지 않으므로 Cluster Autoscaler도 노드를 늘리지 않음 | 차트 |
 | 노드 | t4g.medium(2 vCPU, 4GiB), platform·service 그룹 각각 최대 3대 | `infra/terraform/platform/`, [ADR 0022](adr/0022-eks-node-autoscaling.md) |
 | Envoy | pod 2개 | `infra/k8s/eks/envoyproxy.yaml` |
@@ -311,11 +311,14 @@ flowchart LR
    - 둘을 하면 판정 1회 약 0.7~1ms를 기대합니다(추정, ST-01 전후로 확인).
    - 필요 CPU는 3,000명 약 1.6 vCPU, 5,000명 약 2.6 vCPU이고, DB 쿼리도 거의 사라집니다.
 2. **auth 여러 pod**: 7.1·7.2(JWE 쿠키, 분산 배치, PodDisruptionBudget, CPU 요청 현실화)에 HPA를 더합니다. 목표는 최소 3·최대 4, 챌린지는 최대 6입니다.
-3. **상태 확인 분리**
+3. **상태 확인 분리** (S15P31A406-596에서 반영, 운영은 다음 릴리스부터)
    - 세 백엔드 모두 이미 `management.endpoint.health.probes.enabled=true`입니다.
    - 생존은 `/actuator/health/liveness`(DB·Redis를 보지 않음), 준비는 `/actuator/health/readiness`로 나눕니다.
-   - 응답 제한을 1초에서 3초로 늘립니다.
-   - 그러면 바쁘다는 이유만으로는 재시작되지 않습니다. 차트 설정만 바꾸면 됩니다.
+   - 각 백엔드 설정에 그룹을 적어 둡니다(`management.endpoint.health.group.liveness.include=livenessState`, `readiness.include=readinessState`). 그룹에 DB·Redis가 없는지 각 모듈 테스트가 확인합니다.
+   - 준비 확인에도 DB·Redis를 넣지 않습니다. pod가 1개라 포화 때 DB 연결 대기로 준비 확인이 실패하면, 느려지는 대신 연결 대상이 0개가 되어 전면 503이 되기 때문입니다.
+   - DB·Redis까지 보는 전체 상태(`/actuator/health`)는 처음 뜰 때의 시작 확인(startupProbe)만 씁니다. 연결이 안 되는 새 pod가 기존 pod를 대신하지 않게 합니다.
+   - 세 확인 모두 응답 제한을 1초에서 3초로 늘립니다. 주기와 실패 횟수(시작 5초 × 36, 준비 10초, 생존 20초 × 3)는 그대로입니다.
+   - 그러면 바쁘다는 이유만으로는 재시작되지 않습니다. 앱이 3초 안에 생존 확인에도 답하지 못하는 상태가 약 1분 이어질 때만 재시작합니다. 효과는 재측정(S15P31A406-605)의 ST-01로 확인합니다.
 
 #### 구성 요소별 설계
 
@@ -627,7 +630,7 @@ flowchart LR
 | S15P31A406-595 (C) | 공용 정적 게이트웨이 nginx 캐시·사이드카 상한(7.5) |
 | S15P31A406-601 (D) | fullstack 템플릿 `DataLake` single-flight·캐시 상한(7.4) |
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
-| S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
+| S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7). 설정·차트 반영, 운영은 다음 플랫폼 릴리스부터 |
 | S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7) |
 | S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF. 측정 시간에만 켜고 되돌림(7.7, 8.7) |
 | S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1) |
