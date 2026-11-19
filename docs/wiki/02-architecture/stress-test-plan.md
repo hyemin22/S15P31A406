@@ -368,7 +368,7 @@ flowchart LR
 | 3 | auth 판정 비용 줄이기(+ ADR) | auth 처리량 2~3배 | 중간 |
 | 4 | JWE 쿠키 + auth pod 3·HPA | **목표 3,000** | 중간 |
 | 5 | 템플릿 `DataLake` single-flight | 인기 앱 해결 | 중간 |
-| 6 | 노드 최대 5, RDS medium, Redis AOF(측정 시간에만) | **챌린지 5,000** | Terraform, 사람 승인 |
+| 6 | 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2(측정 시간에만, [켜고 끄는 절차](../03-conventions/challenge-capacity-runbook.md)) | **챌린지 5,000** | Terraform `challenge_mode`·`challenge-mode.sh`, 사람 승인 |
 
 - 최종 평가(11-19) 전에는 1~2번과 기준선 측정까지가 현실적입니다. 3번 이후는 발표 뒤 과제로 둡니다.
 - 결정할 것: `SELECT member` 캐시(S15P31A406-548 결정 변경). 캐시하지 않으면 5,000명은 auth pod와 노드를 더 늘려 해결해야 하고, 그만큼 비용이 늘어납니다.
@@ -576,7 +576,7 @@ flowchart LR
 
 | 장치 | 막는 것 | 상태 |
 | --- | --- | --- |
-| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform, 사람 승인) |
+| Cluster Autoscaler 그룹별 `max`(platform 3, service 3) | 노드가 끝없이 늘어나는 것 | 있음. 챌린지 때만 platform을 5로 올리고 끝나면 3으로 되돌림(Terraform `challenge_mode`, 사람 승인, [절차](../03-conventions/challenge-capacity-runbook.md)) |
 | 측정 중 노드 수 확인 | 의도하지 않은 노드 증가 | 8.6 중단 조건. 개선 후 측정에서는 계획한 노드 수를 넘으면 중단 |
 | Athena 월 예산 5 USD(넘으면 거부 정책), 앱 하루 5GB(약 500건) | Athena 과다 조회 | 있음. **ST-05는 하루 400건 안으로 설계**(아래) |
 | 테스트 전송량 상한 | 전송·ALB 요금 | 시나리오 합계 약 20GB. 한 번 측정에 50GB를 넘기지 않음 |
@@ -644,7 +644,7 @@ flowchart LR
 | S15P31A406-602 (E) | 앱 스토어 썸네일 지연 로딩, 알림 주기 조회 조건, 헬스체크 공통 경로 장애 묶기(7.6) |
 | S15P31A406-596 (F) | 플랫폼 백엔드 상태 확인을 생존·준비로 나누고 응답 제한 늘리기(7.7) |
 | S15P31A406-598 (G) | auth 판정 비용 줄이기: Redis 왕복 묶기, `SELECT member` 짧은 캐시(ADR, S15P31A406-548 결정 변경)(7.7) |
-| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF. 측정 시간에만 켜고 되돌림(7.7, 8.7) |
+| S15P31A406-603 (H) | 챌린지 측정용 인프라: platform 노드 최대 5, RDS medium, Redis AOF, Envoy pod 3, 운영 관리 pod 2. 측정 시간에만 켜고 되돌림(7.7, 8.7). Terraform `challenge_mode`와 `infra/k8s/eks/challenge-mode.sh`로 켜고 끔. 절차·비용·공지·점검은 [챌린지 측정 구성 켜고 끄기](../03-conventions/challenge-capacity-runbook.md). 인증 서버 HPA는 A(599)와 metrics-server 뒤로 미룸. 실제 수행은 L(606) 때 |
 | S15P31A406-597 (I) | auth 앱 오류 화면 경량화: 오류 화면 CSS의 내장 글꼴(387KB)을 빼고 시스템 글꼴을 쓰거나 캐시되는 파일로 분리. ST-01-anon으로 다시 측정(5.2, 9.1). → 내장 글꼴을 빼고 기기 글꼴(설치된 Pretendard, 없으면 시스템 한글 글꼴)로 표시. 응답 약 43KB, 생성기와 auth 테스트가 64KiB 상한을 검사. 측정은 9.1 |
 | S15P31A406-604 (J) | 측정 절차 개선: 측정 전 점검표, 운영 전 로컬 리허설, ST-04 동시 접속 기준 재설계, 전송량 사전 계산, 운영 관리 DB 전후 조회([회고](stress-test-retrospective.md)) |
 | S15P31A406-605 (K) | 개선 후 재측정 - 목표 3,000명(7.7 합격 기준). 최소 C·F·I 적용 뒤 |

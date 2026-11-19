@@ -43,7 +43,8 @@
 3. ALB 허용 대역: Argo CD Application `gscode-platform`의 Ingress 패치(`inbound-cidrs`)에 그 서버 IP를 측정 시간에만 더하고, 끝나면 백업한 값으로 되돌립니다(공유 인프라 변경, 사람 승인). SSM 파라미터는 바꾸지 않습니다.
 4. 서버 지표: 운영 EKS에는 metrics-server가 없어 `SAMPLE_K8S_TARGETS`의 컨테이너에서 `/sys/fs/cgroup/cpu.stat`·`memory.current`를 `kubectl exec`로 5초마다 읽습니다(`cat`이 없는 Envoy·s3-signer는 빠짐).
 5. 안전장치: 5xx·연결 실패·로그인 끊김(401·403·302)이 한 VU에서 5번 연달아 나오면 k6가 스스로 멈춥니다(`GUARD_CONSECUTIVE`, 0이면 끔). 원격 실행이면 `watchdog.sh`가 노드 수·플랫폼 pod 재시작 수를 10초마다 보고 늘면 원격 k6를 멈춥니다(`WATCHDOG=0`이면 끔).
-6. 끝나면 ALB 허용 대역을 되돌리고 EC2·보안 그룹·키 페어를 지운 뒤, 남은 `Purpose=stress-test` 자원이 없는지 확인합니다.
+6. 챌린지 5,000명 측정은 platform 노드 최대 5·RDS medium 등을 측정 시간에만 켜고 되돌립니다. 순서·멈춤 공지·비용은 [챌린지 측정 구성 켜고 끄기](../../docs/wiki/03-conventions/challenge-capacity-runbook.md)를 따릅니다.
+7. 끝나면 ALB 허용 대역을 되돌리고 EC2·보안 그룹·키 페어를 지운 뒤, 남은 `Purpose=stress-test` 자원이 없는지 확인합니다.
 
 주의:
 - 앱 쿠키(`__Host-gscode_browser`)는 **앱 주소마다** 따로입니다. fullstack 앱은 `FULLSTACK_COOKIE`에 그 주소의 쿠키를 넣습니다.
