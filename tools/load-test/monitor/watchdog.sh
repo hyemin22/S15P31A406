@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 운영 측정 감시(계획 8.6 즉시 중단 조건). 10초마다 노드 수와 플랫폼 pod 재시작 수를 읽고(읽기 명령만),
-# 시작할 때보다 늘면 원격 부하 발생 서버의 k6 컨테이너를 멈춥니다. <출력 폴더>/collect.stop이 생기면 끝납니다.
+# 시작할 때보다 늘면 원격 부하 발생 서버의 k6 컨테이너를 멈춥니다. <출력 폴더>/watchdog.stop이 생기면 끝납니다.
+# collect.stop은 서버 지표 수집(sample-k8s.sh)이 끝나며 지우므로, 감시는 따로 둔 신호 파일을 봅니다.
 #   watchdog.sh <컨텍스트> <원격 호스트> <키 파일> <출력 폴더>
 set -u
 CONTEXT=$1; REMOTE=$2; KEY=$3; OUT=$4
@@ -14,7 +15,10 @@ restarts() {
 }
 N0=$(nodes); R0=$(restarts)
 echo "$(date +%T) 감시 시작: 노드 $N0대, 재시작 합계 $R0" >> "$OUT/watchdog.log"
-while [ ! -e "$OUT/collect.stop" ]; do
+STOP="$OUT/watchdog.stop"
+rm -f "$STOP"
+trap 'rm -f "$STOP"' EXIT
+while [ ! -e "$STOP" ]; do
   sleep 10
   n=$(nodes); r=$(restarts)
   if [ "$n" -gt "$N0" ] || [ "$r" -gt "$R0" ]; then

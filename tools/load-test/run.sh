@@ -57,6 +57,7 @@ if [ -n "${SAMPLE_K8S_CONTEXT:-}" ]; then
   # 원격 실행이면 노드 증가·pod 재시작 때 k6를 멈추는 감시를 함께 돌립니다(WATCHDOG=0으로 끔).
   if [ -n "${REMOTE_HOST:-}" ] && [ "${WATCHDOG:-1}" != 0 ]; then
     bash "$HERE/monitor/watchdog.sh" "$SAMPLE_K8S_CONTEXT" "$REMOTE_HOST" "$REMOTE_KEY" "$OUT" &
+    STOPS+=("$OUT/watchdog.stop")
   fi
 fi
 stop_samplers() { for f in "${STOPS[@]}"; do touch "$f"; done; wait 2>/dev/null || true; }
