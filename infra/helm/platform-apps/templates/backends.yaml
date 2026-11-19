@@ -11,6 +11,12 @@
 {{- if not (or $g.oidc.dev.enabled $g.oidc.corp.enabled) }}
 {{- fail "global.oidc.dev.enabled와 global.oidc.corp.enabled 가운데 하나는 켜야 합니다" }}
 {{- end }}
+{{- /* 로그인 진행 정보 JWE 쿠키(ADR 0060)의 키 없이 auth를 여러 pod로 띄우면 pod마다 임시 키를 써서, 시작과 콜백이 다른 pod로 가면
+     로그인이 실패합니다. SSM 키 등록 → secrets.auth.loginStateKey 켜기와 함께 replicas.auth를 올립니다(S15P31A406-599). */}}
+{{- $authReplicas := int .Values.replicas.auth }}
+{{- if and (gt $authReplicas 1) (not (index (.Values.secrets.auth | default dict) "loginStateKey")) }}
+{{- fail "replicas.auth를 1보다 크게 두려면 secrets.auth.loginStateKey를 켜야 합니다(SSM auth/login-state-key 등록 뒤, ADR 0060)" }}
+{{- end }}
 {{- $backends := list
   (dict
     "name" "auth" "replicas" .Values.replicas.auth "image" .Values.images.auth "port" 8082 "serviceAccount" "gscode-auth" "envSecret" "auth-env" "privateKey" true
@@ -100,6 +106,15 @@ spec:
       serviceAccountName: {{ .serviceAccount }}
       nodeSelector:
         {{- toYaml $g.nodeSelector | nindent 8 }}
+      {{- if and (eq .name "auth") (gt (int .replicas) 1) }}
+      # 노드 하나가 빠져도 남은 pod가 받도록 노드마다 나눠 둡니다. 노드가 모자라면 Cluster Autoscaler가 늘립니다(ADR 0022).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app.kubernetes.io/name: {{ .name }}}
+      {{- end }}
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
       containers:
         - name: app
@@ -157,7 +172,11 @@ spec:
           {{- end }}
           {{- include "platform-apps.backendProbes" $ | nindent 10 }}
           resources:
+            {{- if eq .name "auth" }}
+            {{- toYaml $.Values.resources.auth | nindent 12 }}
+            {{- else }}
             {{- toYaml (ternary $.Values.rag.resources $.Values.resources.backend $rag) | nindent 12 }}
+            {{- end }}
           securityContext: {allowPrivilegeEscalation: false}
           volumeMounts:
             - {name: jwt-public, mountPath: /etc/gscode/jwt, readOnly: true}
@@ -181,4 +200,18 @@ metadata:
 spec:
   selector: {app.kubernetes.io/name: {{ .name }}}
   ports: [{name: http, port: {{ .port }}, targetPort: http}]
+{{- if and (eq .name "auth") (gt (int .replicas) 1) }}
+---
+# 노드 교체·축소 때 인증 서버 pod를 한 번에 하나만 내립니다. pod가 1개면 만들지 않습니다(노드를 비우지 못하게 됨).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+spec:
+  minAvailable: {{ sub (int .replicas) 1 }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .name }}}
+{{- end }}
 {{- end }}

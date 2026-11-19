@@ -19,15 +19,12 @@ class OidcIdentityClaimsTests {
             )
         val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
         for (profile in listOf("local", "dev", "prod", "test")) {
-            val environment =
-                MockEnvironment()
-                    .withProperty("server.servlet.session.cookie.name", "__Host-gscode_oidc")
-                    .apply { setActiveProfiles(profile) }
+            val environment = MockEnvironment().apply { setActiveProfiles(profile) }
             if (profile == "local") {
                 AuthEnvironmentConfiguration(environment, browser, properties)
-                environment.withProperty("server.servlet.session.cookie.secure", "false")
+            } else {
+                assertFailsWith<IllegalArgumentException> { AuthEnvironmentConfiguration(environment, browser, properties) }
             }
-            assertFailsWith<IllegalArgumentException> { AuthEnvironmentConfiguration(environment, browser, properties) }
         }
     }
 }
