@@ -74,3 +74,4 @@
 | [0057](0057-launcher-identity-loopback.md) | Git 작성자 연결을 설치 파일명에서 분리한다 | 사용자 요청으로 구현, MR·팀 검토 전 (S15P31A406-470) |
 | [0058](0058-k6-load-testing.md) | 서버 스트레스 테스트는 k6(Docker 이미지, 버전 고정)로 하고, 결과는 Node 스크립트로 표·그래프로 정리한다 | 💬 제안 (팀 검토 전, S15P31A406-580) |
 | [0059](0059-auth-decision-member-memory-cache.md) | 앱 요청 판정의 Redis 읽기를 한 번으로 묶고, 회원 조회는 pod 메모리에 1초만 둔다 | ✅ 채택 (사용자 결정, S15P31A406-598, 0016의 S15P31A406-548 결정 대체) |
+| [0060](0060-oidc-login-state-jwe-cookie.md) | Entra 로그인 진행 정보는 HttpSession 대신 암호화한 쿠키(JWE)에 담고, 인증 서버를 여러 pod로 띄운다 | 💬 제안 (팀 검토 전, S15P31A406-599, 0037의 임시 HttpSession 변경) |

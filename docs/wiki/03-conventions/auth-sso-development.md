@@ -149,8 +149,8 @@ Redis는 `AUTH_REDIS_HOST`, `AUTH_REDIS_PORT`, `AUTH_REDIS_USERNAME`, `AUTH_REDI
 5. `AUTH_SUCCESS_URL`(기본 `https://gscode.localhost:5173/auth/callback`)로 돌아온 프론트는 기존 browser-token API로 플랫폼 JWT를 받습니다.
 
 Microsoft 액세스·리프레시 토큰은 보관하지 않습니다. 업무 API에는 Microsoft 토큰이 아닌 GSCode 플랫폼 JWT를 사용합니다.
-진행 중 로그인은 10분·최대 8개로 제한하고 state별로 한 번만 소비합니다. 실패한 탭이 다른 탭의 요청을 지우지 않습니다.
-OIDC의 임시 `__Host-gscode_oidc` 쿠키는 Secure·HttpOnly·SameSite=Lax, Path=/, Domain 미지정이며 GET 콜백에 사용합니다. 이름·경로·Domain·보안 속성을 완화하거나 URL 기반 세션 추적을 활성화하면 기동을 거절합니다.
+진행 중 로그인은 브라우저당 10분·최대 4개로 제한하고 state별로 한 번만 성공합니다. 실패한 탭이 다른 탭의 요청을 지우지 않습니다.
+진행 중 로그인 정보는 서버(HttpSession)에 두지 않고 `__Host-gscode_oidc_<state>` 쿠키(Secure·HttpOnly·SameSite=Lax, Path=/, Domain 미지정)에 암호화(JWE)해 담아 GET 콜백에서 받습니다([ADR 0060](../02-architecture/adr/0060-oidc-login-state-jwe-cookie.md)). 키는 `AUTH_LOGIN_STATE_KEY`이고, 로컬처럼 인증 서버가 하나면 비워 둬도 됩니다(기동할 때 임시 키).
 로컬·EKS Envoy는 URL·쿼리·민감 헤더를 제외한 JSON 접근 로그를 사용합니다. ALB S3 접근 로그는 쿼리를 가릴 수 없어 비활성화합니다. 이 보호는 인프라 설정 적용 후 유효하며 기존 로그는 별도로 관리해야 합니다([ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)).
 플랫폼의 브라우저 쿠키와 Strict 리프레시 쿠키, Origin·X-CSRF-Protection 검사는 기존 계약을 유지합니다.
 프론트와 인증 서버는 같은 HTTPS 사이트를 사용하고, `localhost`와 `127.0.0.1`을 섞지 않습니다.
