@@ -33,6 +33,7 @@
 
 - 플랫폼 자체의 CI/CD는 **GitLab CI**로 하고, Runner는 **SSAFY EC2에 Ansible로 띄운 프로젝트 전용 Runner**(Docker executor, 태그 `gscode-platform`·`gscode-platform-light`)를 씁니다. 현업자 앱의 CI는 지금처럼 Jenkins가 맡습니다.
   - 대기를 줄이려고 팀원 맥북(Apple Silicon, Docker Desktop, 동시 4)을 추가 Runner로 둡니다. 태그는 EC2와 같이 둘 다 붙여 모든 잡을 나눠 맡습니다(S15P31A406-414, 2026-11-02).
+    - 2026-11-20 프로젝트 마무리로 맥북 Runner를 해제했습니다(등록 해제, GitLab Runner 삭제, 맥북의 컨테이너·캐시 볼륨·이미지·설정 폴더 삭제, S15P31A406-616). 아래 맥북 관련 내용은 기록으로 남깁니다.
   - Testcontainers를 쓰지 않는 잡(프론트엔드·가드레일·이미지 빌드·release·배포)에는 `gscode-platform-light`를 붙여 둡니다. 어느 Runner에서 Testcontainers가 안 되면 그 Runner의 태그를 `gscode-platform-light`만 남겨 백엔드 테스트 잡(`auth`, `deployment-backend`, `ops-backend`, `deployment-app-db-tests`)을 뺍니다.
   - 맥북 Docker Desktop에서는 Testcontainers가 호스트 포트를 비워 연 포트를 VM이 아니라 macOS 쪽에 엽니다. 그래서 job 컨테이너(host 네트워크)에서 `127.0.0.1`로는 닿지 않아 Ryuk 연결이 실패했습니다. 맥북 Runner의 `config.toml`에 `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`을 넣어 해결했습니다.
   - 2026-11-03 그 경로(job 컨테이너 → macOS 포트 전달 → VM)가 VM 안 직접 경로보다 5~10배 느려(pgbench 2,455 대 13,787 TPS), CI 부하 때 테스트 DB 연결·pg_dump·컨테이너 대기가 시간 초과로 실패했습니다(앱 DB 통합 테스트 2건, 규칙 S3 테스트, 인증 마이그레이션 테스트). Docker Desktop 프록시 소켓을 거치면 비워 둔 호스트 포트가 macOS에만 열리고, VM의 원래 소켓(`/var/run/docker.sock.raw`)으로 만들면 VM 안에 열립니다. 그래서 맥북 Runner는 job 컨테이너에 `/var/run/docker.sock.raw:/var/run/docker.sock`을 넘기고 `TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1`을 씁니다(S15P31A406-477). 같은 설정으로 앱 DB·규칙 테스트 64개가 통과했습니다.

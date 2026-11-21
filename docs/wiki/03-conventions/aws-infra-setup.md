@@ -1,5 +1,7 @@
 # AWS 인프라 구축 매뉴얼
 
+> **운영 종료(2026-11-20)**: 이 매뉴얼로 만든 운영 AWS 자원은 모두 삭제했습니다. 지운 순서와 남은 것은 [운영 AWS 종료 기록](aws-teardown-2026-11.md)에, 데이터 백업은 [`backups/aws-final-20261120/`](../../../backups/aws-final-20261120/README.md)에 있습니다. 다시 올릴 때는 이 매뉴얼을 처음부터 따릅니다.
+
 프로젝트 AWS 계정에 GSCode 운영 인프라를 처음부터 올리는 순서입니다. Terraform으로 계정 자원(VPC, EKS, RDS, ECR, S3, Route 53, ACM)을 만들고, EKS에 사용자 앱 배포 경로(Load Balancer Controller, Envoy Gateway, Argo CD)를 설치한 뒤, Jenkins와 배포 플랫폼을 연결하기까지를 다룹니다.
 
 각 단계의 세부 설명은 원본 문서에 있습니다. 이 문서는 그 문서들을 실행 순서대로 엮고, 단계마다 필요한 키·값과 확인 방법을 붙였습니다.
@@ -239,7 +241,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 
 [`envoy-gateway-values.yaml`](../../../infra/k8s/eks/envoy-gateway-values.yaml)은 Argo CD가 아니라 `bootstrap.sh`만 읽으므로, 값을 바꾸면 사람이 Helm으로 올립니다. `bootstrap.sh --yes` 전체를 다시 돌리지 않고 컨트롤러만 올리는 순서입니다.
 
-> 운영 상태(2026-11-20, S15P31A406-612): 리더 선출 시간(`config.envoyGateway.provider.kubernetes.leaderElection`: `leaseDuration` 90s, `renewDeadline` 60s, `retryPeriod` 5s)을 develop에 반영했고 **운영에는 아직 올리지 않았습니다**(지금 Helm 리비전 16, 기본값 15s/10s/2s).
+> 운영 상태(2026-11-20, S15P31A406-612): 리더 선출 시간(`config.envoyGateway.provider.kubernetes.leaderElection`: `leaseDuration` 90s, `renewDeadline` 60s, `retryPeriod` 5s)을 2026-11-20 03:12 운영에 올렸습니다(Helm 리비전 16 → 17, 이전 기본값 15s/10s/2s). 적용 뒤 리스 시간 90초·새 pod 리더, Gateway `Programmed=True`, 없는 앱 주소 404를 확인했습니다.
 >
 > 이유: 2026-11-20 스트레스 테스트 ST-04 끝 무렵 컨트롤러가 있던 platform 노드가 약 50초 동안 Kubernetes API와 제대로 통신하지 못해(kubelet NotReady 10초, 같은 노드의 Load Balancer Controller도 리더를 잃음) 컨트롤러가 리더 갱신 제한 10초를 넘겼습니다. 리더를 잃으면 provider가 멈춰 `/healthz`가 닫히고, 생존 확인 3회 실패로 재시작됩니다. 트래픽을 나르는 Envoy 프록시는 영향이 없었습니다. 컨트롤러 CPU(약 1m)·노드 CPU(분 평균 최대 39%, 크레딧 충분)는 원인이 아니어서 CPU 요청과 생존 확인 값은 그대로 둡니다. 자세한 근거는 [스트레스 테스트 계획 9.4](../02-architecture/stress-test-plan.md#94-개선-후-재측정-2026-11-20-s15p31a406-605)에 있습니다.
 
