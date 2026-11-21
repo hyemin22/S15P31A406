@@ -431,6 +431,8 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 
 ### 10-4. master 병합 때 자동 배포
 
+> **2026-11-22 프로젝트 마무리로 이 파이프라인을 껐습니다.** Runner를 모두 삭제하고 `.gitlab-ci.yml`을 지워 MR은 파이프라인 없이 병합됩니다([종료 기록](aws-teardown-2026-11.md), S15P31A406-618). 아래는 기록으로 남깁니다.
+
 플랫폼 저장소 `master`에 병합되면 `.gitlab-ci.yml`이 다음을 합니다(S15P31A406-223).
 
 1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
