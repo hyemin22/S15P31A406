@@ -56,7 +56,7 @@ templates/
 | `frontend` | `frontend/` | `gscode/template-dashboard` |
 | `fullstack` | `fullstack/` | `gscode/template-fullstack` |
 
-- `master`에 병합할 때 템플릿 폴더나 `sync-template.sh`가 바뀌었으면 플랫폼 CI의 `sync-templates` job([`.gitlab-ci.yml`](../../.gitlab-ci.yml))이 그때 `master`의 끝 커밋 내용을 템플릿 저장소의 기본 브랜치에 스냅샷 커밋(`chore: 표준 템플릿 동기화 (S15P31A406@<커밋>)`)으로 올립니다. 바뀐 내용이 없으면 커밋하지 않습니다.
+- `master`에 병합할 때 템플릿 폴더나 `sync-template.sh`가 바뀌었으면 플랫폼 CI의 `sync-templates` job이 그때 `master`의 끝 커밋 내용을 템플릿 저장소의 기본 브랜치에 스냅샷 커밋(`chore: 표준 템플릿 동기화 (S15P31A406@<커밋>)`)으로 올렸습니다. **2026-11-22 프로젝트 마무리로 CI를 껐으므로(S15P31A406-618) 지금은 자동으로 올라가지 않습니다.** 필요하면 `sh development-guardrail/templates/sync-template.sh <frontend|fullstack> <템플릿 저장소 URL>`을 직접 실행합니다. 바뀐 내용이 없으면 커밋하지 않습니다.
 - 템플릿 저장소에는 직접 커밋하지 않습니다. 직접 고친 내용은 다음 동기화 때 덮어씁니다. 고칠 것은 이 폴더에서 고쳐 `develop` → `master`로 병합합니다.
 - `develop`에만 병합된 변경은 템플릿 저장소에 반영되지 않습니다. 이미 만든 사용자 프로젝트는 Fork한 시점의 사본이라 동기화해도 바뀌지 않습니다.
 - **이미 만든 앱에 템플릿 갱신을 반영하려면** 그 앱 저장소에서 바뀐 파일을 템플릿 저장소의 같은 경로 파일로 바꾸고, `./gradlew build`(또는 화면이면 `npm` 검사)와 확인용 배포를 거쳐 공개 요청을 다시 냅니다. 앱이 그 파일을 고쳤다면 덮어쓰지 말고 차이를 합칩니다. 예: Athena 동시 조회 묶기·캐시 상한(S15P31A406-601)은 `backend/src/main/kotlin/kr/co/gscode/app/global/aws/DataLake.kt`와 `backend/src/test/kotlin/kr/co/gscode/app/global/aws/DataLakeTest.kt` 두 파일입니다(기본 패키지를 바꾼 앱은 경로·`package`를 맞춤).

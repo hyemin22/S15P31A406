@@ -1,7 +1,7 @@
 # tests
 
 가드레일 자체의 테스트입니다. 검사 코드(`checks/`)와 플러그인 매니페스트처럼 가드레일이 제공하는 것을 검증합니다.
-아래 Python 테스트는 `development-guardrail/`이 바뀐 MR과 `develop`에서 플랫폼 CI(`.gitlab-ci.yml`의 `guardrail-tests`)가 돌립니다.
+아래 Python 테스트는 `development-guardrail/`이 바뀐 MR과 `develop`에서 플랫폼 CI(`.gitlab-ci.yml`의 `guardrail-tests`)가 돌렸습니다. **2026-11-22 프로젝트 마무리로 CI를 껐으므로(S15P31A406-618) 지금은 자동으로 돌지 않고, 아래 명령으로 직접 돌립니다.**
 배포 스킬 계약 테스트와 스킬 검증 mock 서버의 도구 목록 대조가 읽는 배포 플랫폼 백엔드 소스(`deployment/backend/src/main/kotlin/`)와 Jenkins 파이프라인·CI 스크립트(`infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile`, `infra/jenkins/ci/`의 `build.sh`·`test.sh`·`verify.sh`·`checks/structure.sh`)가 바뀌어도 돌립니다. 계약 테스트가 읽는 파일을 바꾸면 `guardrail-tests`의 `rules:changes`도 함께 고칩니다.
 
 | 폴더 | 내용 |

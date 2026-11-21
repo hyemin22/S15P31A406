@@ -529,7 +529,7 @@ COMMIT;
           → 포털·운영 관리·인증 서버 / 사용자 앱·정적 게이트웨이
 ```
 
-Jenkins는 사용자 앱 검사·빌드·산출물 업로드를 담당하고, 클러스터 반영은 Argo CD가 담당합니다. 플랫폼 자체 CI 설정은 [`.gitlab-ci.yml`](../.gitlab-ci.yml)에 있습니다. 운영 변경은 MR·승인 절차를 따르며 `master` 직접 push나 force push를 하지 않습니다.
+Jenkins는 사용자 앱 검사·빌드·산출물 업로드를 담당하고, 클러스터 반영은 Argo CD가 담당합니다. 플랫폼 자체 CI는 2026-11-22 프로젝트 마무리로 껐습니다(Runner 삭제, `.gitlab-ci.yml` 삭제, [종료 기록](../docs/wiki/03-conventions/aws-teardown-2026-11.md)). 운영 변경은 MR·승인 절차를 따르며 `master` 직접 push나 force push를 하지 않습니다.
 
 ### 11.2 대상 환경 준비 순서
 
