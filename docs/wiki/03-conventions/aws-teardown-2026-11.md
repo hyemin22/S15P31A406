@@ -36,9 +36,9 @@
 
 | 대상 | 상태 |
 | --- | --- |
-| GitLab CI 변수 | AWS 관련 5개(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REGISTRY`, `LAUNCHER_S3_BUCKET`, `RULES_BUCKET`)를 지움. `.gitlab-ci.yml`의 master 잡(이미지 Push·배포 정의 커밋, 설치기 게시, 개발 규칙 업로드)은 변수가 없는지 확인하지 않으므로 **master에 병합하면 이 잡들이 실패**함. MR·develop 검증 잡은 영향 없음 |
+| GitLab CI 변수 | AWS 관련 5개(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REGISTRY`, `LAUNCHER_S3_BUCKET`, `RULES_BUCKET`)를 지움. 2026-11-22에 `.gitlab-ci.yml`도 지워 파이프라인 자체를 껐으므로 master에 병합해도 이 잡들은 돌지 않습니다(S15P31A406-618) |
 | 배포 정의 저장소 `gscode/gscode-deploy-manifests`, 사용자 앱 저장소 | GitLab에 그대로 남음. 배포할 클러스터가 없음 |
-| GitLab Runner | 맥북 추가 Runner(2292)를 해제하고 맥북의 Runner 컨테이너·캐시·설정을 지움. SSAFY EC2 Runner(2234)만 남음 |
+| GitLab Runner | 맥북 추가 Runner(2292)를 해제하고 맥북의 Runner 컨테이너·캐시·설정을 지웠습니다. 2026-11-22에 SSAFY EC2 Runner(2234)도 삭제해 프로젝트 Runner가 없습니다. MR은 파이프라인 없이 병합됩니다(S15P31A406-618) |
 | SSAFY EC2(Jenkins, Grafana·Prometheus·Loki) | SSAFY가 관리하는 별도 AWS. Jenkins의 ECR Push·정적 파일 업로드 키는 지워져 실패하고, EKS 지표·로그는 더 들어오지 않음 |
 | 도메인 `gscode.co.kr` | Route 53 밖의 등록업체에 있음. 네임서버가 지운 호스팅 영역을 가리키므로 응답하지 않음. 등록 갱신은 따로 결정 |
 | Microsoft Entra 앱 등록 | 리디렉션 주소가 운영 주소를 가리키지만 쓰이지 않음 |
