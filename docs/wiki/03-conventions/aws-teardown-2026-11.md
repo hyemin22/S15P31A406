@@ -30,7 +30,7 @@
 | KMS 키 `gscode cluster encryption key` | 이전에 이미 삭제 대기 상태(대기 중에는 요금 없음). 2026-11-22에 AWS가 지움 |
 
 삭제 뒤 모든 리전에서 EC2, EBS 볼륨·스냅샷, AMI, 탄력적 IP, NAT, 기본이 아닌 VPC, VPC 엔드포인트, ENI, ELB, 대상 그룹, RDS(인스턴스·클러스터·스냅샷·자동 백업), EKS, ECR, ElastiCache, Lambda, 로그 그룹, 경보, SNS, Secrets Manager, SSM, ACM, 활성 KMS 키, Athena 작업 그룹, Glue DB, DynamoDB, EFS가 없는 것을 읽기 전용 명령으로 확인했습니다.
-전역 자원(S3, Route 53, CloudFront, 직접 만든 IAM 정책, 예산)도 없습니다. 요금은 며칠 뒤 관리 계정의 청구서로 확인합니다.
+전역 자원(S3, Route 53, CloudFront, 직접 만든 IAM 정책, 예산)도 없습니다. 요금은 2026-11-22 관리 계정 청구서로 확인했습니다. 11월 사용 160.31 − 크레딧 41.01 + 부가세 11.93 = **131.23 USD**(Pending)이고, 11-20 이후는 자원이 없어 하루 0.00 USD입니다([예산](../04-team/budget.md#11월-최종-청구-2026-11-22-확인)).
 
 ## AWS 밖에 남는 영향
 
